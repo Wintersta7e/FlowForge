@@ -119,7 +119,6 @@ A dry run writes, moves and deletes nothing. A real run cannot be undone, and st
 Limits:
 
 - Copies keep the photo's metadata, including where it was taken. FlowForge has no step to remove it.
-- Image Resize also enlarges: a picture smaller than the size you set comes out larger.
 - The image steps cannot open HEIC photos. You can still copy and rename them.
 - There are no steps that change videos or PDF files.
 - FlowForge makes no network calls of its own.

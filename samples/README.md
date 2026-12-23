@@ -12,7 +12,7 @@ Turns one folder of photos into three: unchanged copies, a web size (fits in 204
 - **Nodes:** Folder Input → Image Resize → Image Compress → Folder Output
 - **Nodes:** Folder Input → Image Resize → Folder Output
 - **Filter:** `*.jpg;*.jpeg;*.png;*.webp` (on Linux, `*.jpg` does not match `PHOTO.JPG`)
-- Image Resize also enlarges: a photo smaller than the target size comes out larger than it was.
+- A photo that already fits the target size keeps its size.
 - All three versions keep the photo's metadata, including its GPS position.
 - In the command line, start it from the folder that holds your `input` folder. The results go to `output/full`, `output/web` and `output/thumbs`. `--output` changes only the first of the three; to change the others, edit the file or open it in the app.
 
