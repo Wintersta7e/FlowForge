@@ -35,7 +35,8 @@
                            DataContext="{Binding}" />
 
         <!-- Main content area (row 1) -->
-        <DockPanel Grid.Row="1">
+        <DockPanel Grid.Row="1"
+                   IsVisible="{Binding !IsPageOpen}">
             <!-- Operations library (left) -->
             <views:NodeLibraryView DockPanel.Dock="Left"
                                    Width="240"
@@ -47,8 +48,29 @@
                                   DataContext="{Binding Properties}" />
 
             <!-- Canvas (center fill) -->
-            <views:CanvasView DataContext="{Binding Editor}" />
+            <Panel>
+                <views:CanvasView DataContext="{Binding Editor}" />
+                <Button Command="{Binding BackToPageCommand}"
+                        AutomationProperties.AutomationId="BackToPage"
+                        IsVisible="{Binding HasPage}"
+                        Content="← Back to the page"
+                        HorizontalAlignment="Left" VerticalAlignment="Top"
+                        Margin="30,20,0,0"
+                        Height="44"
+                        Padding="16,0"
+                        VerticalContentAlignment="Center"
+                        Background="{DynamicResource MwInk}"
+                        BorderBrush="{DynamicResource MwCyan}"
+                        CornerRadius="3"
+                        Foreground="{DynamicResource MwCyan}"
+                        FontSize="14" />
+            </Panel>
         </DockPanel>
+
+        <!-- The pipeline's page, in place of the library, the canvas and the inspector -->
+        <views:JobPageView Grid.Row="1"
+                           IsVisible="{Binding IsPageOpen}"
+                           DataContext="{Binding}" />
 
         <!-- GridSplitter (row 2) -->
         <GridSplitter Grid.Row="2"

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -39,6 +40,9 @@ public sealed class GraphValidityDisplayTests
         PipelineNodeViewModel input = editor.Nodes[0];
         PipelineNodeViewModel transform = editor.Nodes[1];
         PipelineNodeViewModel output = editor.Nodes[2];
+        input.Config["path"] = JsonSerializer.SerializeToElement(session.Temp.Path);
+        output.Config["path"] = JsonSerializer.SerializeToElement(session.Temp.OutputPath);
+        transform.Config["pattern"] = JsonSerializer.SerializeToElement("{name}{ext}");
         Connect(editor, input, output);
 
         IReadOnlyList<GraphIssue> issues = PipelineGraphValidator.Validate(editor.BuildGraph(), registry).Issues;
@@ -63,6 +67,26 @@ public sealed class GraphValidityDisplayTests
         _output.WriteLine($"connected: message='{transform.ValidationMessage}' badge shown={badge.IsEffectivelyVisible}");
         transform.ValidationMessage.Should().BeNull("a transform on a path from the source to the output is not flagged");
         badge.IsEffectivelyVisible.Should().BeFalse("a cleared flag hides the badge");
+    }
+
+    [AvaloniaFact]
+    public void A_station_whose_node_refuses_its_settings_is_flagged_until_it_has_them()
+    {
+        using var session = VisualSession.Open(_output);
+        EditorViewModel editor = session.ViewModel.Editor;
+        editor.AddNode("FolderInput", new Point(60, 120), session.ViewModel.Registry);
+        PipelineNodeViewModel input = editor.Nodes[0];
+        session.Pump();
+
+        input.ValidationMessage.Should().Contain("Folder Input: no source folder is set");
+        Badge(session, input).IsEffectivelyVisible.Should().BeTrue();
+
+        input.IsSelected = true;
+        session.ViewModel.Properties.Fields.Single(field => string.Equals(field.Key, "path", StringComparison.Ordinal)).Value = session.Temp.Path;
+        input.ValidationMessage.Should().NotContain("no source folder");
+
+        session.ViewModel.UndoCommand.Execute(null);
+        input.ValidationMessage.Should().Contain("no source folder", "undoing the setting takes it away again");
     }
 
     [AvaloniaFact]

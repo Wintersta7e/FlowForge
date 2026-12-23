@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -167,6 +168,22 @@ public partial class ExecutionLogViewModel : ViewModelBase
     /// <summary>Empties the log for a new run and shows it as going. An Errors tab the app opened makes room for the results.</summary>
     public void BeginRun()
     {
+        StartOver();
+        IsRunning = true;
+    }
+
+    /// <summary>Empties the log and shows why the pipeline cannot run, one row per reason, on the Errors tab.</summary>
+    public void ShowRefusals(IReadOnlyList<string> reasons)
+    {
+        StartOver();
+        string all = string.Join(Environment.NewLine, reasons);
+        Summary = $"Execution failed: {all}";
+        RecordRunError(all);
+        ShowErrors();
+    }
+
+    private void StartOver()
+    {
         Clear();
         _tabPicked = false;
         if (_errorsOpenedByApp && IsErrorsTabSelected)
@@ -175,7 +192,6 @@ public partial class ExecutionLogViewModel : ViewModelBase
         }
 
         _errorsOpenedByApp = false;
-        IsRunning = true;
     }
 
     /// <summary>The folders of the run that began, for the paths in its rows.</summary>
