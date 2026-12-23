@@ -283,22 +283,23 @@ public class RenameRegexNodeTests
 
         ExecutionResult result = await CreateRunner(dir.StagingRoot).RunAsync(graph);
 
-        var contents = new List<string>();
-        var lines = new List<string> { $"caseSensitive={caseSensitive}" };
-        string[] delivered = Directory.Exists(output) ? Directory.GetFiles(output, "*", SearchOption.AllDirectories) : [];
-        foreach (string file in delivered)
+        // Where both names exist the source takes both files, and the rename gives them one name.
+        var delivered = new Dictionary<string, (string Name, string Content)>(StringComparer.Ordinal);
+        foreach (FileJob job in result.Jobs.Where(job => job.Status == FileJobStatus.Succeeded))
         {
-            string content = await File.ReadAllTextAsync(file);
-            contents.Add(content);
-            lines.Add($"out/{Path.GetRelativePath(output, file)} = {content}");
+            delivered[Path.GetFileName(job.OriginalPath)] = (Path.GetFileName(job.CurrentPath), await File.ReadAllTextAsync(job.CurrentPath));
         }
 
-        lines.ForEach(_output.WriteLine);
-        string because = string.Join("; ", lines);
-        result.Jobs.Should().ContainSingle(because).Which.Status.Should().Be(FileJobStatus.Succeeded, because);
-        delivered.Select(f => Path.GetFileName(f)).Should().Equal(["photo.txt"], because);
-        (await File.ReadAllTextAsync(Path.Combine(output, "photo.txt"))).Should().Be("UPPER", because);
-        contents.Should().NotContain("LOWER", because);
+        string because = $"caseSensitive={caseSensitive}; " + string.Join("; ", delivered.Select(file => $"{file.Key} -> {file.Value.Name} = {file.Value.Content}"));
+        _output.WriteLine(because);
+        result.Jobs.Should().HaveCount(caseSensitive ? 2 : 1, because);
+        Directory.GetFiles(output, "*", SearchOption.AllDirectories).Should().HaveCount(result.Jobs.Count, because);
+        delivered["Photo.txt"].Should().Be(("photo.txt", "UPPER"), because);
+        if (caseSensitive)
+        {
+            delivered["photo.txt"].Should().Be(("photo_1.txt", "LOWER"), because);
+        }
+
         (await File.ReadAllTextAsync(upper)).Should().Be("UPPER", because);
         if (caseSensitive)
         {

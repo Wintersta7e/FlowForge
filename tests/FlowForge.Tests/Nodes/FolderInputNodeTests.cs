@@ -274,6 +274,36 @@ public class FolderInputNodeTests
     }
 
     [Fact]
+    public async Task Patterns_ignore_letter_case_on_every_platform()
+    {
+        using var dir = new TempDirectory();
+        dir.CreateFiles("PHOTO.JPG", "scan.jpg", "Cover.Png", "notes.txt");
+
+        var node = new FolderInputNode(NullLogger<FolderInputNode>.Instance);
+        node.Configure(MakeConfig(new { path = dir.Path, filter = "*.jpg;COVER.*" }));
+
+        List<FileJob> jobs = await CollectJobsAsync(node);
+
+        jobs.Select(j => Path.GetFileName(j.OriginalPath)).Should().Equal("Cover.Png", "PHOTO.JPG", "scan.jpg");
+    }
+
+    [Fact]
+    public async Task Names_differing_only_in_letter_case_each_match_once()
+    {
+        using var dir = new TempDirectory();
+        bool caseSensitive = CaseSensitivityProbe.IsCaseSensitive(dir.Path);
+        dir.CreateFiles(caseSensitive ? ["a.jpg", "A.jpg"] : ["a.jpg"]);
+
+        var node = new FolderInputNode(NullLogger<FolderInputNode>.Instance);
+        node.Configure(MakeConfig(new { path = dir.Path, filter = "a.jpg;A.JPG" }));
+
+        List<FileJob> jobs = await CollectJobsAsync(node);
+
+        string[] expected = caseSensitive ? ["A.jpg", "a.jpg"] : ["a.jpg"];
+        jobs.Select(j => Path.GetFileName(j.OriginalPath)).Should().Equal(expected);
+    }
+
+    [Fact]
     public async Task Path_with_trailing_separator_still_enumerates_files()
     {
         // A user-typed trailing separator must not double the prefix in

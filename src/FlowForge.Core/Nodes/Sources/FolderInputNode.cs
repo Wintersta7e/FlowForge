@@ -31,7 +31,7 @@ public class FolderInputNode : ISourceNode
     {
         new ConfigField("path", ConfigFieldType.FolderPath, Label: "Source Folder", Required: true, Description: "Root folder to scan for files"),
         new ConfigField("recursive", ConfigFieldType.Bool, Label: "Include Subfolders", DefaultValue: "false", Description: "Search subdirectories recursively"),
-        new ConfigField("filter", ConfigFieldType.String, Label: "File Filter", DefaultValue: "*", Placeholder: "*.jpg;*.png", Description: "Semicolon-separated glob patterns (e.g. *.jpg;*.png)"),
+        new ConfigField("filter", ConfigFieldType.String, Label: "File Filter", DefaultValue: "*", Placeholder: "*.jpg;*.png", Description: "Semicolon-separated glob patterns (e.g. *.jpg;*.png); letter case does not matter"),
     };
 
     private string _path = string.Empty;
@@ -116,8 +116,8 @@ public class FolderInputNode : ISourceNode
 
     /// <summary>
     /// Lists the files one pattern matches as <see cref="Directory.EnumerateFiles(string, string, SearchOption)"/>
-    /// does, with the platform's casing, except that links are never yielded, linked folders are never
-    /// scanned, hidden and system files are kept, and an unreadable folder is skipped.
+    /// does, except that letter case never matters (cameras write PHOTO.JPG), links are never yielded, linked
+    /// folders are never scanned, hidden and system files are kept, and an unreadable folder is skipped.
     /// </summary>
     private FileSystemEnumerable<string> EnumerateMatches(string pattern)
     {
@@ -135,7 +135,6 @@ public class FolderInputNode : ISourceNode
         }
 
         string expression = namePattern is "" or "." or "*.*" ? "*" : FileSystemName.TranslateWin32Expression(namePattern);
-        bool ignoreCase = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
         var options = new EnumerationOptions
         {
             RecurseSubdirectories = _recursive,
@@ -146,7 +145,7 @@ public class FolderInputNode : ISourceNode
         return new FileSystemEnumerable<string>(directory, static (ref FileSystemEntry e) => e.ToSpecifiedFullPath(), options)
         {
             ShouldIncludePredicate = (ref FileSystemEntry e) => !e.IsDirectory
-                && FileSystemName.MatchesWin32Expression(expression, e.FileName, ignoreCase)
+                && FileSystemName.MatchesWin32Expression(expression, e.FileName, ignoreCase: true)
                 && !PathGuard.IsLink(e.ToFileSystemInfo()),
             ShouldRecursePredicate = static (ref FileSystemEntry e) => !PathGuard.IsLink(e.ToFileSystemInfo()),
         };

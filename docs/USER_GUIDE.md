@@ -118,7 +118,7 @@ Enumerates files from a directory.
 |---|---|---|---|---|---|---|
 | `path` | Source Folder | yes | — | — | — | Root folder to scan for files |
 | `recursive` | Include Subfolders | no | `false` | — | — | Search subdirectories recursively |
-| `filter` | File Filter | no | `*` | — | `*.jpg;*.png` | Semicolon-separated glob patterns (e.g. \*.jpg;\*.png) |
+| `filter` | File Filter | no | `*` | — | `*.jpg;*.png` | Semicolon-separated glob patterns (e.g. \*.jpg;\*.png); letter case does not matter |
 <!-- /node-fields -->
 
 ### Rename (Pattern) (Process)
