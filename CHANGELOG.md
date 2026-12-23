@@ -89,7 +89,8 @@ Versions 1.0.0–2.0.0 were tagged and released at the time; those tags and rele
 
 - **TIFF output is always LZW** — Image Convert and Image Resize write TIFF files with lossless LZW compression. A fax-compressed (CCITT T.4/T.6) source could be re-encoded with its own compression, and the CCITT encoders in SixLabors.ImageSharp 3.1.12 have out-of-bounds write advisories.
 - **BigTIFF input is refused** — Image Resize, Image Convert and Image Compress read the file header before decoding and fail a BigTIFF file with a reason; the pinned decoder loops on a crafted BigTIFF header and ignores cancellation. BigTIFF input fails until the image library is replaced.
-- **Known image-library advisories** — the five known SixLabors.ImageSharp 3.1.12 advisories are suppressed by advisory URL, so restore succeeds while any new advisory still fails it. The reachable ones, the CCITT encoders and the BigTIFF decoder, are closed by the two entries above.
+- **Tiled fax TIFF input is refused** — Image Resize, Image Convert and Image Compress read the TIFF tags before decoding and fail a tiled file with fax compression (CCITT 1D, T.4 or T.6) with a reason; the pinned decoder writes past the tile's buffer on such a file. A TIFF without a BitsPerSample tag fails too, since its tags cannot be checked. Fax files stored in strips still work.
+- **Known image-library advisories** — the six known SixLabors.ImageSharp 3.1.12 advisories are suppressed by advisory URL, so restore succeeds while any new advisory still fails it. The reachable ones, the CCITT encoders, the BigTIFF decoder and the tiled fax decoder, are closed by the three entries above.
 
 ## [2.0.0] - 2026-04-23
 

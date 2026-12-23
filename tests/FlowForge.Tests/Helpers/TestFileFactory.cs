@@ -78,6 +78,42 @@ public static class TestFileFactory
         File.WriteAllBytes(filePath, header);
     }
 
+    /// <summary>
+    /// Creates a one-bit, 4096x16 little-endian TIFF whose <paramref name="tiled"/> form has 16x16 tiles.
+    /// The image data is all zeros, so no fax decoder gets as far as writing a row.
+    /// </summary>
+    public static void CreateFaxTiff(string filePath, ushort compression, bool tiled = true, bool withBitsPerSample = true)
+    {
+        const uint dataLength = 64;
+        List<(ushort Tag, uint Value)> tags = [(256, 4096), (257, 16)];
+        if (withBitsPerSample)
+        {
+            tags.Add((258, 1));
+        }
+
+        tags.AddRange([(259, compression), (262, 0)]);
+        uint dataOffset = (uint)(8 + 2 + (12 * (tags.Count + (tiled ? 4 : 3))) + 4);
+        tags.AddRange(tiled
+            ? [(322, 16), (323, 16), (324, dataOffset), (325, dataLength)]
+            : [(273, dataOffset), (278, 16), (279, dataLength)]);
+
+        using FileStream stream = File.Create(filePath);
+        using BinaryWriter writer = new(stream);
+        writer.Write([0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00]);
+        writer.Write((ushort)tags.Count);
+        foreach ((ushort tag, uint value) in tags)
+        {
+            bool isShort = tag is 258 or 259 or 262;
+            writer.Write(tag);
+            writer.Write((ushort)(isShort ? 3 : 4));
+            writer.Write(1u);
+            writer.Write(value);
+        }
+
+        writer.Write(0u);
+        writer.Write(new byte[dataLength]);
+    }
+
     /// <summary>Returns the path of a committed image fixture copied to the test output; throws when it is absent.</summary>
     public static string ImageFixturePath(string fileName)
     {

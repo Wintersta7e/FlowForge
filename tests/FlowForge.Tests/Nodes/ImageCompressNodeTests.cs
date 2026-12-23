@@ -365,7 +365,7 @@ public class ImageCompressNodeTests
         byte[] originalBytes = File.ReadAllBytes(filePath);
 
         var node = new ImageCompressNode(NullLogger<ImageCompressNode>.Instance);
-        node.Configure(MakeConfig(new { quality = 50 }));
+        node.Configure(MakeConfig(new { quality = 50, format = "jpg" }));
 
         var job = new FileJob
         {
@@ -378,8 +378,40 @@ public class ImageCompressNodeTests
 
         result.Should().ContainSingle().Which.Should().BeSameAs(job);
         job.Status.Should().Be(FileJobStatus.Failed);
-        job.ErrorMessage.Should().MatchRegex("^ImageCompress: .+");
+        job.ErrorMessage.Should().Be("ImageCompress: BigTIFF input is not supported.");
         Directory.GetFiles(dir.Path).Should().Equal(filePath);
         File.ReadAllBytes(filePath).Should().Equal(originalBytes);
+    }
+
+    [Theory(Timeout = 10000)]
+    [InlineData(2, true, "tiled TIFF input with fax compression is not supported.")]
+    [InlineData(3, true, "tiled TIFF input with fax compression is not supported.")]
+    [InlineData(4, true, "tiled TIFF input with fax compression is not supported.")]
+    [InlineData(4, false, "TIFF input without a BitsPerSample tag is not supported.")]
+    public async Task Tiled_fax_tiff_input_fails_without_decoding(ushort compression, bool withBitsPerSample, string reason)
+    {
+        using var dir = new TempDirectory();
+        using RunContext ctx = TestRunContext.Live(dir.StagingRoot);
+        string filePath = Path.Combine(dir.Path, "tiled.tiff");
+        TestFileFactory.CreateFaxTiff(filePath, compression, withBitsPerSample: withBitsPerSample);
+        byte[] originalBytes = await File.ReadAllBytesAsync(filePath);
+
+        var node = new ImageCompressNode(NullLogger<ImageCompressNode>.Instance);
+        node.Configure(MakeConfig(new { quality = 50, format = "jpg" }));
+
+        var job = new FileJob
+        {
+            OriginalPath = filePath,
+            CurrentPath = filePath,
+            ContentPath = filePath
+        };
+
+        IEnumerable<FileJob> result = await node.TransformAsync(job, ctx);
+
+        result.Should().ContainSingle().Which.Should().BeSameAs(job);
+        job.Status.Should().Be(FileJobStatus.Failed);
+        job.ErrorMessage.Should().Be($"ImageCompress: {reason}");
+        Directory.GetFiles(dir.Path).Should().Equal(filePath);
+        (await File.ReadAllBytesAsync(filePath)).Should().Equal(originalBytes);
     }
 }
