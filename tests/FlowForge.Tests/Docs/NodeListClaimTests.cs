@@ -11,6 +11,7 @@ namespace FlowForge.Tests.Docs;
 public partial class NodeListClaimTests
 {
     private const string ReadmePath = "README.md";
+    private const string StepsHeading = "## Steps";
     private const string GuidePath = "docs/USER_GUIDE.md";
 
     private readonly ITestOutputHelper _output;
@@ -24,7 +25,7 @@ public partial class NodeListClaimTests
         string[] typeKeys = registry.GetRegisteredTypeKeys().ToArray();
         var mismatches = new List<string>();
 
-        int scanned = CompareReadme(File.ReadAllLines(RepoRoot.Combine(ReadmePath)), typeKeys, mismatches);
+        int scanned = CompareReadme(File.ReadAllLines(RepoRoot.Combine(ReadmePath)), typeKeys.Select(registry.GetDisplayName).ToArray(), mismatches);
         Dictionary<string, string> libraryGroups = typeKeys.ToDictionary(
             registry.GetDisplayName,
             k => NodeLibraryViewModel.CategoryDisplayNames[registry.GetCategoryForTypeKey(k).ToString()],
@@ -34,8 +35,8 @@ public partial class NodeListClaimTests
         ClaimCheck.Report(_output, "node-list", scanned, typeKeys.Length, mismatches);
     }
 
-    // The README's "N built-in node types" numerals and its backticked list of node type keys.
-    private static int CompareReadme(string[] lines, string[] typeKeys, List<string> mismatches)
+    // The README's "N kinds of step" numerals and the first column of its table of steps.
+    private static int CompareReadme(string[] lines, string[] displayNames, List<string> mismatches)
     {
         int scanned = 0;
         for (int i = 0; i < lines.Length; i++)
@@ -44,38 +45,44 @@ public partial class NodeListClaimTests
             {
                 scanned++;
                 int count = int.Parse(match.Groups["count"].Value, CultureInfo.InvariantCulture);
-                if (count != typeKeys.Length)
+                if (count != displayNames.Length)
                 {
-                    mismatches.Add($"{ReadmePath}:{i + 1}: states {count} built-in node types; the registry has {typeKeys.Length}");
+                    mismatches.Add($"{ReadmePath}:{i + 1}: states {count} kinds of step; the registry has {displayNames.Length}");
                 }
             }
         }
 
-        int listLine = Array.FindIndex(lines, l => l.Contains("built-in node types:", StringComparison.Ordinal));
-        if (listLine < 0)
+        int steps = Array.FindIndex(lines, l => string.Equals(l.Trim(), StepsHeading, StringComparison.Ordinal));
+        if (steps < 0)
         {
-            mismatches.Add($"{ReadmePath}:1: no line contains 'built-in node types:'");
+            mismatches.Add($"{ReadmePath}:1: no '{StepsHeading}' section");
             return scanned;
         }
 
         var listed = new HashSet<string>(StringComparer.Ordinal);
-        for (int i = listLine + 1; i < lines.Length && lines[i].StartsWith("  - ", StringComparison.Ordinal); i++)
+        for (int i = steps + 1; i < lines.Length && !lines[i].StartsWith('#'); i++)
         {
-            foreach (Match match in BacktickedName().Matches(lines[i]))
+            string[] cells = lines[i].Split('|');
+            string name = cells.Length < 4 ? string.Empty : cells[1].Trim();
+            if (name.Length == 0 || string.Equals(name, "Step", StringComparison.Ordinal) || name.StartsWith("---", StringComparison.Ordinal))
             {
-                scanned++;
-                string name = match.Groups["name"].Value;
-                listed.Add(name);
-                if (!typeKeys.Contains(name, StringComparer.Ordinal))
-                {
-                    mismatches.Add($"{ReadmePath}:{i + 1}: '{name}' is not a registered node type");
-                }
+                continue;
+            }
+
+            scanned++;
+            if (!displayNames.Contains(name, StringComparer.Ordinal))
+            {
+                mismatches.Add($"{ReadmePath}:{i + 1}: '{name}' is not a node's display name");
+            }
+            else if (!listed.Add(name))
+            {
+                mismatches.Add($"{ReadmePath}:{i + 1}: '{name}' is listed twice");
             }
         }
 
-        foreach (string typeKey in typeKeys.Where(k => !listed.Contains(k)))
+        foreach (string name in displayNames.Where(n => !listed.Contains(n)))
         {
-            mismatches.Add($"{ReadmePath}:{listLine + 1}: registered node type '{typeKey}' is not listed");
+            mismatches.Add($"{ReadmePath}:{steps + 1}: the node '{name}' is not listed");
         }
 
         return scanned;
@@ -123,11 +130,8 @@ public partial class NodeListClaimTests
         return scanned;
     }
 
-    [GeneratedRegex(@"(?<count>\d+) built-in node types", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"(?<count>\d+) kinds of step", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex NodeTypeCount();
-
-    [GeneratedRegex(@"`(?<name>[^`]+)`", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex BacktickedName();
 
     [GeneratedRegex(@"^### (?<name>.+) \((?<cat>[^()]+)\)$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex NodeHeading();

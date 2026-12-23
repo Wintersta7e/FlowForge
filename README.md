@@ -1,169 +1,162 @@
-<div align="center">
-
 # FlowForge
 
-**A node-based file processing pipeline for everyday file chores.**
-
-Wire source, transform, and output nodes into reusable workflows for renaming,
-resizing, converting, and filtering files. Run from a desktop GUI or the command line.
-
-[![.NET](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com)
-[![C#](https://img.shields.io/badge/C%23-14-239120?logo=csharp&logoColor=white)](https://learn.microsoft.com/dotnet/csharp/)
-[![Avalonia](https://img.shields.io/badge/Avalonia-11-8B44AC?logo=dotnet&logoColor=white)](https://avaloniaui.net)
-[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Status](https://img.shields.io/badge/status-personal%20%C2%B7%20actively%20developed-brightgreen)](#status)
 [![CI](https://github.com/Wintersta7e/FlowForge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Wintersta7e/FlowForge/actions/workflows/ci.yml)
+[![Licence](https://img.shields.io/github/license/Wintersta7e/FlowForge)](LICENSE)
+[![Last commit](https://img.shields.io/github/last-commit/Wintersta7e/FlowForge/main)](https://github.com/Wintersta7e/FlowForge/commits/main)
+[![Target framework](https://img.shields.io/badge/dynamic/xml?url=https%3A%2F%2Fraw.githubusercontent.com%2FWintersta7e%2FFlowForge%2Fmain%2FDirectory.Build.props&query=%2F%2FTargetFramework&label=target%20framework)](Directory.Build.props)
+[![Avalonia version](https://img.shields.io/badge/dynamic/xml?url=https%3A%2F%2Fraw.githubusercontent.com%2FWintersta7e%2FFlowForge%2Fmain%2Fsrc%2FFlowForge.UI%2FFlowForge.UI.csproj&query=%2F%2FPackageReference%5B%40Include%3D%27Avalonia%27%5D%2F%40Version&label=Avalonia)](src/FlowForge.UI/FlowForge.UI.csproj)
 
-<br>
+FlowForge runs the same steps on every file in a folder. It can rename, filter and sort files, and resize, convert and compress images. You put the steps together in a desktop app and run them there or from the command line.
 
-<img src="screenshots/editor-overview.png" alt="The photo sample open in the editor, with the settings of one Image Resize step on the right" width="900">
-<br><sub>The sample <code>photo-versions.ffpipe</code> in the editor.</sub>
+![The FlowForge editor with a pipeline of seven connected steps. The settings of the selected Image Resize step are on the right.](screenshots/editor-overview.png)
 
-<img src="screenshots/run-results.png" alt="The same pipeline after a run, with one result line per written file" width="900">
-<br><sub>The same sample after a run over four photos: three files written for each.</sub>
+## How it works
 
-</div>
+A set of connected steps is called a pipeline. It starts with a Folder Input, which finds the files, and ends with a Folder Output, which saves the results. Files follow the connections. When a step is connected to several others, each of them gets every file.
 
----
+The pipeline in the picture makes three versions of each photo:
 
-## Why
+```mermaid
+flowchart LR
+    A["Folder Input<br>your photos"]
+    A --> B["Folder Output<br>unchanged copies"]
+    A --> C["Image Resize<br>2048 px"] --> D["Image Compress<br>quality 80"] --> E["Folder Output<br>web size"]
+    A --> F["Image Resize<br>400 px"] --> G["Folder Output<br>thumbnails"]
+```
 
-I built FlowForge for myself — a repeatable way to run the same boring file
-chores (number a folder of files, resize a batch for the web, convert a pile
-of images) without hand-writing a throwaway script every time.
-It's **local-first**, **offline-capable**, and sends **no telemetry** — no
-account and no network calls of its own; a folder on a network share is reached
-through the operating system like any other path.
+The app saves a pipeline as an `.ffpipe` file, which the command line can run too.
 
-It's a personal tool, not a product — but it's open source under MIT, and if it
-looks useful to you, you're welcome to clone it and give it a try. There's no
-adoption goal and no support guarantees, but issues and PRs are read.
+## Steps
 
-The same pipelines run from a desktop GUI or the command line
-(`flowforge run my-pipeline.ffpipe`) — two front-ends over one shared core engine.
+There are 11 kinds of step. The app lists them on the left. A step in a pipeline is drawn as a box, which the app calls a station.
+
+| Step | What it does |
+| --- | --- |
+| Folder Input | Finds the files in a folder, all of them or only names such as `*.jpg;*.png`. |
+| Rename (Pattern) | Builds a new name from a pattern. `{name}_{counter:000}{ext}` turns `lake.jpg` into `lake_001.jpg`. |
+| Rename (Regex) | Finds and replaces text in the name with a regular expression. |
+| Rename (Add Affix) | Adds text before or after the name. |
+| Filter | Passes on only the files that match conditions on name, extension, size or date, written as JSON. |
+| Sort | Puts the files in order, for example before they are numbered. |
+| Image Resize | Changes the width and height of an image. |
+| Image Convert | Saves an image as JPG, PNG, WebP, BMP or TIFF. |
+| Image Compress | Saves a JPG or WebP image at a lower quality to make the file smaller. |
+| Metadata Extract | Reads details such as the camera model, so that Rename (Pattern) can use them. |
+| Folder Output | Copies or moves the results to a folder. |
+
+The [user guide](docs/USER_GUIDE.md#nodes) lists the settings of every step.
+
+## Getting started
+
+You need [Git](https://git-scm.com/downloads) and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). Get the code and start the app:
+
+```bash
+git clone https://github.com/Wintersta7e/FlowForge.git
+cd FlowForge
+dotnet run --project src/FlowForge.UI
+```
+
+The first start takes longer because the app is built first.
+
+### Your first run
+
+1. In the `FlowForge` folder, create a folder named `input` and copy a few JPG or PNG photos into it.
+2. Start the app from the `FlowForge` folder, with the last command above.
+3. Press Ctrl+O and open `samples/photo-versions.ffpipe`. Press Ctrl+0 to fit the whole pipeline on the screen.
+4. Click **DRY RUN**. The list at the bottom shows the files a real run would save. Nothing is written yet. Point at a file name to see where that file would go.
+5. Click **IGNITE** to run the pipeline.
+6. Look in the new `output` folder. It holds the folders `full`, `web` and `thumbs`.
+
+![The app after a run over four photos. The list at the bottom shows 12 saved files, three for each photo.](screenshots/run-results.png)
+
+The sample looks for `input` and `output` in the folder you started the app from. To use other folders, click a Folder Input or Folder Output station and choose the folder on the right.
+
+To make your own pipeline, press Ctrl+N. Pick a template, or drag steps from the list on the left. To connect two steps, drag from the right edge of one to the left edge of the next.
+
+## Command line
+
+This example numbers the files in `input` and saves the copies in `renamed`. Both folders must exist, so create `renamed` first.
+
+```bash
+dotnet run --project src/FlowForge.CLI -- run samples/batch-sequential-rename.ffpipe --input input --output renamed --dry-run
+```
+
+With `--dry-run` nothing is written. Leave it out to run the pipeline for real.
+
+`--input` and `--output` replace the folders saved in the pipeline. If a pipeline has several Folder Outputs, `--output` changes only the first.
+
+To get a `flowforge` command you can use in scripts, publish it to a folder of your choice:
+
+```bash
+dotnet publish src/FlowForge.CLI -c Release -o <folder>
+```
+
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | No file failed |
+| 1 | Some files failed, others were saved |
+| 2 | Every file failed, or the run was stopped or could not start |
+
+The [user guide](docs/USER_GUIDE.md#cli-runner) covers the other options, including JSON output.
+
+## What happens to your files
+
+Rename and image steps never change the files in your input folder. Only Folder Output writes to your folders, and these settings decide how:
+
+| Setting | Effect |
+| --- | --- |
+| Mode: `copy` (default) | The original files stay where they are. |
+| Mode: `move` | Each original is deleted once all its results are saved. The output folder must already exist. |
+| Overwrite Existing (off by default) | Off: a file already in the output folder is kept, and the new file is reported as failed. On: the file is replaced. |
+| Backup Before Overwrite (off by default) | On: a file that is replaced is kept, with `.bak` added to its name. |
+
+`copy` can still change an original in one case: if the output folder is the input folder or inside it, and Overwrite Existing is on, a result can replace an input file.
+
+A dry run writes, moves and deletes nothing. A real run cannot be undone, and stopping one does not remove the files it has already saved.
+
+Limits:
+
+- Copies keep the photo's metadata, including where it was taken. FlowForge has no step to remove it.
+- Image Resize also enlarges: a picture smaller than the size you set comes out larger.
+- The image steps cannot open HEIC photos. You can still copy and rename them.
+- There are no steps that change videos or PDF files.
+- FlowForge makes no network calls of its own.
 
 ## Status
 
-Actively developed personal tool. The engine, node library, desktop UI, and CLI
-are all implemented and covered by an extensive test suite under
-strict analyzers (StyleCop + Meziantou, warnings-as-errors). FlowForge opens
-pipeline files saved by earlier versions, and the CLI refuses to run a file
-whose saved settings now behave differently until it is re-saved. Treat it as a
-working tool you can build and run, not a finished, packaged consumer app.
+FlowForge is still in development. There is no installer or download yet, and support is not guaranteed. <!-- platforms -->It is built and tested on Windows and Linux; macOS is untested.<!-- /platforms -->
 
-**Implemented:**
-- Visual node editor — drag-and-drop canvas, pan/zoom (25–400%), wiring, Alt+click
-  disconnect, rubber-band selection, full undo/redo
-- 11 built-in node types (see [Features](#features))
-- `flowforge` CLI — `run` with per-run input/output overrides, dry-run,
-  `--format json`, and a defined exit-code contract
-- Pipeline templates — Photo Import, Batch Rename, Web Export, Compress
-- Real-time progress — live scan count, per-file status, throughput reporting
-- "Molten Works" dark theme — cast-iron stations, chrome pipes, mercury beads
-  that flow along the pipes while a pipeline runs
-- Cross-platform via Avalonia: <!-- platforms -->Windows and Linux, built and tested in CI; macOS untested<!-- /platforms -->
+## For developers
 
-**Not done yet:** packaged / signed installers.
+The desktop app and the command-line tool use the same core project.
 
-## Features
+```mermaid
+flowchart TD
+    UI["FlowForge.UI<br>desktop app"] --> Core["FlowForge.Core<br>steps, runner, file format"]
+    CLI["FlowForge.CLI<br>command line"] --> Core
+```
 
-Rename and image nodes never change the input folder — rename nodes copy nothing and change only the delivered name, and image nodes write their results into a private run folder. Only Folder Output writes to your folders. With `copy` the input files stay as they were, unless the output folder is the input folder or inside it and `overwrite` is on: then a delivered file may replace an input, and every input is still read as it was when the run started. `move` deletes each input file only after every delivery of it succeeded.
-
-### Engine + CLI
-- Pipeline runner with dry-run mode (**writes, moves and deletes nothing; lists folders and reads file sizes and dates; opens no file content**), full `CancellationToken`
-  support, and structured progress events
-- **11 built-in node types:**
-  - *sources & outputs:* `FolderInput`, `FolderOutput`
-  - *rename:* `RenamePattern`, `RenameRegex`, `RenameAddAffix`
-  - *organise:* `Filter`, `Sort`
-  - *image:* `ImageResize`, `ImageConvert`, `ImageCompress`
-  - *metadata:* `MetadataExtract`
-- Token-based renaming (`{name}`, `{date}`, `{counter}`, `{meta}`), regex
-  find/replace with capture groups, and EXIF / file-metadata reads
-- Atomic `.ffpipe` writes (write-to-`.tmp`-then-rename); path guards stop a
-  rename or a delivery from escaping its folder
-- Workflows are plain `.ffpipe` JSON — git-trackable, diffable, shareable
-- `flowforge` CLI mirrors the GUI: per-run input/output overrides, dry-run,
-  `--format json` for machine-readable output, exit codes (`0` success,
-  `1` partial, `2` failure / bad args)
-
-### Desktop editor
-- Node-graph canvas (Nodify.Avalonia): pan, zoom (25–400%), drag, rubber-band selection
-- Categorised node library with search and drag-to-canvas
-- Properties panel — config forms auto-generated from node schemas (text,
-  number, boolean, file/folder picker, dropdown) with hover tooltips
-- Undo/redo (Ctrl+Z / Ctrl+Y) for every editor action; config-field edits
-  coalesce into single entries
-- Live execution log with success / fail / skip counts and per-file detail
-- Template starters, recent-pipelines menu, zoom-to-fit, keyboard-shortcut help dialog
-
-### Explicitly declined (not on the roadmap)
-- Media transcoding (FFmpeg) • PDF processing • Authentication or accounts • Telemetry or analytics • Network calls or cloud sync • Commercially licensed canvas libraries
-
-## Stack
-
-| Layer | Choice | Notes |
-|---|---|---|
-| Core | .NET 10, C# 14 | Pure logic, no UI references; strict analyzers from commit one |
-| UI | `Avalonia` 11 (MVVM), `CommunityToolkit.Mvvm` | Cross-platform desktop |
-| Node graph | `Nodify.Avalonia` | Canvas, pan/zoom, typed-port wiring |
-| Images | `SixLabors.ImageSharp` | Resize, convert, compress |
-| Metadata | `MetadataExtractor` | EXIF / file-metadata reads |
-| Logging | `Microsoft.Extensions.Logging` + `Serilog` | `ILogger<T>` everywhere; console + rolling file |
-| DI | `Microsoft.Extensions.DependencyInjection` | `AddFlowForgeCore()` composition root |
-| CLI | `System.CommandLine` | `run` command |
-| Tests | xUnit + FluentAssertions | Linux and Windows CI legs |
-
-## Quick Start
+| Folder | Contents | Main packages |
+| --- | --- | --- |
+| `src/FlowForge.Core` | Steps, pipeline runner, `.ffpipe` files | `SixLabors.ImageSharp`, `MetadataExtractor`, `Microsoft.Extensions.*` |
+| `src/FlowForge.UI` | Desktop app | `Avalonia`, `Nodify.Avalonia`, `CommunityToolkit.Mvvm`, `Microsoft.Extensions.*`, `Serilog` |
+| `src/FlowForge.CLI` | Command-line tool | `System.CommandLine`, `Microsoft.Extensions.*`, `Serilog` |
+| `tests/FlowForge.Tests` | Tests for all three | `xunit`, `FluentAssertions`, `Avalonia.Headless.XUnit` |
 
 ```bash
-# Clone and build
-git clone https://github.com/Wintersta7e/FlowForge.git && cd FlowForge
 dotnet build
-
-# Run the checks
 dotnet test
 dotnet format FlowForge.sln --verify-no-changes
-
-# Desktop app
-dotnet run --project src/FlowForge.UI
-
-# CLI
-dotnet run --project src/FlowForge.CLI -- --help
-dotnet run --project src/FlowForge.CLI -- run pipeline.ffpipe --dry-run
 ```
 
-.NET 10 SDK required to build from source.
+`bash scripts/gate.sh` does all of this and also checks the packages for known vulnerabilities.
 
-## Layout
+CI builds and tests every pull request on Linux and Windows and checks the packages. These checks are required for a merge. The formatting check also runs but is not required.
 
-```
-FlowForge/
-├── src/
-│   ├── FlowForge.Core/    # engine, nodes, serializer, settings (no UI deps)
-│   ├── FlowForge.UI/      # Avalonia desktop app (MVVM)
-│   └── FlowForge.CLI/     # flowforge CLI (System.CommandLine)
-├── tests/
-│   └── FlowForge.Tests/   # xUnit + FluentAssertions
-├── samples/               # example .ffpipe pipelines
-├── FlowForge.sln
-├── Directory.Build.props  # .NET 10, analyzers, warnings-as-errors
-└── .editorconfig          # code style + StyleCop / Meziantou rules
-```
+## More
 
-## Design Principles
+Read the [user guide](docs/USER_GUIDE.md), the notes on the [sample pipelines](samples/README.md) or the [changelog](CHANGELOG.md). Report problems in the [issues](https://github.com/Wintersta7e/FlowForge/issues).
 
-1. **Local-first.** No network calls of its own, no telemetry, no account — everything runs on your machine, and a folder on a network share is reached through the operating system like any other path.
-2. **Layered and testable.** `FlowForge.Core` is pure logic with no UI references; the UI and CLI are thin composition roots over the same engine.
-3. **CLI is first-class.** Anything a pipeline does in the GUI runs headless from the CLI, with JSON output and a clear exit-code contract for scripting.
-4. **Safe by default.** Dry-run writes, moves and deletes nothing; lists folders and reads file sizes and dates; opens no file content. Path guards stop a rename or a delivery from escaping its folder, and overwrite-with-backup is opt-in.
-5. **Inspectable and reusable.** Pipelines are plain `.ffpipe` JSON — save them, diff them, re-run them.
-6. **Strict from commit one.** TreatWarningsAsErrors, StyleCop + Meziantou analyzers, and a `dotnet format` gate enforced in CI.
-
-## License
-
-[MIT](LICENSE). The desktop app ships four OFL-1.1 font families (Instrument Serif, Oswald, JetBrains Mono, and Inter from <https://github.com/rsms/inter> inside the `Avalonia.Fonts.Inter` package) — see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
-
----
-
-FlowForge is a personal tool — built for everyday file chores, with no telemetry or analytics and no network calls of its own (a folder on a network share is reached through the operating system like any other path).
+FlowForge is released under the [MIT licence](LICENSE). The desktop app includes four OFL-1.1 font families: Instrument Serif, Oswald, JetBrains Mono and Inter. [Third-party notices](THIRD-PARTY-NOTICES.md) lists the licences of the fonts and packages.
