@@ -94,7 +94,7 @@ public sealed class InspectionFrameTests
         session.RenderUntil(
             () =>
             {
-                ExpandLibraryGroups(window);
+                session.ExpandLibraryGroups();
                 List<NodeLibraryItemViewModel> rows = VisibleLibraryItems(window);
                 return string.Equals(library.SearchText, Search, StringComparison.Ordinal)
                     && rows.Count > 0
@@ -214,14 +214,6 @@ public sealed class InspectionFrameTests
         {
             flyout.Hide();
             session.RenderUntil(() => !flyout.IsOpen, "recent flyout closed");
-        }
-    }
-
-    private static void ExpandLibraryGroups(Window window)
-    {
-        foreach (TreeViewItem group in window.GetVisualDescendants().OfType<TreeViewItem>().Where(item => item.DataContext is NodeLibraryGroupViewModel))
-        {
-            group.IsExpanded = true;
         }
     }
 

@@ -21,7 +21,7 @@
       "id": "fe636273-d32f-4463-a4bf-c0c033edac22",
       "typeKey": "FolderOutput",
       "position": {
-        "x": 780,
+        "x": 260,
         "y": 0
       },
       "config": {
@@ -82,7 +82,7 @@
       "id": "014c90f9-6e16-41a3-850b-ab71bbcfc76d",
       "typeKey": "FolderOutput",
       "position": {
-        "x": 780,
+        "x": 520,
         "y": 360
       },
       "config": {

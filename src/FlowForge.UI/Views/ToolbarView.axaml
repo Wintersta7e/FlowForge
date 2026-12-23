@@ -87,7 +87,7 @@
                            FontSize="8"
                            LetterSpacing="2"
                            Foreground="{DynamicResource MwMag}"
-                           Margin="0,2,0,0" />
+                           Margin="0,6,0,0" />
             </StackPanel>
 
             <!-- 2. Separator -->
