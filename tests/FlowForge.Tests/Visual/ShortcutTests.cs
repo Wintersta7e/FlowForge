@@ -13,7 +13,6 @@ using FlowForge.UI.Services;
 using FlowForge.UI.ViewModels;
 using FlowForge.UI.Views;
 using FluentAssertions;
-using Microsoft.Extensions.Logging;
 using Nodify.Avalonia;
 using Xunit.Abstractions;
 
@@ -102,7 +101,7 @@ public sealed partial class ShortcutTests
             {
                 LoadCopyPipeline(session);
                 return () => RunFinished(session.ViewModel)
-                    ? session.ViewModel.ExecutionLog.Summary!.StartsWith("Preview complete", StringComparison.Ordinal)
+                    ? session.ViewModel.ExecutionLog.Summary!.StartsWith("Dry run: ", StringComparison.Ordinal)
                         && Directory.GetFiles(session.Temp.OutputPath).Length == 0
                     : null;
             },
@@ -229,7 +228,7 @@ public sealed partial class ShortcutTests
 
         string[] delivered = Directory.GetFiles(session.Temp.OutputPath);
         _output.WriteLine($"F5: summary='{vm.ExecutionLog.Summary}' delivered={delivered.Length} live-run-started={vm.RunCommand.ExecutionTask is not null}");
-        vm.ExecutionLog.Summary.Should().StartWith($"Preview complete: {InputFiles} files", "F5 is the dry run");
+        vm.ExecutionLog.Summary.Should().Be($"Dry run: {InputFiles} files, {InputFiles} files would be written", "F5 is the dry run");
         vm.RunCommand.ExecutionTask.Should().BeNull("F5 never starts the live run");
         delivered.Should().BeEmpty("a preview writes nothing");
         TreeSnapshot.AssertUnchanged(before, TreeSnapshot.Take(input), _output, "input after F5");
@@ -600,47 +599,4 @@ public sealed partial class ShortcutTests
     /// returns the check read after the gesture.
     /// </summary>
     private sealed record Effect(Func<VisualSession, RunGate, Func<bool?>> Arrange, TimeSpan? Deadline = null);
-
-    /// <summary>
-    /// A log sink that, once armed, holds the first message logged off the UI thread until it is
-    /// released: a run logs from the thread pool, so it stays in progress while held.
-    /// </summary>
-    private sealed class RunGate : ILoggerProvider, ILogger
-    {
-        private static readonly TimeSpan HoldLimit = TimeSpan.FromSeconds(20);
-
-        private readonly ManualResetEventSlim _released = new();
-        private int _armed;
-        private int _holding;
-
-        public bool IsHolding => Volatile.Read(ref _holding) == 1;
-
-        public void Arm() => Volatile.Write(ref _armed, 1);
-
-        public void Release() => _released.Set();
-
-        public ILogger CreateLogger(string categoryName) => this;
-
-        public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-            if (Dispatcher.UIThread.CheckAccess() || Interlocked.Exchange(ref _armed, 0) == 0)
-            {
-                return;
-            }
-
-            Volatile.Write(ref _holding, 1);
-            _released.Wait(HoldLimit);
-        }
-
-        public void Dispose()
-        {
-            _released.Set();
-            _released.Dispose();
-        }
-    }
 }

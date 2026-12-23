@@ -8,11 +8,86 @@
              x:Class="FlowForge.UI.Views.ExecutionLogView"
              x:DataType="vm:ExecutionLogViewModel">
 
+    <UserControl.Resources>
+        <!-- One result: the file, where it went, and why not when it did not. The same on all three tabs. -->
+        <DataTemplate x:Key="ResultRow" x:DataType="vm:FileJobLogEntryViewModel">
+            <Border Classes="resultRow"
+                    Height="27"
+                    Padding="14,0"
+                    BorderBrush="{DynamicResource MwIronDark}"
+                    BorderThickness="0,0,0,1"
+                    Background="Transparent"
+                    ToolTip.Tip="{Binding Details}">
+                <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto">
+                    <TextBlock Grid.Column="0" Classes="quiet"
+                               Text="{Binding Timestamp}" />
+                    <TextBlock Grid.Column="1" Classes="state"
+                               Classes.failed="{Binding IsFailed}"
+                               Classes.skipped="{Binding IsSkipped}"
+                               Text="{Binding StatusText}"
+                               Margin="18,0,0,0" />
+                    <TextBlock Grid.Column="2" Classes="path"
+                               Text="{Binding SourceText}"
+                               IsVisible="{Binding SourceText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                               MinWidth="130"
+                               Margin="18,0,0,0" />
+                    <TextBlock Grid.Column="3" Classes="quiet"
+                               Text="→"
+                               FontSize="13"
+                               IsVisible="{Binding DestinationText, Converter={x:Static ObjectConverters.IsNotNull}}"
+                               Margin="18,0,0,0" />
+                    <TextBlock Grid.Column="4" Classes="path"
+                               Text="{Binding DestinationText}"
+                               IsVisible="{Binding DestinationText, Converter={x:Static ObjectConverters.IsNotNull}}"
+                               Margin="18,0,0,0" />
+                    <TextBlock Grid.Column="5"
+                               Classes.failed="{Binding IsFailed}"
+                               Classes.skipped="{Binding IsSkipped}"
+                               Text="{Binding Reason}"
+                               TextTrimming="CharacterEllipsis"
+                               Margin="18,0,0,0" />
+                    <TextBlock Grid.Column="6" Classes="quiet"
+                               Text="{Binding Marker}"
+                               IsVisible="{Binding Marker, Converter={x:Static ObjectConverters.IsNotNull}}"
+                               Margin="18,0,0,0" />
+                </Grid>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <UserControl.Styles>
+        <Style Selector="Border.resultRow TextBlock">
+            <Setter Property="FontFamily" Value="{DynamicResource MwMono}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="{DynamicResource MwBone}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.resultRow TextBlock.quiet">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource MwAsh}" />
+        </Style>
+        <Style Selector="Border.resultRow TextBlock.state">
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="{DynamicResource MwLime}" />
+        </Style>
+        <!-- A long path keeps its end, where the file name is; the tooltip has it whole. -->
+        <Style Selector="Border.resultRow TextBlock.path">
+            <Setter Property="MaxWidth" Value="400" />
+            <Setter Property="TextTrimming" Value="LeadingCharacterEllipsis" />
+        </Style>
+        <Style Selector="Border.resultRow TextBlock.failed">
+            <Setter Property="Foreground" Value="{DynamicResource ForgeError}" />
+        </Style>
+        <Style Selector="Border.resultRow TextBlock.skipped">
+            <Setter Property="Foreground" Value="{DynamicResource ForgeWarning}" />
+        </Style>
+    </UserControl.Styles>
+
     <DockPanel Background="{DynamicResource MwPanel}">
 
-        <!-- ═══ Mw Console strip (52px) — status / PID / progress / throughput ═══ -->
+        <!-- ═══ Mw Console strip (48px) — status / PID / progress / throughput ═══ -->
         <Border DockPanel.Dock="Top"
-                Height="52"
+                Height="48"
                 Background="{DynamicResource MwConsoleBody}"
                 BorderBrush="{DynamicResource MwIronDark}"
                 BorderThickness="0,1,0,1"
@@ -40,15 +115,15 @@
                     <TextBlock Text="FORGE LIT"
                                IsVisible="{Binding IsRunning}"
                                FontFamily="{DynamicResource MwDisplay}"
-                               FontSize="11" FontWeight="SemiBold"
-                               LetterSpacing="2.2"
+                               FontSize="14" FontWeight="SemiBold"
+                               LetterSpacing="1"
                                Foreground="{DynamicResource MwMoltenHi}"
                                VerticalAlignment="Center" />
                     <TextBlock Text="COLD"
                                FontFamily="{DynamicResource MwDisplay}"
-                               FontSize="11" FontWeight="SemiBold"
-                               LetterSpacing="2.2"
-                               Foreground="{DynamicResource MwIronLite}"
+                               FontSize="14" FontWeight="SemiBold"
+                               LetterSpacing="1"
+                               Foreground="{DynamicResource MwAsh}"
                                VerticalAlignment="Center">
                         <TextBlock.IsVisible>
                             <MultiBinding Converter="{x:Static BoolConverters.And}">
@@ -59,8 +134,8 @@
                     </TextBlock>
                     <TextBlock Text="DEMO"
                                FontFamily="{DynamicResource MwDisplay}"
-                               FontSize="11" FontWeight="SemiBold"
-                               LetterSpacing="2.2"
+                               FontSize="14" FontWeight="SemiBold"
+                               LetterSpacing="1"
                                Foreground="{DynamicResource MwCyan}"
                                VerticalAlignment="Center">
                         <TextBlock.IsVisible>
@@ -175,11 +250,11 @@
                 <!-- Idle caption -->
                 <TextBlock Grid.Column="4"
                            AutomationProperties.AutomationId="ConsoleIdleCaption"
-                           Text="// awaiting ignition signal"
+                           Text="{Binding IdleCaption}"
+                           Margin="16,0,0,0"
                            FontFamily="{DynamicResource MwMono}"
-                           FontSize="10"
-                           LetterSpacing="0.5"
-                           Foreground="{DynamicResource MwFaint}"
+                           FontSize="11"
+                           Foreground="{DynamicResource MwAsh}"
                            VerticalAlignment="Center">
                     <TextBlock.IsVisible>
                         <MultiBinding Converter="{x:Static BoolConverters.And}">
@@ -192,9 +267,8 @@
                            AutomationProperties.AutomationId="ConsoleDemoCaption"
                            Text="// demo — no files touched"
                            FontFamily="{DynamicResource MwMono}"
-                           FontSize="10"
-                           LetterSpacing="0.5"
-                           Foreground="{DynamicResource MwFaint}"
+                           FontSize="11"
+                           Foreground="{DynamicResource MwAsh}"
                            VerticalAlignment="Center">
                     <TextBlock.IsVisible>
                         <MultiBinding Converter="{x:Static BoolConverters.And}">
@@ -243,12 +317,12 @@
                               CommandParameter="0">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Text="Output" VerticalAlignment="Center" FontSize="12" />
-                        <Border Background="#265ce0a0" CornerRadius="8" Padding="6,1"
+                        <Border Background="#33c3ff3e" CornerRadius="9" Padding="7,1"
                                 IsVisible="{Binding !!TotalFiles}">
                             <TextBlock Text="{Binding Succeeded}"
                                        AutomationProperties.AutomationId="SucceededCount"
-                                       Foreground="{DynamicResource ForgeSuccess}"
-                                       FontSize="10" FontWeight="Bold" />
+                                       Foreground="{DynamicResource MwLime}"
+                                       FontSize="11" FontWeight="Bold" />
                         </Border>
                     </StackPanel>
                 </ToggleButton>
@@ -261,12 +335,12 @@
                               CommandParameter="1">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Text="Errors" VerticalAlignment="Center" FontSize="12" />
-                        <Border Background="#26f2716a" CornerRadius="8" Padding="6,1"
-                                IsVisible="{Binding !!Failed}">
-                            <TextBlock Text="{Binding Failed}"
+                        <Border Background="#26f2716a" CornerRadius="9" Padding="7,1"
+                                IsVisible="{Binding !!ErrorCount}">
+                            <TextBlock Text="{Binding ErrorCount}"
                                        AutomationProperties.AutomationId="FailedCount"
                                        Foreground="{DynamicResource ForgeError}"
-                                       FontSize="10" FontWeight="Bold" />
+                                       FontSize="11" FontWeight="Bold" />
                         </Border>
                     </StackPanel>
                 </ToggleButton>
@@ -279,12 +353,12 @@
                               CommandParameter="2">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Text="Skipped" VerticalAlignment="Center" FontSize="12" />
-                        <Border Background="#26f5c842" CornerRadius="8" Padding="6,1"
+                        <Border Background="#26f5c842" CornerRadius="9" Padding="7,1"
                                 IsVisible="{Binding !!Skipped}">
                             <TextBlock Text="{Binding Skipped}"
                                        AutomationProperties.AutomationId="SkippedCount"
                                        Foreground="{DynamicResource ForgeWarning}"
-                                       FontSize="10" FontWeight="Bold" />
+                                       FontSize="11" FontWeight="Bold" />
                         </Border>
                     </StackPanel>
                 </ToggleButton>
@@ -292,15 +366,15 @@
                 <!-- Summary text (right-aligned, when not running): one line trimmed to the space left, the whole text in its tooltip -->
                 <TextBlock Grid.Column="3"
                            AutomationProperties.AutomationId="RunSummary"
-                           Text="{Binding Summary}"
-                           ToolTip.Tip="{Binding Summary}"
+                           Text="{Binding SummaryText}"
+                           ToolTip.Tip="{Binding SummaryText}"
                            MaxLines="1"
                            TextTrimming="CharacterEllipsis"
                            VerticalAlignment="Center"
                            HorizontalAlignment="Right"
-                           Foreground="{DynamicResource ForgeTextSecondary}"
-                           FontSize="12"
-                           Margin="8,0,12,0"
+                           Foreground="{DynamicResource MwBone}"
+                           FontSize="13"
+                           Margin="16,0,16,0"
                            IsVisible="{Binding !IsRunning}" />
             </Grid>
         </Border>
@@ -311,11 +385,21 @@
                 BorderBrush="{DynamicResource ForgeBorder}"
                 BorderThickness="0,0,0,1"
                 IsVisible="{Binding IsRunning}">
-            <TextBlock Text="{Binding PhaseLabel}"
-                       AutomationProperties.AutomationId="PhaseLabel"
-                       TextTrimming="CharacterEllipsis"
-                       Foreground="{DynamicResource ForgeTextSecondary}"
-                       FontSize="12" />
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="{Binding PhaseLabel}"
+                           AutomationProperties.AutomationId="PhaseLabel"
+                           TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource ForgeTextSecondary}"
+                           FontSize="12" />
+                <!-- Why New, Open or a template did nothing during the run -->
+                <TextBlock Grid.Column="1"
+                           Text="{Binding Refusal}"
+                           AutomationProperties.AutomationId="RunRefusal"
+                           IsVisible="{Binding Refusal, Converter={x:Static ObjectConverters.IsNotNull}}"
+                           Foreground="{DynamicResource ForgeWarning}"
+                           FontSize="12"
+                           Margin="16,0,0,0" />
+            </Grid>
         </Border>
 
         <!-- Content area (collapsible) -->
@@ -323,46 +407,13 @@
             <!-- Output tab content -->
             <DockPanel IsVisible="{Binding IsOutputTabSelected}">
                 <ScrollViewer>
-                    <ItemsControl ItemsSource="{Binding Entries}">
+                    <ItemsControl ItemsSource="{Binding Entries}"
+                                  ItemTemplate="{StaticResource ResultRow}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <VirtualizingStackPanel />
                             </ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:FileJobLogEntryViewModel">
-                                <Border Padding="12,3"
-                                        BorderBrush="{DynamicResource ForgeBorder}"
-                                        BorderThickness="0,0,0,1"
-                                        ToolTip.Tip="{Binding NodeLogText}">
-                                    <Grid ColumnDefinitions="Auto,8,55,Auto,*">
-                                        <TextBlock Grid.Column="0"
-                                                   Text="{Binding Timestamp}"
-                                                   FontFamily="{DynamicResource MwMono}"
-                                                   FontSize="12"
-                                                   Foreground="{DynamicResource ForgeTextMuted}"
-                                                   VerticalAlignment="Center"
-                                                   Margin="0,0,8,0" />
-                                        <Ellipse Grid.Column="1" Width="6" Height="6"
-                                                 Fill="{DynamicResource ForgeSuccess}"
-                                                 VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="2"
-                                                   Text="{Binding StatusText}"
-                                                   FontFamily="{DynamicResource MwMono}"
-                                                   FontWeight="Bold" FontSize="12"
-                                                   Foreground="{DynamicResource ForgeSuccess}"
-                                                   VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="3"
-                                                   Text="{Binding FileName}"
-                                                   FontFamily="{DynamicResource MwMono}"
-                                                   VerticalAlignment="Center"
-                                                   Foreground="{DynamicResource ForgeText}"
-                                                   FontSize="12"
-                                                   Margin="0,0,8,0" />
-                                    </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
             </DockPanel>
@@ -377,53 +428,13 @@
                            IsVisible="{Binding !ErrorEntries.Count}" />
 
                 <ScrollViewer IsVisible="{Binding !!ErrorEntries.Count}">
-                    <ItemsControl ItemsSource="{Binding ErrorEntries}">
+                    <ItemsControl ItemsSource="{Binding ErrorEntries}"
+                                  ItemTemplate="{StaticResource ResultRow}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <VirtualizingStackPanel />
                             </ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:FileJobLogEntryViewModel">
-                                <Border Padding="12,3"
-                                        BorderBrush="{DynamicResource ForgeBorder}"
-                                        BorderThickness="0,0,0,1"
-                                        ToolTip.Tip="{Binding NodeLogText}">
-                                    <Grid ColumnDefinitions="Auto,8,55,Auto,*">
-                                        <TextBlock Grid.Column="0"
-                                                   Text="{Binding Timestamp}"
-                                                   FontFamily="{DynamicResource MwMono}"
-                                                   FontSize="12"
-                                                   Foreground="{DynamicResource ForgeTextMuted}"
-                                                   VerticalAlignment="Center"
-                                                   Margin="0,0,8,0" />
-                                        <Ellipse Grid.Column="1" Width="6" Height="6"
-                                                 Fill="{DynamicResource ForgeError}"
-                                                 VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="2"
-                                                   Text="{Binding StatusText}"
-                                                   FontFamily="{DynamicResource MwMono}"
-                                                   FontWeight="Bold" FontSize="12"
-                                                   Foreground="{DynamicResource ForgeError}"
-                                                   VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="3"
-                                                   Text="{Binding FileName}"
-                                                   FontFamily="{DynamicResource MwMono}"
-                                                   VerticalAlignment="Center"
-                                                   Foreground="{DynamicResource ForgeText}"
-                                                   FontSize="12"
-                                                   Margin="0,0,8,0" />
-                                        <TextBlock Grid.Column="4"
-                                                   Text="{Binding ErrorMessage}"
-                                                   FontFamily="{DynamicResource MwMono}"
-                                                   Foreground="{DynamicResource ForgeError}"
-                                                   FontSize="12"
-                                                   VerticalAlignment="Center"
-                                                   TextTrimming="CharacterEllipsis" />
-                                    </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
             </Panel>
@@ -438,54 +449,13 @@
                            IsVisible="{Binding !WarningEntries.Count}" />
 
                 <ScrollViewer IsVisible="{Binding !!WarningEntries.Count}">
-                    <ItemsControl ItemsSource="{Binding WarningEntries}">
+                    <ItemsControl ItemsSource="{Binding WarningEntries}"
+                                  ItemTemplate="{StaticResource ResultRow}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <VirtualizingStackPanel />
                             </ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:FileJobLogEntryViewModel">
-                                <Border Padding="12,3"
-                                        BorderBrush="{DynamicResource ForgeBorder}"
-                                        BorderThickness="0,0,0,1"
-                                        ToolTip.Tip="{Binding NodeLogText}">
-                                    <Grid ColumnDefinitions="Auto,8,55,Auto,*">
-                                        <TextBlock Grid.Column="0"
-                                                   Text="{Binding Timestamp}"
-                                                   FontFamily="{DynamicResource MwMono}"
-                                                   FontSize="12"
-                                                   Foreground="{DynamicResource ForgeTextMuted}"
-                                                   VerticalAlignment="Center"
-                                                   Margin="0,0,8,0" />
-                                        <Ellipse Grid.Column="1" Width="6" Height="6"
-                                                 Fill="{DynamicResource ForgeWarning}"
-                                                 VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="2"
-                                                   Text="{Binding StatusText}"
-                                                   FontFamily="{DynamicResource MwMono}"
-                                                   FontWeight="Bold" FontSize="12"
-                                                   Foreground="{DynamicResource ForgeWarning}"
-                                                   VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="3"
-                                                   Text="{Binding FileName}"
-                                                   FontFamily="{DynamicResource MwMono}"
-                                                   VerticalAlignment="Center"
-                                                   Foreground="{DynamicResource ForgeText}"
-                                                   FontSize="12"
-                                                   Margin="0,0,8,0" />
-                                        <TextBlock Grid.Column="4"
-                                                   Text="{Binding ErrorMessage}"
-                                                   FontFamily="{DynamicResource MwMono}"
-                                                   Foreground="{DynamicResource ForgeWarning}"
-                                                   FontSize="12"
-                                                   VerticalAlignment="Center"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                    </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
             </Panel>

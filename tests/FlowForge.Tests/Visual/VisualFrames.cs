@@ -95,6 +95,14 @@ internal static class VisualFrames
 
     public const string VersionsTemplate = "versions-template";
 
+    public const string RefusedDuringRun = "refused-during-run";
+
+    public const string DryRunResults = "dry-run-results";
+
+    public const string DryRunOutOfDate = "dry-run-out-of-date";
+
+    public const string SkippedReasons = "skipped-reasons";
+
     public const string ReadmeEditor = "readme-editor";
 
     public const string ReadmeRun = "readme-run";

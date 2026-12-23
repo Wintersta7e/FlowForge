@@ -1,33 +1,71 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using FlowForge.Core.Models;
 
 namespace FlowForge.UI.ViewModels;
 
+/// <summary>One row of the results: what became of one file at one output, or before it reached any.</summary>
 public class FileJobLogEntryViewModel : ViewModelBase
 {
-    public string FileName { get; }
+    private readonly string? _originalPath;
+    private readonly string? _destinationPath;
+
+    /// <summary>The file it was made from, below the input folder when one holds it. Empty for a failure of the run itself.</summary>
+    public string SourceText { get; }
+
+    /// <summary>The output folder's name and the path below it; null when no output decided on one.</summary>
+    public string? DestinationText { get; }
+
+    /// <summary>Why the file failed or was skipped; null when it did neither.</summary>
+    public string? Reason { get; }
+
+    /// <summary>What a dry run cannot tell yet about this file; null when it can tell everything.</summary>
+    public string? Marker { get; }
+
     public FileJobStatus Status { get; }
     public string StatusText { get; }
-    public string? ErrorMessage { get; }
+    public bool IsFailed => Status == FileJobStatus.Failed;
+    public bool IsSkipped => Status == FileJobStatus.Skipped;
     public IReadOnlyList<string> NodeLog { get; }
-    public string NodeLogText => string.Join(Environment.NewLine, NodeLog);
     public string Timestamp { get; }
 
-    public FileJobLogEntryViewModel(FileJob job)
-        : this(job.FileName, job.Status, job.ErrorMessage, job.NodeLog as IReadOnlyList<string> ?? job.NodeLog.ToList())
+    /// <summary>The full paths, then what each node did; the message itself for a failure of the run.</summary>
+    public string? Details => _originalPath is null
+        ? Reason
+        : string.Join(Environment.NewLine, FullPaths().Concat(NodeLog));
+
+    internal FileJobLogEntryViewModel(FileJob job, RunFolders folders)
+        : this(job.Status, job.NodeLog as IReadOnlyList<string> ?? job.NodeLog.ToList())
     {
+        // Made full here: a pipeline may name its folders relative to the folder the app runs in.
+        _originalPath = Path.GetFullPath(job.OriginalPath);
+        _destinationPath = job.DestinationPath is { } destination ? Path.GetFullPath(destination) : null;
+        SourceText = folders.ShowSource(_originalPath);
+        DestinationText = _destinationPath is not null ? folders.ShowDestination(_destinationPath) : null;
+
+        // Only a filter drops a file without an error, and only an output finds one already there.
+        Reason = job.AlreadyThere ? "already there with the same content"
+            : job.ErrorMessage is { Length: > 0 } message ? message
+            : IsSkipped ? "dropped by a filter"
+            : null;
+        Marker = job.PreviewMarker switch
+        {
+            PreviewMarker.CheckedAtRun => "checked at the run",
+            PreviewMarker.Unresolved => "name decided at the run",
+            _ => null,
+        };
     }
 
-    private FileJobLogEntryViewModel(string fileName, FileJobStatus status, string? errorMessage, IReadOnlyList<string> nodeLog)
+    private FileJobLogEntryViewModel(FileJobStatus status, IReadOnlyList<string> nodeLog, string? reason = null)
     {
-        FileName = fileName;
+        SourceText = string.Empty;
         Status = status;
-        ErrorMessage = errorMessage;
+        Reason = reason;
         NodeLog = nodeLog;
-        Timestamp = DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
+        Timestamp = DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
 
         StatusText = status switch
         {
@@ -38,7 +76,16 @@ public class FileJobLogEntryViewModel : ViewModelBase
         };
     }
 
-    // A failure of the run itself rather than of one file: no file name, the message as its error.
+    // A failure of the run itself rather than of one file: no file, the message as its reason.
     public static FileJobLogEntryViewModel ForRunError(string message) =>
-        new(string.Empty, FileJobStatus.Failed, message, Array.Empty<string>());
+        new(FileJobStatus.Failed, Array.Empty<string>(), message);
+
+    private IEnumerable<string> FullPaths()
+    {
+        yield return "From: " + _originalPath;
+        if (_destinationPath is not null)
+        {
+            yield return "To: " + _destinationPath;
+        }
+    }
 }

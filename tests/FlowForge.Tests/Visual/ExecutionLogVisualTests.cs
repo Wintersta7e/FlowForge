@@ -16,7 +16,6 @@ using FlowForge.UI.ViewModels;
 using FlowForge.UI.Views;
 using FluentAssertions;
 using Xunit.Abstractions;
-using Ellipse = Avalonia.Controls.Shapes.Ellipse;
 
 namespace FlowForge.Tests.Visual;
 
@@ -27,9 +26,6 @@ namespace FlowForge.Tests.Visual;
 [Collection(VisualCollection.Name)]
 public sealed class ExecutionLogVisualTests
 {
-    // Per channel. The row background beside the marker must fall outside it, or the band proves nothing.
-    private const int ColourTolerance = 16;
-
     private readonly ITestOutputHelper _output;
 
     public ExecutionLogVisualTests(ITestOutputHelper output) => _output = output;
@@ -109,7 +105,7 @@ public sealed class ExecutionLogVisualTests
         session.RenderUntil(() => !log.IsPanelExpanded && !rows.IsEffectivelyVisible, "row list collapsed");
         session.Click(outputTab);
         session.RenderUntil(() => log.IsPanelExpanded && RowsShown(rows, 1), "row list expanded");
-        string[] outputFiles = RowGrids(rows).Select(g => ((FileJobLogEntryViewModel)g.DataContext!).FileName).ToArray();
+        string[] outputFiles = RowGrids(rows).Select(g => ((FileJobLogEntryViewModel)g.DataContext!).SourceText).ToArray();
 
         session.Click(Tab(view, "1"));
         session.RenderUntil(() => ListOf(view, log.ErrorEntries) is { } shown && RowsShown(shown, 1), "the failed file's row shown on the Errors tab");
@@ -117,23 +113,17 @@ public sealed class ExecutionLogVisualTests
         using WriteableBitmap frame = session.Capture(VisualFrames.LogRows);
 
         Grid failedRow = RowGrids(errorRows).Single();
-        TextBlock error = failedRow.Children.OfType<TextBlock>().Single(t => Grid.GetColumn(t) == 4);
-        Ellipse marker = failedRow.Children.OfType<Ellipse>().Single(e => e.IsEffectivelyVisible);
-        PixelRect markerBounds = session.BoundsInWindow(marker);
-        var markerBand = new PixelRect(markerBounds.X + (markerBounds.Width / 2) - 1, markerBounds.Y + (markerBounds.Height / 2) - 1, 2, 2);
-
-        // In the gap between the timestamp and the marker: background only, no text.
-        var backgroundBand = new PixelRect(markerBounds.X - 6, markerBand.Y, 2, 2);
-        Color measured = session.MeanColour(frame, markerBand);
-        Color background = session.MeanColour(frame, backgroundBand);
+        TextBlock error = failedRow.Children.OfType<TextBlock>().Single(t => string.Equals(t.Text, failedJob.ErrorMessage, StringComparison.Ordinal));
+        TextBlock state = failedRow.Children.OfType<TextBlock>().Single(t => string.Equals(t.Text, "FAIL", StringComparison.Ordinal));
+        Color measured = state.Foreground.Should().BeAssignableTo<ISolidColorBrush>().Subject.Color;
         Color expected = ThemeColour("ForgeError");
+        int inkColours = session.Pixels(frame, session.BoundsInWindow(state)).Distinct().Count();
         _output.WriteLine($"output rows={string.Join(",", outputFiles)} error rows={RowGrids(errorRows).Count} error='{error.Text}' visible={error.IsEffectivelyVisible}");
-        _output.WriteLine($"marker band={markerBand} measured={measured} expected={expected} background={background} tolerance={ColourTolerance}");
+        _output.WriteLine($"state colour={measured} expected={expected} distinct pixels={inkColours}");
         outputFiles.Should().Equal(["kept.png"], "the Output tab lists only the file that succeeded");
         error.IsEffectivelyVisible.Should().BeTrue();
-        error.Text.Should().Be(failedJob.ErrorMessage);
-        WithinTolerance(measured, expected).Should().BeTrue("the failed row's marker is drawn in the theme's error colour");
-        WithinTolerance(background, expected).Should().BeFalse("the row background beside the marker is not the error colour");
+        measured.Should().Be(expected, "the failed row's state is drawn in the theme's error colour");
+        inkColours.Should().BeGreaterThan(1, "the state's text is on the row");
     }
 
     [AvaloniaFact]
@@ -201,11 +191,13 @@ public sealed class ExecutionLogVisualTests
         _output.WriteLine($"summary length={log.Summary.Length} bounds={bounds} client={client} tip length={tip?.ToString()?.Length ?? 0}");
         _output.WriteLine($"message lines={lines.Length} error rows={log.ErrorEntries.Count} failed={log.Failed}");
         log.Summary.Should().StartWith(prefix);
+        log.IsErrorsTabSelected.Should().BeTrue("a refused run opens the tab that says why");
+        session.ById<TextBlock>("FailedCount").Text.Should().Be("2", "the badge counts the rows of its tab");
         lines.Should().HaveCount(2, "each step of the dead-end branch is refused on its own line");
         tip.Should().Be(log.Summary, "the tooltip holds the whole summary");
         bounds.X.Should().BeGreaterThanOrEqualTo(0);
         bounds.Right.Should().BeLessThanOrEqualTo(client.Width, "the summary is trimmed inside the window, not cut off at its edge");
-        log.ErrorEntries.Select(e => e.ErrorMessage).Should().Equal(lines, "each line of the message is a row on the Errors tab");
+        log.ErrorEntries.Select(e => e.Reason).Should().Equal(lines, "each line of the message is a row on the Errors tab");
         log.Failed.Should().Be(0, "no file failed; the run was refused before it touched one");
     }
 
@@ -237,10 +229,10 @@ public sealed class ExecutionLogVisualTests
                 Grid grid = row.Child.Should().BeOfType<Grid>().Subject;
                 TextBlock first = grid.Children.OfType<TextBlock>().OrderBy(Grid.GetColumn).First();
                 object? tip = ToolTip.GetTip(row);
-                string expectedTip = string.Join(Environment.NewLine, entry.NodeLog);
-                _output.WriteLine($"[tab {index}] {entry.FileName}: first='{first.Text}' timestamp='{entry.Timestamp}' tip='{tip?.ToString()?.Replace(Environment.NewLine, " | ", StringComparison.Ordinal)}'");
+                string[] expectedTip = [$"From: {Path.Combine(session.Temp.Path, entry.SourceText)}", .. entry.NodeLog];
+                _output.WriteLine($"[tab {index}] {entry.SourceText}: first='{first.Text}' timestamp='{entry.Timestamp}' tip='{tip?.ToString()?.Replace(Environment.NewLine, " | ", StringComparison.Ordinal)}'");
                 first.Text.Should().Be(entry.Timestamp, "a row leads with the time its file finished");
-                tip.Should().Be(expectedTip, "a row's tooltip lists what each node did to its file");
+                tip.Should().Be(string.Join(Environment.NewLine, expectedTip), "a row's tooltip has the full path and what each node did to its file");
                 rowsChecked++;
             }
         }
@@ -320,9 +312,4 @@ public sealed class ExecutionLogVisualTests
         Application.Current!.TryGetResource(key, ThemeVariant.Dark, out object? value).Should().BeTrue($"the theme defines {key}");
         return value.Should().BeAssignableTo<ISolidColorBrush>().Subject.Color;
     }
-
-    private static bool WithinTolerance(Color actual, Color expected) =>
-        Math.Abs(actual.R - expected.R) <= ColourTolerance
-        && Math.Abs(actual.G - expected.G) <= ColourTolerance
-        && Math.Abs(actual.B - expected.B) <= ColourTolerance;
 }

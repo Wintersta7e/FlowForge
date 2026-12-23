@@ -19,6 +19,7 @@ public partial class ExecutionLogViewModel : ViewModelBase
     private int _succeeded;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ErrorCount))]
     private int _failed;
 
     [ObservableProperty]
@@ -39,7 +40,22 @@ public partial class ExecutionLogViewModel : ViewModelBase
     private bool _isDemo;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SummaryText))]
     private string? _summary;
+
+    // True from the end of a dry run until the log is cleared: its rows are still the ones shown.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IdleCaption))]
+    private bool _isPreviewShown;
+
+    // The pipeline is no longer the one the dry run on show was made from.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SummaryText))]
+    private bool _isPreviewOutOfDate;
+
+    // Why a command was refused while a run is going; shown beside the phase.
+    [ObservableProperty]
+    private string? _refusal;
 
     [ObservableProperty]
     private int _selectedTabIndex;
@@ -76,6 +92,14 @@ public partial class ExecutionLogViewModel : ViewModelBase
     private TimeSpan _elapsedAtLastTerminal;
     private StageProgress? _stage;
 
+    private RunFolders _folders = RunFolders.None;
+    private string? _previewSummary;
+    private int _runErrors;
+
+    // Whether the user chose a tab since the run began, and whether the Errors tab shown was the app's choice.
+    private bool _tabPicked;
+    private bool _errorsOpenedByApp;
+
     public ExecutionLogViewModel(NodeRegistry registry)
     {
         ArgumentNullException.ThrowIfNull(registry);
@@ -87,6 +111,16 @@ public partial class ExecutionLogViewModel : ViewModelBase
     public bool IsWarningsTabSelected => SelectedTabIndex == 2;
     public string ProgressText => TotalFiles > 0 ? $"{_completedOriginals}/{TotalFiles}" : NoReading;
 
+    /// <summary>How many rows the Errors tab has, or would have without the cap: failed files and lines that ended the run.</summary>
+    public int ErrorCount => Failed + _runErrors;
+
+    /// <summary>The summary, led by a warning once the pipeline changed after the dry run it describes.</summary>
+    public string? SummaryText => IsPreviewOutOfDate && Summary is not null && ReferenceEquals(Summary, _previewSummary)
+        ? "Preview out of date. " + Summary
+        : Summary;
+
+    public string IdleCaption => IsPreviewShown ? "// dry run finished, nothing was written" : "// awaiting ignition signal";
+
     public string ProcessIdHex => IsRunning ? RunningProcessId : NoReading;
 
     public string SourceCountText => _sourceCounted ? DiscoveredFiles.ToString(CultureInfo.InvariantCulture) : NoReading;
@@ -95,6 +129,8 @@ public partial class ExecutionLogViewModel : ViewModelBase
     public string LatencyText => _completedOriginals == 0
         ? NoReading
         : (_elapsedAtLastTerminal.TotalMilliseconds / _completedOriginals).ToString("F1", CultureInfo.InvariantCulture) + "ms";
+
+    partial void OnIsRunningChanged(bool value) => Refusal = null;
 
     partial void OnSelectedTabIndexChanged(int value)
     {
@@ -115,6 +151,8 @@ public partial class ExecutionLogViewModel : ViewModelBase
             return;
         }
 
+        _tabPicked = true;
+        _errorsOpenedByApp = false;
         if (SelectedTabIndex == index && IsPanelExpanded)
         {
             IsPanelExpanded = false;
@@ -126,8 +164,52 @@ public partial class ExecutionLogViewModel : ViewModelBase
         }
     }
 
+    /// <summary>Empties the log for a new run and shows it as going. An Errors tab the app opened makes room for the results.</summary>
+    public void BeginRun()
+    {
+        Clear();
+        _tabPicked = false;
+        if (_errorsOpenedByApp && IsErrorsTabSelected)
+        {
+            SelectedTabIndex = 0;
+        }
+
+        _errorsOpenedByApp = false;
+        IsRunning = true;
+    }
+
+    /// <summary>The folders of the run that began, for the paths in its rows.</summary>
+    internal void ShowPathsBelow(RunFolders folders) => _folders = folders;
+
+    /// <summary>Shows how a dry run went; <paramref name="summary"/> is marked once the pipeline changes.</summary>
+    public void FinishPreview(string summary)
+    {
+        _previewSummary = summary;
+        Summary = summary;
+        IsPreviewShown = true;
+    }
+
+    /// <summary>Opens the Errors tab, unless the user picked a tab during the run.</summary>
+    public void ShowErrors()
+    {
+        if (_tabPicked || IsErrorsTabSelected)
+        {
+            return;
+        }
+
+        SelectedTabIndex = 1;
+        _errorsOpenedByApp = true;
+    }
+
+    // Never touches IsRunning: only the end of a run ends it, or the run would go on with nothing left to stop it.
     public void Clear()
     {
+        _folders = RunFolders.None;
+        _previewSummary = null;
+        _runErrors = 0;
+        IsPreviewShown = false;
+        IsPreviewOutOfDate = false;
+        Refusal = null;
         _completedOriginals = 0;
         _sourceCounted = false;
         _elapsedAtLastTerminal = TimeSpan.Zero;
@@ -141,13 +223,13 @@ public partial class ExecutionLogViewModel : ViewModelBase
         Skipped = 0;
         Progress = 0;
         CurrentFile = null;
-        IsRunning = false;
         Summary = null;
         DiscoveredFiles = 0;
         PhaseLabel = string.Empty;
         IsIndeterminate = false;
         ThroughputRate = string.Empty;
         _processingStopwatch.Reset();
+        OnPropertyChanged(nameof(ErrorCount));
         OnPropertyChanged(nameof(ProgressText));
         OnPropertyChanged(nameof(SourceCountText));
         OnPropertyChanged(nameof(LatencyText));
@@ -207,31 +289,21 @@ public partial class ExecutionLogViewModel : ViewModelBase
     private void RecordJob(FileJob job)
     {
         // Each status has its own list, so dropped or failed files never use up the Output list's cap.
-        var entry = new FileJobLogEntryViewModel(job);
         switch (job.Status)
         {
             case FileJobStatus.Succeeded:
                 Succeeded++;
-                if (Entries.Count < MaxLogEntries)
-                {
-                    Entries.Add(entry);
-                }
+                AddRow(Entries, job);
 
                 break;
             case FileJobStatus.Failed:
                 Failed++;
-                if (ErrorEntries.Count < MaxLogEntries)
-                {
-                    ErrorEntries.Add(entry);
-                }
+                AddRow(ErrorEntries, job);
 
                 break;
             case FileJobStatus.Skipped:
                 Skipped++;
-                if (WarningEntries.Count < MaxLogEntries)
-                {
-                    WarningEntries.Add(entry);
-                }
+                AddRow(WarningEntries, job);
 
                 break;
         }
@@ -244,16 +316,27 @@ public partial class ExecutionLogViewModel : ViewModelBase
         UpdatePhaseLabel();
     }
 
+    private void AddRow(ObservableCollection<FileJobLogEntryViewModel> rows, FileJob job)
+    {
+        if (rows.Count < MaxLogEntries)
+        {
+            rows.Add(new FileJobLogEntryViewModel(job, _folders));
+        }
+    }
+
     // A message that ended the run: one Errors row per line, so text the summary trims can still be read in full.
     public void RecordRunError(string message)
     {
         foreach (string line in message.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
         {
+            _runErrors++;
             if (ErrorEntries.Count < MaxLogEntries)
             {
                 ErrorEntries.Add(FileJobLogEntryViewModel.ForRunError(line));
             }
         }
+
+        OnPropertyChanged(nameof(ErrorCount));
     }
 
     private void UpdatePhaseLabel()

@@ -133,7 +133,6 @@ public class ExecutionLogViewModelTests
         _vm.Skipped.Should().Be(0);
         _vm.Progress.Should().Be(0);
         _vm.CurrentFile.Should().BeNull();
-        _vm.IsRunning.Should().BeFalse();
         _vm.Summary.Should().BeNull();
         _vm.Entries.Should().BeEmpty();
         _vm.ErrorEntries.Should().BeEmpty();
@@ -146,6 +145,16 @@ public class ExecutionLogViewModelTests
         _vm.SourceCountText.Should().Be("—");
         _vm.LatencyText.Should().Be("—");
         _vm.ProcessIdHex.Should().Be("—");
+    }
+
+    [Fact]
+    public void Clear_leaves_a_run_going()
+    {
+        _vm.IsRunning = true;
+
+        _vm.Clear();
+
+        _vm.IsRunning.Should().BeTrue("only the end of a run ends it; the stop button hangs on this");
     }
 
     [Fact]
@@ -246,7 +255,7 @@ public class ExecutionLogViewModelTests
         _vm.ReportProgressEvent(new FileProcessed(new FileJob { OriginalPath = kept, CurrentPath = kept, Status = FileJobStatus.Succeeded }));
 
         _output.WriteLine($"output rows={_vm.Entries.Count} statuses={string.Join(",", _vm.Entries.Select(e => e.StatusText).Distinct(StringComparer.Ordinal))} skipped rows={_vm.WarningEntries.Count}");
-        _vm.Entries.Select(e => e.FileName).Should().Equal(["kept.txt"], "the Output tab lists the files that succeeded");
+        _vm.Entries.Select(e => e.SourceText).Should().Equal(["kept.txt"], "the Output tab lists the files that succeeded");
         _vm.WarningEntries.Should().HaveCount(5000, "the dropped files are listed on the Skipped tab");
     }
 
@@ -257,9 +266,9 @@ public class ExecutionLogViewModelTests
 
         _vm.RecordRunError(message);
 
-        _output.WriteLine($"error rows={string.Join(" | ", _vm.ErrorEntries.Select(e => $"{e.StatusText} '{e.FileName}' {e.ErrorMessage}"))} failed={_vm.Failed}");
-        _vm.ErrorEntries.Select(e => e.ErrorMessage).Should().Equal(["Pipeline graph contains a cycle.", "Unknown node type: 'Missing'"]);
-        _vm.ErrorEntries.Should().OnlyContain(e => e.FileName.Length == 0, "the rows name no file");
+        _output.WriteLine($"error rows={string.Join(" | ", _vm.ErrorEntries.Select(e => $"{e.StatusText} '{e.SourceText}' {e.Reason}"))} failed={_vm.Failed}");
+        _vm.ErrorEntries.Select(e => e.Reason).Should().Equal(["Pipeline graph contains a cycle.", "Unknown node type: 'Missing'"]);
+        _vm.ErrorEntries.Should().OnlyContain(e => e.SourceText.Length == 0, "the rows name no file");
         _vm.Failed.Should().Be(0, "no file failed");
     }
 

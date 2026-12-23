@@ -34,6 +34,9 @@ public partial class MainWindowViewModel : ViewModelBase
     // Set while a history change leaves every inspector value as shown (its own edit, a save).
     private bool _keepInspector;
 
+    // What the dry run on show was made from; null while the log shows no dry run.
+    private string? _previewedSetup;
+
     public NodeRegistry Registry => _registry;
     private CancellationTokenSource? _cts;
 
@@ -204,6 +207,7 @@ public partial class MainWindowViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsDirty));
         OnPropertyChanged(nameof(Title));
         OnPropertyChanged(nameof(DocumentName));
+        ShowWhetherPreviewIsCurrent();
 
         // Undo and redo change values the inspector shows, so it is rebuilt; its own edits and a
         // save change none, and a rebuild would replace the focused editor and drop the keyboard
@@ -213,6 +217,35 @@ public partial class MainWindowViewModel : ViewModelBase
         {
             Dispatcher.UIThread.Post(RefreshPropertiesPanel);
         }
+    }
+
+    // Every change of the pipeline passes through the history. Undoing one makes the preview current again.
+    private void ShowWhetherPreviewIsCurrent()
+    {
+        if (_previewedSetup is not null)
+        {
+            ExecutionLog.IsPreviewOutOfDate = !string.Equals(_previewedSetup, SetupOf(Editor.BuildGraph()), StringComparison.Ordinal);
+        }
+    }
+
+    // All that decides what a run does: the stations, their settings and the pipes, but not where stations stand.
+    private static string SetupOf(PipelineGraph graph)
+    {
+        IEnumerable<string> stations = graph.Nodes.Select(node =>
+            $"{node.Id} {node.TypeKey} {string.Join(',', node.Config.OrderBy(setting => setting.Key, StringComparer.Ordinal).Select(setting => $"{setting.Key}={setting.Value.GetRawText()}"))}");
+        return string.Join('\n', stations.Concat(graph.Connections.Select(pipe => $"{pipe.FromNode} {pipe.ToNode}")));
+    }
+
+    // Replacing the pipeline during a run would take away the canvas it runs on, so the command waits; the log says why.
+    private bool RefuseDuringRun(string command)
+    {
+        if (!ExecutionLog.IsRunning)
+        {
+            return false;
+        }
+
+        ExecutionLog.Refusal = $"{command} has to wait: a run is going. Press Esc to stop it.";
+        return true;
     }
 
     // Runs a history change that leaves the inspector's fields in place.
@@ -334,7 +367,7 @@ public partial class MainWindowViewModel : ViewModelBase
     [RelayCommand]
     private async Task OpenRecentAsync(string path)
     {
-        if (!await ConfirmDiscardAsync())
+        if (RefuseDuringRun("Open") || !await ConfirmDiscardAsync())
         {
             return;
         }
@@ -368,7 +401,7 @@ public partial class MainWindowViewModel : ViewModelBase
     [RelayCommand]
     private async Task NewAsync()
     {
-        if (!await ConfirmDiscardAsync())
+        if (RefuseDuringRun("New") || !await ConfirmDiscardAsync())
         {
             return;
         }
@@ -377,13 +410,14 @@ public partial class MainWindowViewModel : ViewModelBase
         CurrentFilePath = null;
         SetTitle("FlowForge - Untitled");
         Editor.UndoRedo.MarkSavePoint();
+        _previewedSetup = null;
         ExecutionLog.Clear();
     }
 
     [RelayCommand]
     private async Task OpenAsync()
     {
-        if (!await ConfirmDiscardAsync())
+        if (RefuseDuringRun("Open") || !await ConfirmDiscardAsync())
         {
             return;
         }
@@ -392,7 +426,8 @@ public partial class MainWindowViewModel : ViewModelBase
             "Open Pipeline",
             "Pipeline Files|*.ffpipe|All Files|*.*");
 
-        if (path is null)
+        // Not every system's file dialog keeps the window behind it from starting a run.
+        if (path is null || RefuseDuringRun("Open"))
         {
             return;
         }
@@ -501,14 +536,16 @@ public partial class MainWindowViewModel : ViewModelBase
             return;
         }
 
-        ExecutionLog.Clear();
-        ExecutionLog.IsRunning = true;
+        _previewedSetup = null;
+        ExecutionLog.BeginRun();
 
         _cts = new CancellationTokenSource();
 
         try
         {
             PipelineGraph graph = Editor.BuildGraph();
+            string setup = SetupOf(graph);
+            ExecutionLog.ShowPathsBelow(RunFolders.Of(graph));
 
             // Resolve fresh PipelineRunner per execution (transient lifetime)
             PipelineRunner runner = _serviceProvider.GetRequiredService<PipelineRunner>();
@@ -520,14 +557,21 @@ public partial class MainWindowViewModel : ViewModelBase
 
             ExecutionResult result = await runner.RunAsync(graph, dryRun, progress, _cts.Token);
 
-            // Summary with throughput
-            double filesPerSec = result.Duration.TotalSeconds > 0
-                ? result.TotalFiles / result.Duration.TotalSeconds
-                : 0;
-            string throughput = filesPerSec > 0 ? $", {filesPerSec:F1} files/sec" : string.Empty;
-            ExecutionLog.Summary = dryRun
-                ? $"Preview complete: {result.TotalFiles} files, {result.Succeeded} OK, {result.Failed} failed, {result.Skipped} skipped ({result.Duration.TotalMilliseconds:F0}ms{throughput})"
-                : $"Run complete: {result.TotalFiles} files, {result.Succeeded} OK, {result.Failed} failed, {result.Skipped} skipped ({result.Duration.TotalMilliseconds:F0}ms{throughput})";
+            if (dryRun)
+            {
+                ExecutionLog.FinishPreview(RunSummary.OfDryRun(result));
+                _previewedSetup = setup;
+                ShowWhetherPreviewIsCurrent();
+            }
+            else
+            {
+                ExecutionLog.Summary = RunSummary.OfRun(result);
+            }
+
+            if (result.Failed > 0 && result.Succeeded == 0)
+            {
+                ExecutionLog.ShowErrors();
+            }
         }
         catch (OperationCanceledException)
         {
@@ -538,6 +582,7 @@ public partial class MainWindowViewModel : ViewModelBase
             _logger.LogError(ex, "Pipeline execution failed");
             ExecutionLog.Summary = $"Execution failed: {ex.Message}";
             ExecutionLog.RecordRunError(ex.Message);
+            ExecutionLog.ShowErrors();
         }
         finally
         {
@@ -582,7 +627,7 @@ public partial class MainWindowViewModel : ViewModelBase
     [RelayCommand]
     private async Task LoadTemplateAsync(string templateId)
     {
-        if (!await ConfirmDiscardAsync())
+        if (RefuseDuringRun("Choosing a template") || !await ConfirmDiscardAsync())
         {
             return;
         }

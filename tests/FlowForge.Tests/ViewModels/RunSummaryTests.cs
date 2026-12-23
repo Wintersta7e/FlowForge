@@ -1,0 +1,77 @@
+using FluentAssertions;
+using FlowForge.Core.Execution;
+using FlowForge.Core.Models;
+using FlowForge.UI.ViewModels;
+
+namespace FlowForge.Tests.ViewModels;
+
+/// <summary>The summary line, word for word: what a dry run would do, and what a run did.</summary>
+public class RunSummaryTests
+{
+    [Fact]
+    public void Dry_run_counts_photos_and_the_files_written()
+    {
+        ExecutionResult result = Result(files: 3, succeeded: 9, names: ["a.jpg", "B.JPG", "c.png"]);
+
+        RunSummary.OfDryRun(result).Should().Be("Dry run: 3 photos, 9 files would be written");
+    }
+
+    [Fact]
+    public void Inputs_that_are_not_all_pictures_are_files()
+    {
+        RunSummary.OfDryRun(Result(files: 2, succeeded: 2, names: ["a.jpg", "notes.txt"]))
+            .Should().Be("Dry run: 2 files, 2 files would be written");
+    }
+
+    [Fact]
+    public void One_of_each_is_singular()
+    {
+        ExecutionResult result = Result(files: 1, succeeded: 1, names: ["a.jpg"]);
+        result.OriginalsToDelete = 1;
+        result.Jobs[0].PreviewMarker = PreviewMarker.Unresolved;
+
+        RunSummary.OfDryRun(result).Should().Be("Dry run: 1 photo, 1 file would be written, 1 original would be deleted, 1 name decided at the run");
+    }
+
+    [Fact]
+    public void Dry_run_names_originals_failures_skips_and_what_only_the_run_can_tell()
+    {
+        ExecutionResult result = Result(files: 9, succeeded: 4, names: ["a.jpg", "b.jpg", "c.jpg", "d.jpg"]);
+        result.OriginalsToDelete = 3;
+        result.OriginalsUndecided = 2;
+        result.Failed = 1;
+        result.Skipped = 4;
+        result.AlreadyThere = 3;
+        result.Jobs[0].PreviewMarker = PreviewMarker.CheckedAtRun;
+        result.Jobs[1].PreviewMarker = PreviewMarker.CheckedAtRun;
+        result.Jobs[2].PreviewMarker = PreviewMarker.Unresolved;
+        result.Jobs[3].PreviewMarker = PreviewMarker.Unresolved;
+
+        RunSummary.OfDryRun(result).Should().Be(
+            "Dry run: 9 photos, 4 files would be written, 3 originals would be deleted, 2 originals deleted or kept, decided at the run, "
+            + "1 failed, 4 skipped, 3 of them already there, 2 checked at the run, 2 names decided at the run");
+    }
+
+    [Fact]
+    public void Dry_run_without_files_says_so()
+    {
+        RunSummary.OfDryRun(new ExecutionResult { IsDryRun = true }).Should().Be("Dry run: no files found");
+    }
+
+    [Fact]
+    public void Run_tells_files_already_there_from_dropped_ones()
+    {
+        ExecutionResult result = Result(files: 4, succeeded: 1, names: []);
+        result.Skipped = 3;
+        result.AlreadyThere = 2;
+
+        RunSummary.OfRun(result).Should().StartWith("Run complete: 4 files, 1 OK, 0 failed, 3 skipped, 2 of them already there (");
+    }
+
+    private static ExecutionResult Result(int files, int succeeded, string[] names) => new()
+    {
+        TotalFiles = files,
+        Succeeded = succeeded,
+        Jobs = names.Select(name => new FileJob { OriginalPath = Path.Combine("in", name), Status = FileJobStatus.Succeeded }).ToList(),
+    };
+}
