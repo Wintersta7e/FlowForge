@@ -289,18 +289,117 @@ public class FilterNodeTests
         (await node.TransformAsync(job, TestRunContext.Live())).Should().HaveCount(1);
     }
 
-    [Fact]
-    public async Task Unknown_operator_throws_InvalidOperationException()
+    [Theory]
+    [InlineData("greaterthan", "10MB", false, true)]
+    [InlineData("greaterthan", "10 mb", false, true)]
+    [InlineData("greaterthan", "0.01GB", false, true)]
+    [InlineData("greaterthan", "199KB", true, true)]
+    [InlineData("greaterthan", "200KB", false, true)]
+    [InlineData("lessthan", "10MB", true, false)]
+    [InlineData("lessthan", "204800.5", true, false)]
+    [InlineData("lessthan", "204800", false, false)]
+    public async Task Size_is_compared_as_a_number_of_bytes(string op, string value, bool smallPasses, bool largePasses)
+    {
+        using var dir = new TempDirectory();
+        string small = CreateFileOfSize(dir, "small.bin", 200 * 1024);
+        string large = CreateFileOfSize(dir, "large.bin", 20 * 1024 * 1024);
+        var node = new FilterNode(NullLogger<FilterNode>.Instance);
+        node.Configure(MakeConfig(new[] { new { field = "size", @operator = op, value } }));
+
+        bool smallPassed = (await node.TransformAsync(JobFor(small), TestRunContext.Live())).Any();
+        bool largePassed = (await node.TransformAsync(JobFor(large), TestRunContext.Live())).Any();
+
+        smallPassed.Should().Be(smallPasses, "a 200 KB file against size {0} {1}", op, value);
+        largePassed.Should().Be(largePasses, "a 20 MB file against size {0} {1}", op, value);
+    }
+
+    [Theory]
+    [InlineData("greaterthan", "2026-05-01", true)]
+    [InlineData("lessthan", "2026-05-01", false)]
+    [InlineData("greaterthan", "2026-05-01 14:30", false)]
+    [InlineData("lessthan", "2026-05-01T14:30:00", true)]
+    [InlineData("greaterthan", "2026-05-01T12:00:00Z", false)]
+    [InlineData("lessthan", "2026-05-01T12:00:00Z", false)]
+    [InlineData("greaterthan", "2026-05-01T13:30+02:00", true)]
+    [InlineData("lessthan", "2026-05-01T12:00:00.5", true)]
+    public async Task Date_is_compared_as_a_moment_in_time(string op, string value, bool passes)
+    {
+        using var dir = new TempDirectory();
+        string file = CreateFileOfSize(dir, "noon.bin", 1);
+        File.SetLastWriteTimeUtc(file, new DateTime(2026, 5, 1, 12, 0, 0, DateTimeKind.Utc));
+        var node = new FilterNode(NullLogger<FilterNode>.Instance);
+        node.Configure(MakeConfig(new[] { new { field = "modifiedAt", @operator = op, value } }));
+
+        (await node.TransformAsync(JobFor(file), TestRunContext.Live())).Any()
+            .Should().Be(passes, "a file from 2026-05-01 12:00 UTC against modifiedAt {0} {1}", op, value);
+    }
+
+    [Theory]
+    [InlineData("sizes", "greaterthan", "10", "*condition 2*field 'sizes'*extension, filename, size, createdAt, modifiedAt*example*")]
+    [InlineData("size", "bigger", "10", "*condition 2*operator 'bigger'*equals, notequals*greaterthan, lessthan, matches*example*")]
+    [InlineData("size", "greaterthan", "big", "*condition 2*'big'*KB, MB or GB*example*")]
+    [InlineData("size", "lessthan", "", "*condition 2*''*KB, MB or GB*example*")]
+    [InlineData("size", "lessthan", "10,5MB", "*condition 2*'10,5MB'*KB, MB or GB*example*")]
+    [InlineData("size", "greaterthan", "10TB", "*condition 2*'10TB'*KB, MB or GB*example*")]
+    [InlineData("size", "greaterthan", "99999999999999999999GB", "*condition 2*'99999999999999999999GB'*KB, MB or GB*example*")]
+    [InlineData("modifiedAt", "greaterthan", "31.12.2010", "*condition 2*'31.12.2010'*2026-05-01*")]
+    [InlineData("createdAt", "lessthan", "2026-13-01", "*condition 2*'2026-13-01'*2026-05-01*")]
+    public void Condition_that_cannot_be_read_is_refused(string field, string op, string value, string message)
     {
         var node = new FilterNode(NullLogger<FilterNode>.Instance);
-        node.Configure(MakeConfig(new[]
+
+        Action act = () => node.Configure(MakeConfig(new[]
         {
-            new { field = "extension", @operator = "bogus", value = ".jpg" }
+            new { field = "extension", @operator = "equals", value = ".jpg" },
+            new { field, @operator = op, value },
         }));
 
-        var job = new FileJob { OriginalPath = FakePath("a.jpg"), CurrentPath = FakePath("a.jpg"), ContentPath = FakePath("a.jpg") };
-        Func<Task> act = () => node.TransformAsync(job, TestRunContext.Dry());
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Unknown filter operator*");
+        act.Should().Throw<NodeConfigurationException>().WithMessage(message);
+    }
+
+    [Theory]
+    [InlineData("""{ "operator": "equals", "value": ".jpg" }""", "*condition 1*'field'*")]
+    [InlineData("""{ "field": "extension", "value": ".jpg" }""", "*condition 1*'operator'*")]
+    [InlineData("""{ "field": "extension", "operator": "equals" }""", "*condition 1*'value'*")]
+    [InlineData("""{ "field": "size", "operator": "greaterthan", "value": 1000 }""", "*condition 1*'value'*")]
+    [InlineData("""{ "field": null, "operator": "equals", "value": ".jpg" }""", "*condition 1*'field'*")]
+    [InlineData("5", "*condition 1*")]
+    [InlineData("null", "*condition 1*")]
+    public void Condition_missing_a_part_is_refused(string condition, string message)
+    {
+        var node = new FilterNode(NullLogger<FilterNode>.Instance);
+
+        Action act = () => node.Configure(new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+        {
+            ["conditions"] = JsonSerializer.Deserialize<JsonElement>($"[{condition}]"),
+        });
+
+        act.Should().Throw<NodeConfigurationException>().WithMessage(message);
+    }
+
+    [Fact]
+    public async Task Conditions_saved_as_text_work_like_the_array()
+    {
+        var node = new FilterNode(NullLogger<FilterNode>.Instance);
+        node.Configure(MakeConfig("""[{"field":"extension","operator":"equals","value":".jpg"}]"""));
+
+        (await node.TransformAsync(JobFor(FakePath("a.jpg")), TestRunContext.Dry())).Should().HaveCount(1);
+        (await node.TransformAsync(JobFor(FakePath("a.png")), TestRunContext.Dry())).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not an array")]
+    [InlineData("{}")]
+    public void Text_without_an_array_is_refused_like_a_missing_array(string conditions)
+    {
+        var node = new FilterNode(NullLogger<FilterNode>.Instance);
+        Action missing = () => node.Configure(new Dictionary<string, JsonElement>(StringComparer.Ordinal));
+        string expected = missing.Should().Throw<NodeConfigurationException>().Which.Message;
+
+        Action act = () => node.Configure(MakeConfig(conditions));
+
+        act.Should().Throw<NodeConfigurationException>().Which.Message.Should().Be(expected);
     }
 
     [Fact]
@@ -335,19 +434,6 @@ public class FilterNodeTests
     }
 
     [Fact]
-    public void Conditions_wrong_type_throws()
-    {
-        var node = new FilterNode(NullLogger<FilterNode>.Instance);
-        string json = JsonSerializer.Serialize(new { conditions = "not an array" });
-        var doc = JsonDocument.Parse(json);
-        var config = doc.RootElement.EnumerateObject()
-            .ToDictionary(p => p.Name, p => p.Value.Clone());
-
-        Action act = () => node.Configure(config);
-        act.Should().Throw<NodeConfigurationException>();
-    }
-
-    [Fact]
     public void Invalid_regex_at_configure_throws()
     {
         var node = new FilterNode(NullLogger<FilterNode>.Instance);
@@ -357,5 +443,15 @@ public class FilterNodeTests
         }));
 
         act.Should().Throw<NodeConfigurationException>().WithMessage("*Invalid regex*");
+    }
+
+    private static FileJob JobFor(string path) => new() { OriginalPath = path, CurrentPath = path, ContentPath = path };
+
+    private static string CreateFileOfSize(TempDirectory dir, string name, long bytes)
+    {
+        string path = Path.Combine(dir.Path, name);
+        using FileStream stream = File.Create(path);
+        stream.SetLength(bytes);
+        return path;
     }
 }

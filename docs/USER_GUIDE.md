@@ -167,12 +167,19 @@ Adds a prefix and/or suffix to filenames.
 
 ### Filter (Process)
 
-Filters files by conditions. Files that don't match are either skipped or dropped.
+Passes on the files that meet every condition. The others are skipped: they are not delivered, and they are listed on the Skipped tab.
+
+With `greaterthan` and `lessthan`:
+
+- `size` takes a number of bytes, or a number with `KB`, `MB` or `GB`, such as `500000`, `10MB` or `1.5 GB`. 1 KB is 1,024 bytes.
+- `createdAt` and `modifiedAt` take an ISO date, with a time if you need one, such as `2026-05-01` or `2026-05-01T14:30`. The time is UTC unless it ends in an offset such as `+02:00`, and a date alone means its first moment.
+
+The other operators compare text, and `size` is then the number of bytes: `equals` `10MB` matches nothing. A condition with an unknown field or operator, or with a size or date that cannot be read, stops the run before it starts and names the condition.
 
 <!-- node-fields:Filter -->
 | Field | Label | Required | Default | Options | Example | Description |
 |---|---|---|---|---|---|---|
-| `conditions` | Conditions (JSON) | yes | — | — | `[{"field":"extension","operator":"equals","value":".jpg"}]` | JSON array of conditions. Fields: extension, filename, size, createdAt, modifiedAt. Operators: equals, notequals, contains, startswith, endswith, greaterthan, lessthan, matches |
+| `conditions` | Conditions (JSON) | yes | — | — | `[{"field":"extension","operator":"equals","value":".jpg"}]` | JSON array of conditions; a file must meet all of them, the rest are skipped. Fields: extension, filename, size, createdAt, modifiedAt. Operators: equals, notequals, contains, startswith, endswith, greaterthan, lessthan, matches. With greaterthan and lessthan, a size is a number of bytes or a number with KB, MB or GB (10MB), and a date is written 2026-05-01 or 2026-05-01T14:30 |
 <!-- /node-fields -->
 
 ### Sort (Process)

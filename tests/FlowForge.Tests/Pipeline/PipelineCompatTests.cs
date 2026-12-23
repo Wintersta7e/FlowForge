@@ -15,6 +15,7 @@ public class PipelineCompatTests
     private const string RenameId = "0c000000-0000-0000-0000-000000000005";
     private const string CompressId = "0c000000-0000-0000-0000-000000000006";
     private const string SecondOutputId = "0c000000-0000-0000-0000-000000000007";
+    private const string FilterId = "0c000000-0000-0000-0000-000000000008";
 
     private const string UnconnectedRenameVersion1 = $$"""
         {
@@ -154,6 +155,22 @@ public class PipelineCompatTests
         }
         """;
 
+    private const string FilterBySizeWithUnitVersion1 = $$"""
+        {
+          "name": "Large files",
+          "version": "1.0",
+          "nodes": [
+            { "id": "{{InputId}}", "typeKey": "FolderInput", "config": { "path": "in" } },
+            { "id": "{{FilterId}}", "typeKey": "Filter", "config": { "conditions": [ { "field": "size", "operator": "greaterThan", "value": "10MB" } ] } },
+            { "id": "{{OutputId}}", "typeKey": "FolderOutput", "config": { "path": "out" } }
+          ],
+          "connections": [
+            { "fromNode": "{{InputId}}", "toNode": "{{FilterId}}" },
+            { "fromNode": "{{FilterId}}", "toNode": "{{OutputId}}" }
+          ]
+        }
+        """;
+
     private readonly ITestOutputHelper _output;
 
     public PipelineCompatTests(ITestOutputHelper output) => _output = output;
@@ -168,6 +185,7 @@ public class PipelineCompatTests
         ["rename-collision-at-output|graph"] = RenameVersion1,
         ["move-after-all-deliveries|FolderOutput"] = MoveVersion1,
         ["compress-override-renames|ImageCompress"] = CompressToWebpVersion1,
+        ["filter-reads-sizes-and-dates|Filter"] = FilterBySizeWithUnitVersion1,
         ["graph-runs-along-connections|graph"] = UnconnectedRenameVersion1,
     };
 
@@ -221,6 +239,29 @@ public class PipelineCompatTests
         _output.WriteLine($"[compat] covered={covered} entries={CompatTable.Entries.Count}");
         CompatTable.Entries.Should().NotBeEmpty();
         failures.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("""{ "field": "size", "operator": "greaterthan", "value": "10MB" }""", true)]
+    [InlineData("""{ "field": "size", "operator": "greaterthan", "value": "big" }""", true)]
+    [InlineData("""{ "field": "modifiedAt", "operator": "lessthan", "value": "2026-05-01" }""", true)]
+    [InlineData("""{ "field": "sizes", "operator": "equals", "value": "1" }""", true)]
+    [InlineData("""{ "field": "extension", "operator": "is", "value": ".jpg" }""", true)]
+    [InlineData("""{ "field": "size", "operator": "greaterthan", "value": "1000" }""", false)]
+    [InlineData("""{ "field": "size", "operator": "equals", "value": "10MB" }""", false)]
+    [InlineData("""{ "field": "extension", "operator": "equals", "value": ".jpg" }""", false)]
+    [InlineData("""{ "field": "size", "operator": "greaterthan" }""", false)]
+    [InlineData("5", false)]
+    public async Task Version_1_0_filter_yields_a_notice_only_when_it_ran_and_now_reads_differently(string condition, bool expected)
+    {
+        using var dir = new TempDirectory();
+        string json = FilterBySizeWithUnitVersion1.Replace(
+            """{ "field": "size", "operator": "greaterThan", "value": "10MB" }""", condition, StringComparison.Ordinal);
+
+        PipelineGraph graph = await LoadAsync(dir, json);
+
+        graph.LoadNotices.Any(n => string.Equals(n.Code, "filter-reads-sizes-and-dates", StringComparison.Ordinal))
+            .Should().Be(expected, "the condition is {0}", condition);
     }
 
     [Fact]
