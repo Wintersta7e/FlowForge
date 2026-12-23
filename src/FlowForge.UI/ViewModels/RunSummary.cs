@@ -26,10 +26,13 @@ internal static class RunSummary
 
         // A file that is compared first may turn out to be there already, or not to be replaced.
         string atMost = result.Jobs.Any(job => job.PreviewClaim is { } claim && claim.IsComparedAtRun()) ? "up to " : string.Empty;
+
+        // One already there under another name is written after all when it gets the name it asked for.
+        int written = result.Succeeded + result.Jobs.Count(job => job is { AlreadyThere: true, PreviewClaim: ClaimKind.MayReplace or ClaimKind.MayReplaceWithBackup });
         var parts = new List<string>
         {
             Count(result.TotalFiles, pictures ? "photo" : "file"),
-            $"{atMost}{Count(result.Succeeded, "file")} would be written",
+            $"{atMost}{Count(written, "file")} would be written",
         };
 
         // Said early: the line is cut off at its end when the window is narrow.

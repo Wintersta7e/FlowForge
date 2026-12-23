@@ -431,6 +431,76 @@ public class OriginalsForecastTests
         forecast.Said.Should().HaveCount(forecast.Dry.TotalFiles, "every original of these pipelines leads to a move");
     }
 
+    // An earlier file may leave the name this one asks for, whatever made that uncertain; the file there is then replaced.
+    [Theory]
+    [InlineData("comparison", ClaimKind.MayReplace)]
+    [InlineData("result of an earlier run", ClaimKind.MayReplace)]
+    [InlineData("result of an earlier run, name left", ClaimKind.MayReplace)]
+    [InlineData("picture that does not open", ClaimKind.MayReplace)]
+    [InlineData("own original beside", ClaimKind.MayReplace)]
+    [InlineData("taken backup name", ClaimKind.New)]
+    [InlineData("overwrite off", ClaimKind.New)]
+    public async Task File_an_earlier_one_may_leave_to_be_replaced_is_announced(string way, ClaimKind said)
+    {
+        using var dir = new TempDirectory();
+        const string wanted = "x.txt";
+        NodeDefinition rename = PipelineBuilder.Node("RenamePattern", new { pattern = "x{ext}" });
+        PipelineGraph graph;
+        switch (way)
+        {
+            case "result of an earlier run":
+                // The first file may have been saved as x_1.txt before; the second file asks for that very name.
+                await WriteAsync(dir, "out", (wanted, "two"), ("x_1.txt", "six"));
+                NodeDefinition first = await SourceAsync(dir, "in", (wanted, "one"));
+                NodeDefinition second = await SourceAsync(dir, "more", ("x_1.txt", "two"));
+                NodeDefinition both = Output(dir, "out", "copy", overwrite: true);
+                graph = Graph([first, second, both], (first, both), (second, both));
+                break;
+            case "result of an earlier run, name left":
+                // x.txt is known to differ, so the first output looks for x_1.txt only and never wants the name x.txt.
+                await WriteAsync(dir, "out", (wanted, "larger"), ("x_1.txt", "one"));
+                graph = Fan(await SourceAsync(dir, "in", (wanted, "one")), Output(dir, "out", "copy"), Output(dir, "out", "copy", overwrite: true));
+                break;
+            case "picture that does not open":
+                NodeDefinition pictures = await SourceAsync(dir, "in", ("a.png", "no picture"));
+                TestFileFactory.CreateTestPng(Path.Combine(dir.Path, "in", "b.png"));
+                await WriteAsync(dir, "out", ("x.png", "two"));
+                graph = Chain(pictures, Resize(), rename, Output(dir, "out", "copy", overwrite: true));
+                break;
+            case "own original beside":
+                // The second output's folder is the input folder, where the original already has the name beside.
+                NodeDefinition own = await SourceAsync(dir, "in", (wanted, "two"), ("x_1.txt", "one"));
+                NodeDefinition only = Filter("filename", "equals", "x_1.txt");
+                NodeDefinition strip = PipelineBuilder.Node("RenameRegex", new { pattern = "_1", replacement = string.Empty });
+                NodeDefinition careful = Output(dir, "in", "copy");
+                NodeDefinition bold = Output(dir, "in", "copy", overwrite: true);
+                graph = Graph([own, only, strip, careful, bold], (own, only), (only, strip), (strip, careful), (strip, bold));
+                break;
+            default:
+                bool backup = way.StartsWith("taken", StringComparison.Ordinal);
+                NodeDefinition source = await SourceAsync(dir, "in", (wanted, "one"));
+                NodeDefinition other = await SourceAsync(dir, "more", ("x.txt.bak", "backup"));
+                await WriteAsync(dir, "out", (wanted, "two"));
+                NodeDefinition keeps = Output(dir, "out", "copy");
+                NodeDefinition replaces = Output(dir, "out", "copy", overwrite: !way.StartsWith("overwrite", StringComparison.Ordinal), backup: backup);
+                graph = backup
+                    ? Graph([source, other, keeps, replaces], (other, keeps), (source, keeps), (source, replaces))
+                    : Fan(source, keeps, replaces);
+                break;
+        }
+
+        OriginalsForecast forecast = await OriginalsForecast.CompareAsync(graph, dir.StagingRoot, dir.Path);
+
+        Report(dir, forecast);
+        foreach (FileJob job in forecast.Dry.Jobs)
+        {
+            _output.WriteLine($"  dry run: {Path.GetRelativePath(dir.Path, job.OriginalPath)} {job.Status} {job.FileName} {job.PreviewClaim} {job.PreviewMarker} {job.ErrorMessage}");
+        }
+
+        forecast.Contradictions().Should().BeEmpty();
+        forecast.Dry.Jobs.OrderBy(j => j.OriginalNumber).ThenBy(j => j.OutputNumber).Last().PreviewClaim.Should().Be(said);
+    }
+
     /// <summary>
     /// Pipelines nobody would draw: up to three sources, one of them a link, filters, sorts, renames and pictures that
     /// may not open, merged and split at random into outputs that share folders with each other and with the input.

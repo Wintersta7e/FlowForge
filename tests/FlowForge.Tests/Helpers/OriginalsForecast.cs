@@ -190,8 +190,9 @@ internal sealed partial record OriginalsForecast(
     }
 
     /// <summary>
-    /// A file the dry run left no doubt about must be saved where it said, over another file only when it said so. The
-    /// number of files written is the one it gave, or less where it said that some are compared first.
+    /// A file the dry run left no doubt about must be saved where it said, over another file only when it said so. No
+    /// file is replaced unannounced, unless the dry run could not know its name, or whether a filter drops it, and marked it
+    /// as unresolved. The number of files written is the one it gave, or less where it said that some are compared first.
     /// </summary>
     private static IEnumerable<string> WrongAboutDestinations(ExecutionResult dry, ExecutionResult live, Dictionary<string, byte[]> before)
     {
@@ -210,12 +211,16 @@ internal sealed partial record OriginalsForecast(
             }
         }
 
-        foreach (FileJob job in dry.Jobs.Where(j => j is { Status: FileJobStatus.Succeeded, PreviewMarker: PreviewMarker.CheckedAtRun, PreviewClaim: ClaimKind.New or ClaimKind.ComparedAtRun }))
+        foreach (FileJob job in live.Jobs.Where(j => j.Status == FileJobStatus.Succeeded && before.ContainsKey(PathGuard.ResolvePath(j.CurrentPath))))
         {
-            if (before.ContainsKey(PathGuard.ResolvePath(job.CurrentPath)) && live.Jobs.Any(j => j.Status == FileJobStatus.Succeeded && j.OutputNumber == job.OutputNumber
-                && string.Equals(j.OriginalPath, job.OriginalPath, StringComparison.Ordinal) && string.Equals(j.CurrentPath, job.CurrentPath, StringComparison.Ordinal)))
+            FileJob[] foretold = [.. dry.Jobs.Where(j => j.OutputNumber == job.OutputNumber && string.Equals(j.OriginalPath, job.OriginalPath, StringComparison.Ordinal))];
+            FileJob[] sameName = [.. foretold.Where(j => IsNameOrBeside(j.CurrentPath, job.CurrentPath))];
+            bool announced = sameName.Any(j => j.PreviewClaim is ClaimKind.Replace or ClaimKind.ReplaceWithBackup or ClaimKind.MayReplace or ClaimKind.MayReplaceWithBackup);
+            bool nameUnknown = sameName.Length == 0 && foretold.Any(j => j.PreviewMarker == PreviewMarker.Unresolved);
+            bool maybeDropped = dry.Jobs.Any(j => j is { OutputNumber: null, PreviewMarker: PreviewMarker.Unresolved } && string.Equals(j.OriginalPath, job.OriginalPath, StringComparison.Ordinal));
+            if (!announced && !nameUnknown && !maybeDropped)
             {
-                yield return $"'{job.CurrentPath}' was announced as {job.PreviewClaim} and replaced";
+                yield return $"'{job.CurrentPath}' was replaced and the dry run said {string.Join(", ", foretold.Select(j => $"{j.PreviewClaim} at '{j.CurrentPath}' ({j.Status}, {j.PreviewMarker})"))}";
             }
         }
 
@@ -230,6 +235,17 @@ internal sealed partial record OriginalsForecast(
         {
             yield return $"the dry run counts {dry.Succeeded} files to write and the real run wrote {live.Succeeded}";
         }
+    }
+
+    /// <summary>Whether a path is <paramref name="wanted"/> or a <c>_n</c> name a clash could have given instead.</summary>
+    private static bool IsNameOrBeside(string path, string wanted)
+    {
+        string stem = Path.GetFileNameWithoutExtension(path);
+        string beside = Path.GetFileNameWithoutExtension(wanted) + "_";
+        return string.Equals(path, wanted, StringComparison.Ordinal)
+            || (string.Equals(Path.GetDirectoryName(path), Path.GetDirectoryName(wanted), StringComparison.Ordinal)
+                && string.Equals(Path.GetExtension(path), Path.GetExtension(wanted), StringComparison.Ordinal)
+                && stem.StartsWith(beside, StringComparison.Ordinal) && stem[beside.Length..].All(char.IsAsciiDigit));
     }
 
     private void AddCount(List<string> found, int counted, params string[] verdicts)

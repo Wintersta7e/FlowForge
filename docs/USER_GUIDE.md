@@ -286,12 +286,12 @@ Files travel only along the wires: a pipeline may branch and merge, and each out
 
 Click **Dry Run** to simulate the pipeline; a dry run writes, moves and deletes nothing; lists folders and reads file sizes and dates; opens no file content. The execution log shows what *would* happen — useful for verifying your pipeline before committing to changes.
 
-The summary line counts the files a real run would write, replace, skip or fail, for example `Dry run: 3 photos, up to 9 files would be written, up to 9 may replace files, 9 checked at the run`. `up to` stands there when a file of the same name has to be compared first, which only the real run does. A row says the same about its own file:
+The summary line counts the files a real run would write, replace, skip or fail, for example `Dry run: 3 photos, up to 9 files would be written, up to 9 may replace files, 9 checked at the run`. `up to` stands there when a file of the same name has to be compared first, or when an earlier file decides whether one is replaced; only the real run can tell. A row says the same about its own file:
 
 - `replaces a file` — another file has that name and is replaced; with backups on, `replaces a file, keeps a backup`.
-- `may replace a file` — the same, but only if the content differs.
+- `may replace a file` — the same, but only if the content differs. Beside `name decided at the run` it is about the name the file asked for: an earlier file may leave it that name, and then the file there is replaced.
 - `checked at the run` — the real run opens a picture, or compares a file already there, before it can tell.
-- `name decided at the run` — the file may get another name.
+- `name decided at the run` — the file may get another name. When the name depends on something only the real run reads, such as a picture's tags, or when a filter may still let the file through, the dry run cannot look up what is there: with `overwrite` on, such a file may replace one although its row does not say so.
 
 If you change the pipeline after a dry run, the summary starts with `Preview out of date.`
 
@@ -376,7 +376,7 @@ flowforge run pipeline.ffpipe --format json
 
 A dry run's summary has a line such as `Originals to delete: 3 (2 more decided at run)`. The first number counts the originals the real run deletes once every copy of them is in place; the second counts those it may delete or keep, depending on files a dry run does not open. Both are 0 when no output is set to `move`. `--verbose` prints the reason for each file.
 
-The line above it has the form `Files to replace: 3 (1 with a backup), up to 2 more may be replaced`. The last part is there only when files with the same name have to be compared in the real run. Each such file is named in the list too, for example `[OK] lake.jpg (replaces a file, keeps a backup)` or `[OK] lake.jpg (may replace a file)`.
+The line above it has the form `Files to replace: 3 (1 with a backup), up to 2 more may be replaced`. The last part is there only when the real run has to compare files with the same name, or when an earlier file decides who gets a name. Each such file is named in the list too, for example `[OK] lake.jpg (replaces a file, keeps a backup)` or `[OK] lake.jpg (may replace a file)`.
 
 The summary ends with a `Checked at run or unresolved: n` line: the number of files whose preview may still differ from the real run, because an image node opens them only in the real run, because a file with that name already exists and is compared only then, or because their name or order depends on something only the real run can read. With `--format json`, each such job's `previewMarker` says which (`checkedAtRun` or `unresolved`); it is `null` for every other job and in a real run. `previewClaim` says what the output would do under the file's name:
 
@@ -384,7 +384,7 @@ The summary ends with a `Checked at run or unresolved: n` line: the number of fi
 - `replace`, `replaceWithBackup` — the file there is replaced.
 - `alreadyThere` — the same content is there, so nothing is written.
 - `comparedAtRun` — the real run compares the file there and does not replace it.
-- `mayReplace`, `mayReplaceWithBackup` — the real run compares the file there and replaces it if the content differs.
+- `mayReplace`, `mayReplaceWithBackup` — the real run compares the file there and replaces it if the content differs. With `unresolved`, this is about the name the file asked for, which an earlier file may take first; the path shown is then the name it gets instead.
 
 It is `null` in a real run and for a file that no output took. Where `previewMarker` is `unresolved`, the real run may still decide otherwise.
 

@@ -630,7 +630,12 @@ public class PipelineRunner
         {
             DestinationClaim? claim = await output.ClaimDestinationAsync(job, context, ct).ConfigureAwait(false);
             job.DestinationPath = claim?.Path;
-            job.PreviewClaim = context.DryRun ? claim?.Kind : null;
+            if (context.DryRun)
+            {
+                // Already set where the claim may end on another name and replace the file there.
+                job.PreviewClaim ??= claim?.Kind;
+            }
+
             if (claim is not { Kind: ClaimKind.AlreadyThere })
             {
                 return new Delivery(job, output, claim);

@@ -21,9 +21,12 @@ public enum ClaimKind
     /// </summary>
     ComparedAtRun,
 
-    /// <summary>Dry run only: as <see cref="ComparedAtRun"/>, but other bytes are replaced.</summary>
+    /// <summary>
+    /// Dry run only: as <see cref="ComparedAtRun"/>, but other bytes are replaced. Said too of a file that is shown under
+    /// a name beside the one it asked for, when an earlier file may leave it that name and the file there.
+    /// </summary>
     MayReplace,
 
-    /// <summary>Dry run only: as <see cref="ComparedAtRun"/>, but other bytes become the backup and are replaced.</summary>
+    /// <summary>Dry run only: as <see cref="MayReplace"/>, but the file there becomes the backup first.</summary>
     MayReplaceWithBackup,
 }
