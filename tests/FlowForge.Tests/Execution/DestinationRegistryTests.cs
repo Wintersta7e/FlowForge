@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using FlowForge.Core.Execution;
+using FlowForge.Core.Models;
 using FlowForge.Tests.Helpers;
 using FluentAssertions;
 using Xunit.Abstractions;
@@ -30,10 +31,12 @@ public class DestinationRegistryTests
         }
 
         var registry = new DestinationRegistry();
-        foreach (string original in originals)
+        var lineages = new LineageCounter(registry);
+        FileJob[] jobs = [.. originals.Select(original => new FileJob { OriginalPath = original })];
+        foreach (FileJob job in jobs)
         {
-            registry.RegisterOriginal(original);
-            registry.RecordDelivery(original, byMove: true);
+            lineages.AddOriginal(job);
+            lineages.RecordMove(job);
         }
 
         // Other jobs' claims: one replaces an original, one names another through a linked folder. The backup takes
@@ -41,7 +44,7 @@ public class DestinationRegistryTests
         registry.Claim(input, replaced, overwrite: true, backupSuffix: ".bak").BackupPath.Should().Be(Path.Combine(input, "replaced.txt_1.bak"));
         registry.Claim(alias, Path.Combine(alias, "aliased.txt"), overwrite: true, backupSuffix: null).Kind.Should().Be(ClaimKind.Replace);
 
-        var deleted = originals.SelectMany(original => registry.CompleteBranch(original, failed: false, out _)).ToList();
+        var deleted = jobs.SelectMany(job => lineages.Complete(job).MovedOriginals).ToList();
 
         _output.WriteLine($"[registry] deleted={string.Join(", ", deleted.Select(Path.GetFileName))}");
         deleted.Should().Equal(backedUp, free);
@@ -55,11 +58,13 @@ public class DestinationRegistryTests
         string loop = Path.Combine(input, "loop.txt");
         LinkFactory.CreateFileSymlink(loop, loop);
         var registry = new DestinationRegistry();
-        registry.RegisterOriginal(loop);
-        registry.RecordDelivery(loop, byMove: true);
+        var lineages = new LineageCounter(registry);
+        var job = new FileJob { OriginalPath = loop };
+        lineages.AddOriginal(job);
+        lineages.RecordMove(job);
         registry.Claim(dir.OutputPath, Path.Combine(dir.OutputPath, "other.txt"), overwrite: false, backupSuffix: null);
 
-        IReadOnlyList<string> deleted = registry.CompleteBranch(loop, failed: false, out _);
+        IReadOnlyList<string> deleted = lineages.Complete(job).MovedOriginals;
 
         _output.WriteLine($"[registry] deleted={deleted.Count}");
         deleted.Should().BeEmpty();
@@ -78,19 +83,21 @@ public class DestinationRegistryTests
         }
 
         var registry = new DestinationRegistry();
+        var lineages = new LineageCounter(registry);
+        FileJob[] jobs = [.. originals.Select(original => new FileJob { OriginalPath = original })];
         var stopwatch = Stopwatch.StartNew();
-        foreach (string original in originals)
+        foreach (FileJob job in jobs)
         {
-            registry.RegisterOriginal(original);
+            lineages.AddOriginal(job);
         }
 
-        foreach (string original in originals)
+        foreach (FileJob job in jobs)
         {
-            registry.Claim(input, original, overwrite: true, backupSuffix: null).Kind.Should().Be(ClaimKind.Replace);
-            registry.RecordDelivery(original, byMove: true);
+            registry.Claim(input, job.OriginalPath, overwrite: true, backupSuffix: null).Kind.Should().Be(ClaimKind.Replace);
+            lineages.RecordMove(job);
         }
 
-        int deleted = originals.Sum(original => registry.CompleteBranch(original, failed: false, out _).Count);
+        int deleted = jobs.Sum(job => lineages.Complete(job).MovedOriginals.Count);
         stopwatch.Stop();
 
         _output.WriteLine($"[registry] originals={count} deleted={deleted} seconds={stopwatch.Elapsed.TotalSeconds:F2}");

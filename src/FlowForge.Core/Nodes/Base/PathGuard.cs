@@ -68,6 +68,19 @@ internal static class PathGuard
     public static string ResolvePath(string path) =>
         ResolveLinks(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)));
 
+    /// <summary><see cref="ResolvePath"/>, or null when the path's links cannot be resolved.</summary>
+    public static string? TryResolvePath(string path)
+    {
+        try
+        {
+            return ResolvePath(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// True when both paths name one file: equal once made absolute and resolved through links, or equal
     /// but for letter case with no differing component present under both spellings. The case check

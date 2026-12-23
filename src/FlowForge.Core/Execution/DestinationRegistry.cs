@@ -22,12 +22,6 @@ public sealed class DestinationRegistry
     /// </summary>
     private readonly Dictionary<string, List<string>> _claimedTargets = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// One record per original, keyed ignoring case so that two originals differing only in case share
-    /// one: a doubtful delete is skipped rather than made.
-    /// </summary>
-    private readonly Dictionary<string, OriginalRecord> _originals = new(StringComparer.OrdinalIgnoreCase);
-
     /// <summary>Dry run only: folders where a job with an unresolved preview claimed a destination.</summary>
     private readonly HashSet<string> _unresolvedFolders = new(StringComparer.OrdinalIgnoreCase);
 
@@ -93,84 +87,22 @@ public sealed class DestinationRegistry
     }
 
     /// <summary>
-    /// Starts tracking one discovered original: one live branch, nothing delivered yet. The path is resolved
-    /// through links and the file's size and write time are noted now, so a delete can later be refused when the
-    /// path no longer names the file discovered or the file changed.
+    /// False when <paramref name="original"/> no longer resolves to <paramref name="resolvedAtDiscovery"/> (a link
+    /// on its path changed during the run), when its links cannot be resolved, or when a claim of this run names
+    /// it: a doubtful delete is skipped rather than made. One lookup, then a same-file check only on a hit.
     /// </summary>
-    internal void RegisterOriginal(string originalPath)
+    internal bool MayDelete(string original, string? resolvedAtDiscovery)
     {
-        Discovery discovery = new(TryResolve(originalPath), TryStamp(originalPath));
-        lock (_gate)
+        string? resolved = PathGuard.TryResolvePath(original);
+        if (resolved is null || !string.Equals(resolved, resolvedAtDiscovery, StringComparison.Ordinal))
         {
-            if (!_originals.TryGetValue(originalPath, out OriginalRecord? record))
-            {
-                record = new OriginalRecord();
-                _originals[originalPath] = record;
-            }
-
-            record.Paths.TryAdd(originalPath, discovery);
-            record.Live++;
+            return false;
         }
-    }
 
-    /// <summary>Counts one more live branch of the original.</summary>
-    internal void RegisterBranch(string originalPath)
-    {
         lock (_gate)
         {
-            if (_originals.TryGetValue(originalPath, out OriginalRecord? record))
-            {
-                record.Live++;
-            }
-        }
-    }
-
-    internal void RecordDelivery(string originalPath, bool byMove)
-    {
-        lock (_gate)
-        {
-            if (_originals.TryGetValue(originalPath, out OriginalRecord? record))
-            {
-                record.ByMove |= byMove;
-            }
-        }
-    }
-
-    /// <summary>
-    /// Ends one branch of the original. When it was the last, returns the originals to delete: only after
-    /// some delivery by a move output, with no branch failed, never one a claim of this run names, never
-    /// one whose path now resolves elsewhere than when it was discovered, and never one whose size or write
-    /// time changed since: another program was still writing it, so the delivery may be incomplete. Those are
-    /// returned in <paramref name="changed"/>.
-    /// </summary>
-    internal IReadOnlyList<string> CompleteBranch(string originalPath, bool failed, out IReadOnlyList<string> changed)
-    {
-        changed = [];
-        lock (_gate)
-        {
-            if (!_originals.TryGetValue(originalPath, out OriginalRecord? record))
-            {
-                return [];
-            }
-
-            record.Failed |= failed;
-            record.Live--;
-            if (record.Live > 0)
-            {
-                return [];
-            }
-
-            _originals.Remove(originalPath);
-            if (!record.ByMove || record.Failed)
-            {
-                return [];
-            }
-
-            ILookup<bool, string> byUnchanged = record.Paths
-                .Where(entry => MayDelete(entry.Key, entry.Value.Resolved))
-                .ToLookup(entry => entry.Value.Stamp is { } stamp && stamp == TryStamp(entry.Key), entry => entry.Key);
-            changed = byUnchanged[false].ToList();
-            return byUnchanged[true].ToList();
+            return !(_claimedTargets.TryGetValue(resolved, out List<string>? spellings)
+                && spellings.Exists(target => PathGuard.MayBeSameFile(original, target)));
         }
     }
 
@@ -253,50 +185,6 @@ public sealed class DestinationRegistry
         return new DestinationClaim(destinationPath, ClaimKind.New, BackupPath: null);
     }
 
-    /// <summary>The path resolved through links, or null when its links cannot be resolved.</summary>
-    private static string? TryResolve(string path)
-    {
-        try
-        {
-            return PathGuard.ResolvePath(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
-
-    /// <summary>The file's size and write time, or null when it is missing or cannot be read.</summary>
-    private static FileStamp? TryStamp(string path)
-    {
-        try
-        {
-            var info = new FileInfo(path);
-            return info.Exists ? new FileStamp(info.Length, info.LastWriteTimeUtc) : null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// False when <paramref name="original"/> no longer resolves to <paramref name="resolvedAtDiscovery"/> (a link
-    /// on its path changed during the run), when its links cannot be resolved, or when a claim of this run names
-    /// it: a doubtful delete is skipped rather than made. One lookup, then a same-file check only on a hit.
-    /// </summary>
-    private bool MayDelete(string original, string? resolvedAtDiscovery)
-    {
-        string? resolved = TryResolve(original);
-        if (resolved is null || !string.Equals(resolved, resolvedAtDiscovery, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        return !(_claimedTargets.TryGetValue(resolved, out List<string>? spellings)
-            && spellings.Exists(target => PathGuard.MayBeSameFile(original, target)));
-    }
-
     private void AddTarget(string target)
     {
         if (!_claimedTargets.TryGetValue(target, out List<string>? spellings))
@@ -332,21 +220,4 @@ public sealed class DestinationRegistry
     private bool IsClaimed(string path) => _claimed.Contains(Path.GetFullPath(path));
 
     private void Add(string path) => _claimed.Add(Path.GetFullPath(path));
-
-    private readonly record struct FileStamp(long Length, DateTime LastWriteTimeUtc);
-
-    /// <summary>What a path was at discovery; each part is null when it could not be read.</summary>
-    private readonly record struct Discovery(string? Resolved, FileStamp? Stamp);
-
-    private sealed class OriginalRecord
-    {
-        /// <summary>Each spelling of the original, with what it was at discovery.</summary>
-        public Dictionary<string, Discovery> Paths { get; } = new(StringComparer.Ordinal);
-
-        public int Live { get; set; }
-
-        public bool Failed { get; set; }
-
-        public bool ByMove { get; set; }
-    }
 }
