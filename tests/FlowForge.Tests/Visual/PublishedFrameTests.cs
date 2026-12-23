@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -13,8 +14,8 @@ using Xunit.Abstractions;
 namespace FlowForge.Tests.Visual;
 
 /// <summary>
-/// The pictures the README shows, both of the shipped photo sample: open in the editor, and after a
-/// real run. Nothing in them may name a folder of the machine that rendered them.
+/// The pictures the README shows: a job's page with its answers, and the shipped photo sample open in the
+/// editor and after a real run. Nothing in them may name a folder of the machine that rendered them.
 /// </summary>
 [Collection(VisualCollection.Name)]
 public sealed class PublishedFrameTests
@@ -24,6 +25,32 @@ public sealed class PublishedFrameTests
     private readonly ITestOutputHelper _output;
 
     public PublishedFrameTests(ITestOutputHelper output) => _output = output;
+
+    [AvaloniaFact]
+    [Trait("Category", "PublishedFrame")]
+    public void Readme_picture_shows_the_page_of_a_job()
+    {
+        using var session = VisualSession.Open(_output, new Size(1280, 700));
+        session.RenderUntil(() => session.TemplateCards().Count > 0, "the cards");
+        session.Click(session.TemplateCards().Single(card => string.Equals(card.Tag as string, "photo-versions", StringComparison.Ordinal)));
+
+        // The page writes folders out in full, so these are named from the root and need not exist.
+        string root = Path.GetPathRoot(Path.GetFullPath("photos"))!;
+        foreach ((string label, string folder) in new[] { ("From", "photos"), ("To", "export") })
+        {
+            session.RenderUntil(() => BoxesNamed(session, label).Any(), "the page");
+            session.Click(BoxesNamed(session, label).Single());
+            session.Window.KeyTextInput(Path.Combine(root, folder, "norway"));
+        }
+
+        session.Window.FocusManager!.ClearFocus();
+        session.Window.MouseMove(new Point(1, 1));
+        session.Pump();
+        using WriteableBitmap frame = session.Capture(VisualFrames.ReadmePage);
+
+        AssertNoLocalPath(session);
+        session.ShownText(session.Window).Should().Contain(Path.Combine(root, "export", "norway", "thumbs"));
+    }
 
     [AvaloniaFact]
     [Trait("Category", "PublishedFrame")]
@@ -87,6 +114,9 @@ public sealed class PublishedFrameTests
                 .Should().BeEquivalentTo(Photos, "the run writes every photo to {0}", version);
         }
     }
+
+    private static IEnumerable<TextBox> BoxesNamed(VisualSession session, string label) => session.Window.GetVisualDescendants().OfType<TextBox>()
+        .Where(box => box.IsEffectivelyVisible && box.Bounds.Width > 0 && string.Equals(AutomationProperties.GetName(box), label, StringComparison.Ordinal));
 
     private static async Task OpenSampleAsync(VisualSession session)
     {
