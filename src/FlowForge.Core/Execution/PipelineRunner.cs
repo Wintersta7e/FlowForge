@@ -644,9 +644,16 @@ public class PipelineRunner
         context.ReleaseContent(job);
         if (!context.DryRun)
         {
-            foreach (string original in context.Destinations.CompleteBranch(job.OriginalPath, job.Status == FileJobStatus.Failed))
+            IReadOnlyList<string> unchanged =
+                context.Destinations.CompleteBranch(job.OriginalPath, job.Status == FileJobStatus.Failed, out IReadOnlyList<string> changed);
+            foreach (string original in unchanged)
             {
                 DeleteMovedOriginal(job, original);
+            }
+
+            foreach (string original in changed)
+            {
+                KeepMovedOriginal(job, original, "it changed during the run");
             }
         }
 
@@ -675,11 +682,24 @@ public class PipelineRunner
         progress?.Report(new FileProcessed(job) { CompletesOriginal = completes });
     }
 
+    /// <summary>The delivery may hold only part of the file, so the original stays; the delivery still counts as succeeded.</summary>
+    private void KeepMovedOriginal(FileJob job, string original, string reason)
+    {
+        _logger.LogWarning("Move: kept original {Path}: {Reason}, so the delivery may be incomplete", original, reason);
+        job.NodeLog.Add($"Move: kept original '{Path.GetFileName(original)}': {reason}");
+    }
+
     /// <summary>A failed delete keeps the original; the delivery still counts as succeeded.</summary>
     private void DeleteMovedOriginal(FileJob job, string original)
     {
         try
         {
+            if (OpenWriterProbe.IsOpenForWriting(original))
+            {
+                KeepMovedOriginal(job, original, "another program still has it open for writing");
+                return;
+            }
+
             File.Delete(original);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

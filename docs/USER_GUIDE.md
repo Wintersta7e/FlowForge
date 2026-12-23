@@ -235,11 +235,11 @@ Copies or moves processed files to a destination.
 | Field | Label | Required | Default | Options | Example | Description |
 |---|---|---|---|---|---|---|
 | `path` | Output Folder | yes | — | — | — | Destination folder for processed files |
-| `mode` | Mode | no | `copy` | `copy`, `move` | — | copy: leave the input files unchanged unless the output folder is the input folder or inside it with overwrite on, move: delete each input file once every delivery of it succeeded |
+| `mode` | Mode | no | `copy` | `copy`, `move` | — | copy: leave the input files unchanged unless the output folder is the input folder or inside it with overwrite on, move: delete each input file once every delivery of it succeeded; the output folder must already exist, and an input file that changes during the run or that another program is still writing is kept |
 | `overwrite` | Overwrite Existing | no | `false` | — | — | Replace existing files at destination |
 | `preserveStructure` | Preserve Folder Structure | no | `false` | — | — | Recreate source folder hierarchy in output |
 | `sourceBasePath` | Source Base Path | no | — | — | — | Root path for computing relative subdirectories |
-| `enableBackup` | Backup Before Overwrite | no | `false` | — | — | Create a backup copy of existing destination files before overwriting |
+| `enableBackup` | Backup Before Overwrite | no | `false` | — | — | Create a backup copy of existing destination files before overwriting; an earlier backup is kept and the new one numbered |
 | `backupSuffix` | Backup Suffix | no | `.bak` | — | — | File extension appended to backup copies (e.g. .bak, .orig) |
 <!-- /node-fields -->
 

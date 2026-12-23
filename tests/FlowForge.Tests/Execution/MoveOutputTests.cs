@@ -50,6 +50,7 @@ public class MoveOutputTests
         await File.WriteAllTextAsync(original, "ORIGINAL");
         string copyOutput = Path.Combine(dir.Path, "outA");
         string moveOutput = Path.Combine(dir.Path, "outB");
+        Directory.CreateDirectory(moveOutput);
         NodeDefinition source = PipelineBuilder.Node("FolderInput", new { path = input });
         NodeDefinition copy = PipelineBuilder.Node("FolderOutput", new { path = copyOutput, mode = "copy" });
         NodeDefinition move = PipelineBuilder.Node("FolderOutput", new { path = moveOutput, mode = "move" });
@@ -78,6 +79,7 @@ public class MoveOutputTests
         string original = Path.Combine(input, "f.jpg");
         await File.WriteAllTextAsync(original, "NOT AN IMAGE");
         string moveOutput = Path.Combine(dir.Path, "outA");
+        Directory.CreateDirectory(moveOutput);
         string convertOutput = Path.Combine(dir.Path, "outB");
         NodeDefinition source = PipelineBuilder.Node("FolderInput", new { path = input });
         NodeDefinition move = PipelineBuilder.Node("FolderOutput", new { path = moveOutput, mode = "move" });
@@ -109,6 +111,7 @@ public class MoveOutputTests
         string original = Path.Combine(input, "f.txt");
         await File.WriteAllTextAsync(original, "ORIGINAL");
         string moveOutput = Path.Combine(dir.Path, "out");
+        Directory.CreateDirectory(moveOutput);
         var registry = NodeRegistry.CreateDefault(NullLoggerFactory.Instance);
         registry.Register(ExtraCopyTransform.RegisteredTypeKey, () => new ExtraCopyTransform(), "Extra Copy", NodeCategory.Transform, () => []);
         PipelineGraph graph = PipelineBuilder.New()
@@ -284,6 +287,7 @@ public class MoveOutputTests
         await File.WriteAllTextAsync(unrelated, "OTHER");
         string input = Path.Combine(dir.Path, "in");
         string output = Path.Combine(dir.Path, "out");
+        Directory.CreateDirectory(output);
         RetargetAfterFirstDelivery retarget = await RetargetAfterFirstDelivery.CreateAsync(dir, input, first, second);
 
         // The link moves after a.txt is delivered and before b.txt's job ends; nothing claims b.txt.
@@ -301,6 +305,89 @@ public class MoveOutputTests
         File.Exists(Path.Combine(first, "a.txt")).Should().BeFalse(listing);
         (await File.ReadAllTextAsync(Path.Combine(first, "b.txt"))).Should().Be("BBB", listing);
         (await File.ReadAllTextAsync(unrelated)).Should().Be("OTHER", listing);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Original_changed_during_the_run_is_kept(bool grows)
+    {
+        using var dir = new TempDirectory();
+        string input = Path.Combine(dir.Path, "in");
+        Directory.CreateDirectory(input);
+        string original = Path.Combine(input, "f.txt");
+        await File.WriteAllTextAsync(original, "FIRST");
+        var registry = NodeRegistry.CreateDefault(NullLoggerFactory.Instance);
+        registry.Register(OriginalChangingTransform.RegisteredTypeKey, () => new OriginalChangingTransform(grows), "Changing", NodeCategory.Transform, () => []);
+        PipelineGraph graph = PipelineBuilder.New()
+            .AddSource("FolderInput", new { path = input })
+            .AddTransform(OriginalChangingTransform.RegisteredTypeKey, new { })
+            .AddOutput("FolderOutput", new { path = dir.OutputPath, mode = "move" })
+            .Build();
+
+        ExecutionResult result = await new PipelineRunner(registry, NullLogger<PipelineRunner>.Instance, stagingRoot: dir.StagingRoot).RunAsync(graph);
+
+        string listing = Listing(result, input, dir.OutputPath);
+        _output.WriteLine($"[changed-original] {listing}");
+        result.Succeeded.Should().Be(1, listing);
+        File.Exists(original).Should().BeTrue(listing);
+        result.Jobs.Should().ContainSingle().Which.NodeLog.Should().Contain("Move: kept original 'f.txt': it changed during the run", listing);
+    }
+
+    [Fact]
+    public async Task Original_another_program_still_has_open_for_writing_is_kept()
+    {
+        using var dir = new TempDirectory();
+        string input = Path.Combine(dir.Path, "in");
+        Directory.CreateDirectory(input);
+        string original = Path.Combine(input, "f.txt");
+        PipelineGraph graph = PipelineBuilder.New()
+            .AddSource("FolderInput", new { path = input })
+            .AddOutput("FolderOutput", new { path = dir.OutputPath, mode = "move" })
+            .Build();
+
+        // The writer pauses for the whole run, so size and write time never change. FileShare.ReadWrite takes no lock on Linux.
+        var writer = new FileStream(original, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite);
+        await using (writer)
+        {
+            await writer.WriteAsync("FIRST"u8.ToArray());
+            await writer.FlushAsync();
+
+            ExecutionResult result = await CreateRunner(dir).RunAsync(graph);
+
+            string listing = Listing(result, input, dir.OutputPath);
+            _output.WriteLine($"[open-writer] {listing}");
+            File.Exists(original).Should().BeTrue(listing);
+            await writer.WriteAsync(" SECOND"u8.ToArray());
+        }
+
+        (await File.ReadAllTextAsync(original)).Should().Be("FIRST SECOND");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Move_to_a_missing_output_folder_is_refused(bool dryRun)
+    {
+        using var dir = new TempDirectory();
+        string input = Path.Combine(dir.Path, "in");
+        Directory.CreateDirectory(input);
+        string original = Path.Combine(input, "f.txt");
+        await File.WriteAllTextAsync(original, "ORIGINAL");
+        string missing = Path.Combine(dir.Path, "unplugged", "out");
+        PipelineGraph graph = PipelineBuilder.New()
+            .AddSource("FolderInput", new { path = input })
+            .AddOutput("FolderOutput", new { path = missing, mode = "move" })
+            .Build();
+
+        ExecutionResult result = await CreateRunner(dir).RunAsync(graph, dryRun);
+
+        string listing = Listing(result, input);
+        _output.WriteLine($"[missing-output dryRun={dryRun}] {listing}");
+        result.Failed.Should().Be(1, listing);
+        result.Jobs.Should().ContainSingle().Which.ErrorMessage.Should().Contain($"output folder '{missing}' does not exist", listing);
+        (await File.ReadAllTextAsync(original)).Should().Be("ORIGINAL", listing);
+        Directory.Exists(Path.Combine(dir.Path, "unplugged")).Should().BeFalse(listing);
     }
 
     /// <summary>A folder renumbered in place: <c>002.txt</c> becomes <c>001.txt</c> and <c>a.txt</c> becomes <c>002.txt</c>.</summary>

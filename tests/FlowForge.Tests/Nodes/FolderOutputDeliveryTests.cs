@@ -173,7 +173,7 @@ public class FolderOutputDeliveryTests
     }
 
     [Fact]
-    public async Task Backup_holds_the_previous_bytes_and_replaces_an_older_backup()
+    public async Task Backup_holds_the_previous_bytes_and_keeps_an_older_backup()
     {
         using var dir = new TempDirectory();
         string input = CreateFolder(dir, "in");
@@ -189,13 +189,39 @@ public class FolderOutputDeliveryTests
 
         await ClaimAndConsumeAsync(node, job, TestRunContext.Live());
 
+        string numbered = Path.Combine(output, "p.txt_1.bak");
         string because = Report(
             $"out/p.txt = {await File.ReadAllTextAsync(destination)}",
             $"out/p.txt.bak = {await File.ReadAllTextAsync(backup)}",
             $"out entries: {string.Join(", ", Directory.GetFileSystemEntries(output).Select(Path.GetFileName))}");
-        (await File.ReadAllTextAsync(backup)).Should().Be("PREVIOUS", because);
+        (await File.ReadAllTextAsync(backup)).Should().Be("OLDER", because);
+        File.Exists(numbered).Should().BeTrue(because);
+        (await File.ReadAllTextAsync(numbered)).Should().Be("PREVIOUS", because);
         (await File.ReadAllTextAsync(destination)).Should().Be("NEW", because);
         Directory.GetFiles(output, "*.tmp").Should().BeEmpty(because);
+    }
+
+    [Fact]
+    public async Task Backup_that_appears_after_the_claim_is_kept()
+    {
+        using var dir = new TempDirectory();
+        string source = Path.Combine(CreateFolder(dir, "in"), "p.txt");
+        await File.WriteAllTextAsync(source, "NEW");
+        string output = CreateFolder(dir, "out");
+        string destination = Path.Combine(output, "p.txt");
+        await File.WriteAllBytesAsync(destination, PreviousBytes);
+        FolderOutputNode node = CreateNode(new { path = output, overwrite = true, enableBackup = true });
+        var job = new FileJob { OriginalPath = source, CurrentPath = source, ContentPath = source };
+        RunContext context = TestRunContext.Live();
+        DestinationClaim? claim = node.ClaimDestination(job, context);
+        await File.WriteAllTextAsync(destination + ".bak", "SOMEONE ELSE'S");
+
+        Exception? thrown = await Record.ExceptionAsync(() => node.ConsumeAsync(job, claim, context));
+
+        thrown.Should().BeOfType<IOException>();
+        (await File.ReadAllTextAsync(destination + ".bak")).Should().Be("SOMEONE ELSE'S");
+        (await File.ReadAllBytesAsync(destination)).Should().Equal(PreviousBytes);
+        Directory.GetFiles(output, "*.tmp").Should().BeEmpty();
     }
 
     [Fact]
