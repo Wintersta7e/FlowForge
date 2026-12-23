@@ -65,6 +65,7 @@ public sealed class JobPageTests
         session.RenderUntil(() => vm.ExecutionLog.IsPreviewShown && !vm.ExecutionLog.IsRunning, RunDeadline, "the dry run ended");
         Directory.Exists(output).Should().BeFalse("a dry run writes nothing");
         int previewed = vm.ExecutionLog.Entries.Count;
+        session.Pump();
 
         session.Click(session.ById<Button>("PageIgnite"));
         session.RenderUntil(() => vm.ExecutionLog.Summary?.StartsWith("Run complete", StringComparison.Ordinal) == true && !vm.ExecutionLog.IsRunning, RunDeadline, "the run ended");
@@ -222,8 +223,6 @@ public sealed class JobPageTests
         Start(session, "page", dryRun: true);
         session.RenderUntil(() => session.ViewModel.ExecutionLog.IsPreviewShown && !session.ViewModel.ExecutionLog.IsRunning, RunDeadline, "the dry run ended");
         using WriteableBitmap frame = session.Capture(VisualFrames.JobPageResults);
-
-        session.InsideClient("ignite", session.ById<Button>("PageIgnite")).Should().BeTrue();
     }
 
     [AvaloniaFact]

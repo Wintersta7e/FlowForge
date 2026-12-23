@@ -11,12 +11,12 @@
 
     <UserControl.Styles>
         <Style Selector="Grid.jobPage">
-            <Setter Property="Margin" Value="24,44,24,14" />
+            <Setter Property="Margin" Value="24,44,24,0" />
         </Style>
         <!-- Closer to the toolbar when the results panel or a small window leaves less height. -->
         <ContainerQuery Name="page" Query="max-height:540">
             <Style Selector="Grid.jobPage">
-                <Setter Property="Margin" Value="24,14,24,14" />
+                <Setter Property="Margin" Value="24,14,24,0" />
             </Style>
         </ContainerQuery>
 
@@ -102,221 +102,225 @@
                 <GradientStop Offset="1" Color="{DynamicResource MwBgColor}" />
             </LinearGradientBrush>
         </Border.Background>
-        <ScrollViewer HorizontalScrollBarVisibility="Disabled"
-                      VerticalScrollBarVisibility="Auto">
-            <Grid Classes="jobPage"
-                  AutomationProperties.AutomationId="JobPage"
-                  MaxWidth="1080"
-                  VerticalAlignment="Top"
-                  ColumnDefinitions="1.15*,1*"
-                  ColumnSpacing="56"
-                  RowDefinitions="Auto,Auto,Auto">
+        <Grid RowDefinitions="*,Auto"
+              VerticalAlignment="Top">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Auto">
+                <Grid Classes="jobPage"
+                      AutomationProperties.AutomationId="JobPage"
+                      MaxWidth="1080"
+                      VerticalAlignment="Top"
+                      ColumnDefinitions="1.15*,1*"
+                      ColumnSpacing="56"
+                      RowDefinitions="Auto,Auto">
 
-                <!-- Title, sentence, and the way to the canvas -->
-                <Grid Grid.ColumnSpan="2"
-                      ColumnDefinitions="*,Auto"
-                      ColumnSpacing="24"
-                      Margin="0,0,0,22">
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="{Binding JobPage.Title}"
-                                   AutomationProperties.HeadingLevel="1"
-                                   Classes="tight"
-                                   FontFamily="{DynamicResource MwSerif}"
-                                   FontStyle="Italic"
-                                   FontSize="44"
-                                   LineHeight="48"
-                                   TextWrapping="Wrap"
-                                   Foreground="{DynamicResource MwBone}" />
-                        <TextBlock Text="{Binding JobPage.Description}"
-                                   FontSize="16"
-                                   LineHeight="24"
-                                   TextWrapping="Wrap"
-                                   Foreground="{DynamicResource MwAsh}" />
-                    </StackPanel>
-                    <Button Grid.Column="1"
-                            Classes="steps"
-                            Command="{Binding EditStepsCommand}"
-                            VerticalAlignment="Bottom"
-                            Content="Edit the steps" />
-                </Grid>
+                    <!-- Title, sentence, and the way to the canvas -->
+                    <Grid Grid.ColumnSpan="2"
+                          ColumnDefinitions="*,Auto"
+                          ColumnSpacing="24"
+                          Margin="0,0,0,22">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="{Binding JobPage.Title}"
+                                       AutomationProperties.HeadingLevel="1"
+                                       Classes="tight"
+                                       FontFamily="{DynamicResource MwSerif}"
+                                       FontStyle="Italic"
+                                       FontSize="44"
+                                       LineHeight="48"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource MwBone}" />
+                            <TextBlock Text="{Binding JobPage.Description}"
+                                       FontSize="16"
+                                       LineHeight="24"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource MwAsh}" />
+                        </StackPanel>
+                        <Button Grid.Column="1"
+                                Classes="steps"
+                                Command="{Binding EditStepsCommand}"
+                                VerticalAlignment="Bottom"
+                                Content="Edit the steps" />
+                    </Grid>
 
-                <!-- Questions -->
-                <ItemsControl Grid.Row="1"
-                              ItemsSource="{Binding JobPage.Rows}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <StackPanel Spacing="18" />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:PageRowViewModel">
-                            <ItemsControl ItemsSource="{Binding Questions}">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <UniformGrid x:DataType="vm:PageRowViewModel"
-                                                     Rows="1"
-                                                     Columns="{Binding Columns}"
-                                                     ColumnSpacing="20" />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="vm:PageQuestionViewModel">
-                                        <StackPanel Spacing="6">
-                                            <TextBlock Classes="label" Text="{Binding Label}" />
+                    <!-- Questions -->
+                    <ItemsControl Grid.Row="1"
+                                  ItemsSource="{Binding JobPage.Rows}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Spacing="18" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:PageRowViewModel">
+                                <ItemsControl ItemsSource="{Binding Questions}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <UniformGrid x:DataType="vm:PageRowViewModel"
+                                                         Rows="1"
+                                                         Columns="{Binding Columns}"
+                                                         ColumnSpacing="20" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:PageQuestionViewModel">
+                                            <StackPanel Spacing="6">
+                                                <TextBlock Classes="label" Text="{Binding Label}" />
 
-                                            <!-- Ctrl+Z belongs to the pipeline's history, so one step takes back one answer. -->
-                                            <Grid IsVisible="{Binding IsWideText}"
-                                                  ColumnDefinitions="*,Auto">
-                                                <TextBox Classes="answer"
-                                                         Classes.error="{Binding HasProblem}"
-                                                         Text="{Binding Text}"
-                                                         Watermark="{Binding Placeholder}"
-                                                         IsEnabled="{Binding CanAnswer}"
-                                                         IsUndoEnabled="False"
-                                                         AutomationProperties.Name="{Binding Label}"
-                                                         AutomationProperties.HelpText="{Binding Help}" />
-                                                <Button Grid.Column="1"
-                                                        Classes="browse"
-                                                        Margin="10,0,0,0"
-                                                        IsVisible="{Binding CanBrowse}"
-                                                        IsEnabled="{Binding CanAnswer}"
-                                                        Command="{Binding BrowseCommand}"
-                                                        AutomationProperties.Name="{Binding BrowseName}">
-                                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                                        <Viewbox Width="16" Height="16" VerticalAlignment="Center">
-                                                            <Canvas Width="24" Height="24">
-                                                                <Path Data="M3 6h6l2 2h10v11H3z"
-                                                                      Stroke="{DynamicResource MwBone}"
-                                                                      StrokeThickness="1.8"
-                                                                      StrokeLineCap="Round"
-                                                                      StrokeJoin="Round" />
-                                                            </Canvas>
-                                                        </Viewbox>
-                                                        <TextBlock Text="Browse" VerticalAlignment="Center" />
-                                                    </StackPanel>
-                                                </Button>
-                                            </Grid>
-                                            <Grid IsVisible="{Binding IsNumber}"
-                                                  ColumnDefinitions="Auto,*"
-                                                  ColumnSpacing="10">
-                                                <TextBox Classes="answer"
-                                                         Classes.error="{Binding HasProblem}"
-                                                         Width="112"
-                                                         Text="{Binding Text}"
-                                                         IsEnabled="{Binding CanAnswer}"
-                                                         IsUndoEnabled="False"
-                                                         AutomationProperties.Name="{Binding Label}"
-                                                         AutomationProperties.HelpText="{Binding Help}" />
-                                                <TextBlock Grid.Column="1"
-                                                           Classes="help"
-                                                           VerticalAlignment="Center"
+                                                <!-- Ctrl+Z belongs to the pipeline's history, so one step takes back one answer. -->
+                                                <Grid IsVisible="{Binding IsWideText}"
+                                                      ColumnDefinitions="*,Auto">
+                                                    <TextBox Classes="answer"
+                                                             Classes.error="{Binding HasProblem}"
+                                                             Text="{Binding Text}"
+                                                             Watermark="{Binding Placeholder}"
+                                                             IsEnabled="{Binding CanAnswer}"
+                                                             IsUndoEnabled="False"
+                                                             AutomationProperties.Name="{Binding Label}"
+                                                             AutomationProperties.HelpText="{Binding Help}" />
+                                                    <Button Grid.Column="1"
+                                                            Classes="browse"
+                                                            Margin="10,0,0,0"
+                                                            IsVisible="{Binding CanBrowse}"
+                                                            IsEnabled="{Binding CanAnswer}"
+                                                            Command="{Binding BrowseCommand}"
+                                                            AutomationProperties.Name="{Binding BrowseName}">
+                                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                                            <Viewbox Width="16" Height="16" VerticalAlignment="Center">
+                                                                <Canvas Width="24" Height="24">
+                                                                    <Path Data="M3 6h6l2 2h10v11H3z"
+                                                                          Stroke="{DynamicResource MwBone}"
+                                                                          StrokeThickness="1.8"
+                                                                          StrokeLineCap="Round"
+                                                                          StrokeJoin="Round" />
+                                                                </Canvas>
+                                                            </Viewbox>
+                                                            <TextBlock Text="Browse" VerticalAlignment="Center" />
+                                                        </StackPanel>
+                                                    </Button>
+                                                </Grid>
+                                                <Grid IsVisible="{Binding IsNumber}"
+                                                      ColumnDefinitions="Auto,*"
+                                                      ColumnSpacing="10">
+                                                    <TextBox Classes="answer"
+                                                             Classes.error="{Binding HasProblem}"
+                                                             Width="112"
+                                                             Text="{Binding Text}"
+                                                             IsEnabled="{Binding CanAnswer}"
+                                                             IsUndoEnabled="False"
+                                                             AutomationProperties.Name="{Binding Label}"
+                                                             AutomationProperties.HelpText="{Binding Help}" />
+                                                    <TextBlock Grid.Column="1"
+                                                               Classes="help"
+                                                               VerticalAlignment="Center"
+                                                               Text="{Binding Help}" />
+                                                </Grid>
+                                                <ComboBox Classes="answer"
+                                                          Classes.error="{Binding HasProblem}"
+                                                          IsVisible="{Binding IsChoice}"
+                                                          ItemsSource="{Binding Options}"
+                                                          SelectedItem="{Binding Text}"
+                                                          PlaceholderText="{Binding Placeholder}"
+                                                          IsEnabled="{Binding CanAnswer}"
+                                                          AutomationProperties.Name="{Binding Label}"
+                                                          AutomationProperties.HelpText="{Binding Help}" />
+                                                <CheckBox Classes="answer"
+                                                          IsVisible="{Binding IsYesNo}"
+                                                          IsChecked="{Binding Text, Converter={x:Static views:BoolStringConverter.Instance}}"
+                                                          Content="{Binding Help}"
+                                                          IsEnabled="{Binding CanAnswer}"
+                                                          AutomationProperties.Name="{Binding Label}" />
+
+                                                <TextBlock Classes="help"
+                                                           IsVisible="{Binding HasHelpBelow}"
                                                            Text="{Binding Help}" />
-                                            </Grid>
-                                            <ComboBox Classes="answer"
-                                                      Classes.error="{Binding HasProblem}"
-                                                      IsVisible="{Binding IsChoice}"
-                                                      ItemsSource="{Binding Options}"
-                                                      SelectedItem="{Binding Text}"
-                                                      PlaceholderText="{Binding Placeholder}"
-                                                      IsEnabled="{Binding CanAnswer}"
-                                                      AutomationProperties.Name="{Binding Label}"
-                                                      AutomationProperties.HelpText="{Binding Help}" />
-                                            <CheckBox Classes="answer"
-                                                      IsVisible="{Binding IsYesNo}"
-                                                      IsChecked="{Binding Text, Converter={x:Static views:BoolStringConverter.Instance}}"
-                                                      Content="{Binding Help}"
-                                                      IsEnabled="{Binding CanAnswer}"
-                                                      AutomationProperties.Name="{Binding Label}" />
+                                                <TextBlock Classes="help"
+                                                           IsVisible="{Binding IsSetSeparately}"
+                                                           Text="set separately in the steps" />
+                                                <TextBlock Classes="help problem"
+                                                           IsVisible="{Binding HasProblem}"
+                                                           Text="{Binding Problem}" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
 
-                                            <TextBlock Classes="help"
-                                                       IsVisible="{Binding HasHelpBelow}"
-                                                       Text="{Binding Help}" />
-                                            <TextBlock Classes="help"
-                                                       IsVisible="{Binding IsSetSeparately}"
-                                                       Text="set separately in the steps" />
-                                            <TextBlock Classes="help problem"
-                                                       IsVisible="{Binding HasProblem}"
-                                                       Text="{Binding Problem}" />
-                                        </StackPanel>
+                    <!-- What will be written -->
+                    <Border Grid.Row="1" Grid.Column="1"
+                            AutomationProperties.AutomationId="WhatWillBeWritten"
+                            Background="{DynamicResource MwPanel}"
+                            BorderBrush="{DynamicResource MwIronDark}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="22,16,22,6">
+                        <StackPanel>
+                            <TextBlock Classes="label"
+                                       AutomationProperties.HeadingLevel="2"
+                                       Text="What will be written"
+                                       Margin="0,0,0,12" />
+                            <ItemsControl ItemsSource="{Binding JobPage.WrittenFolders}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:WrittenFolderViewModel">
+                                        <Border BorderBrush="{DynamicResource MwIronDark}"
+                                                BorderThickness="0,1,0,0"
+                                                Padding="0,15">
+                                            <Grid ColumnDefinitions="8,*" ColumnSpacing="14">
+                                                <Rectangle Width="8" Height="8"
+                                                           Margin="0,8,0,0"
+                                                           VerticalAlignment="Top"
+                                                           Fill="{Binding Mark}" />
+                                                <StackPanel Grid.Column="1" Spacing="2">
+                                                    <TextBlock FontSize="15"
+                                                               LineHeight="19"
+                                                               TextWrapping="Wrap"
+                                                               Foreground="{DynamicResource MwBone}">
+                                                        <Run FontWeight="Bold" Text="{Binding Name, Mode=OneWay}" /><Run Text="{Binding What, StringFormat=', {0}', Mode=OneWay}" />
+                                                    </TextBlock>
+                                                    <TextBlock Text="{Binding Path}"
+                                                               FontFamily="{DynamicResource MwMono}"
+                                                               FontSize="13"
+                                                               LineHeight="17"
+                                                               TextWrapping="Wrap"
+                                                               Foreground="{DynamicResource MwAsh}" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-
-                <!-- What will be written -->
-                <Border Grid.Row="1" Grid.Column="1"
-                        AutomationProperties.AutomationId="WhatWillBeWritten"
-                        Background="{DynamicResource MwPanel}"
-                        BorderBrush="{DynamicResource MwIronDark}"
-                        BorderThickness="1"
-                        CornerRadius="6"
-                        Padding="22,16,22,6">
-                    <StackPanel>
-                        <TextBlock Classes="label"
-                                   AutomationProperties.HeadingLevel="2"
-                                   Text="What will be written"
-                                   Margin="0,0,0,12" />
-                        <ItemsControl ItemsSource="{Binding JobPage.WrittenFolders}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="vm:WrittenFolderViewModel">
-                                    <Border BorderBrush="{DynamicResource MwIronDark}"
-                                            BorderThickness="0,1,0,0"
-                                            Padding="0,15">
-                                        <Grid ColumnDefinitions="8,*" ColumnSpacing="14">
-                                            <Rectangle Width="8" Height="8"
-                                                       Margin="0,8,0,0"
-                                                       VerticalAlignment="Top"
-                                                       Fill="{Binding Mark}" />
-                                            <StackPanel Grid.Column="1" Spacing="2">
-                                                <TextBlock FontSize="15"
-                                                           LineHeight="19"
-                                                           TextWrapping="Wrap"
-                                                           Foreground="{DynamicResource MwBone}">
-                                                    <Run FontWeight="Bold" Text="{Binding Name, Mode=OneWay}" /><Run Text="{Binding What, StringFormat=', {0}', Mode=OneWay}" />
-                                                </TextBlock>
-                                                <TextBlock Text="{Binding Path}"
-                                                           FontFamily="{DynamicResource MwMono}"
-                                                           FontSize="13"
-                                                           LineHeight="17"
-                                                           TextWrapping="Wrap"
-                                                           Foreground="{DynamicResource MwAsh}" />
-                                            </StackPanel>
-                                        </Grid>
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
-                </Border>
-
-                <!-- Run -->
-                <Grid Grid.Row="2" Grid.ColumnSpan="2"
-                      ColumnDefinitions="Auto,Auto,*"
-                      ColumnSpacing="14"
-                      Margin="0,26,0,0">
-                    <Button Classes="ghost big"
-                            AutomationProperties.AutomationId="PageDryRun"
-                            Command="{Binding DryRunCommand}"
-                            IsEnabled="{Binding !ExecutionLog.IsRunning}">
-                        <TextBlock Text="DRY RUN" LetterSpacing="1.2" />
-                    </Button>
-                    <Button Grid.Column="1"
-                            Classes="accent big"
-                            AutomationProperties.AutomationId="PageIgnite"
-                            Command="{Binding RunCommand}"
-                            IsEnabled="{Binding !ExecutionLog.IsRunning}">
-                        <TextBlock Text="IGNITE" LetterSpacing="1.2" />
-                    </Button>
-                    <TextBlock Grid.Column="2"
-                               Classes="help"
-                               AutomationProperties.AutomationId="PageNote"
-                               VerticalAlignment="Center"
-                               Margin="8,0,0,0"
-                               Text="{Binding JobPage.Note}" />
+                        </StackPanel>
+                    </Border>
                 </Grid>
+            </ScrollViewer>
+
+            <!-- Run: below the questions, and in sight however far they scroll -->
+            <Grid Grid.Row="1"
+                  MaxWidth="1080"
+                  ColumnDefinitions="Auto,Auto,*"
+                  ColumnSpacing="14"
+                  Margin="24,26,24,14">
+                <Button Classes="ghost big"
+                        AutomationProperties.AutomationId="PageDryRun"
+                        Command="{Binding DryRunCommand}"
+                        IsEnabled="{Binding !ExecutionLog.IsRunning}">
+                    <TextBlock Text="DRY RUN" LetterSpacing="1.2" />
+                </Button>
+                <Button Grid.Column="1"
+                        Classes="accent big"
+                        AutomationProperties.AutomationId="PageIgnite"
+                        Command="{Binding RunCommand}"
+                        IsEnabled="{Binding !ExecutionLog.IsRunning}">
+                    <TextBlock Text="IGNITE" LetterSpacing="1.2" />
+                </Button>
+                <TextBlock Grid.Column="2"
+                           Classes="help"
+                           AutomationProperties.AutomationId="PageNote"
+                           VerticalAlignment="Center"
+                           Margin="8,0,0,0"
+                           Text="{Binding JobPage.Note}" />
             </Grid>
-        </ScrollViewer>
+        </Grid>
     </Border>
 </UserControl>

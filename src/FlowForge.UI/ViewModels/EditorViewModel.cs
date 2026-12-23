@@ -7,7 +7,6 @@ using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using Avalonia;
-using Avalonia.Media;
 using CommunityToolkit.Mvvm.Input;
 using FlowForge.Core.Execution;
 using FlowForge.Core.Pipeline;
@@ -26,6 +25,9 @@ public partial class EditorViewModel : ViewModelBase
     private Dictionary<PipelineNodeViewModel, Point>? _dragStartPositions;
     private string _graphName = "Untitled Pipeline";
     private bool _validitySuspended;
+
+    private static readonly (string Key, string Fallback)[] CardMarks =
+        [("MwMoltenHi", "#ffd080"), ("MwLime", "#c3ff3e"), ("MwPurple", "#b23eff"), ("MwMag", "#ff2e88")];
 
     // What each station's node said about its settings, and the settings it was asked about.
     private Dictionary<PipelineNodeViewModel, (string Settings, GraphIssue? Refusal)> _settingsChecked = new();
@@ -109,29 +111,17 @@ public partial class EditorViewModel : ViewModelBase
         return Nodes.Select(node => current[node].Refusal).OfType<GraphIssue>().ToList();
     }
 
-    // A card takes the colour of its template's first station that is not a source.
-    private static List<TemplateCardViewModel> BuildTemplateCards()
-    {
-        var cards = new List<TemplateCardViewModel>();
-        var templates = PipelineTemplateLibrary.Templates.Where(template => template.OnStartScreen).ToList();
-        for (int i = 0; i < templates.Count; i++)
-        {
-            PipelineTemplate template = templates[i];
-            string category = template.Graph.Nodes
-                .Select(node => MwOpsMap.Get(node.TypeKey).Category)
-                .FirstOrDefault(c => !string.Equals(c, "src", StringComparison.Ordinal)) ?? "src";
-            IBrush accent = ThemeHelper.GetBrush(MwOpsMap.KeysFor(category).Neon, "#ff7a1a");
-            cards.Add(new TemplateCardViewModel(
-                template.Id,
-                string.Create(CultureInfo.InvariantCulture, $"TPL.{i + 1:00}"),
-                template.ShortName,
-                template.Description,
-                template.Graph.Nodes.Count,
-                accent));
-        }
-
-        return cards;
-    }
+    private static List<TemplateCardViewModel> BuildTemplateCards() => PipelineTemplateLibrary.Templates
+        .Where(template => template.OnStartScreen)
+        .Select((template, i) => new TemplateCardViewModel(
+            template.Id,
+            string.Create(CultureInfo.InvariantCulture, $"TPL.{i + 1:00}"),
+            template.ShortName,
+            template.Description,
+            template.Graph.Nodes.Count,
+            ThemeHelper.GetBrush(CardMarks[i % CardMarks.Length].Key, CardMarks[i % CardMarks.Length].Fallback),
+            IsFirst: i == 0))
+        .ToList();
 
     private void OnNodesHasNodesChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {

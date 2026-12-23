@@ -17,6 +17,16 @@
         Background="{DynamicResource MwInk}"
         KeyDown="OnKeyDown">
 
+    <Window.Styles>
+        <Style Selector="Border.inspector">
+            <Setter Property="Width" Value="300" />
+        </Style>
+        <!-- With no station to tune, the width goes to the template cards. -->
+        <Style Selector="Border.startScreen">
+            <Setter Property="Width" Value="240" />
+        </Style>
+    </Window.Styles>
+
     <Window.KeyBindings>
         <KeyBinding Gesture="Ctrl+N" Command="{Binding NewCommand}" />
         <KeyBinding Gesture="Ctrl+O" Command="{Binding OpenCommand}" />
@@ -29,7 +39,14 @@
         <KeyBinding Gesture="Escape" Command="{Binding CancelCommand}" />
     </Window.KeyBindings>
 
-    <Grid RowDefinitions="Auto,*,Auto,160">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="{Binding PanelHeight, Mode=TwoWay}" />
+        </Grid.RowDefinitions>
+
         <!-- Toolbar (row 0) -->
         <views:ToolbarView Grid.Row="0"
                            DataContext="{Binding}" />
@@ -43,9 +60,11 @@
                                    DataContext="{Binding NodeLibrary}" />
 
             <!-- Inspector (right) -->
-            <views:PropertiesView DockPanel.Dock="Right"
-                                  Width="300"
-                                  DataContext="{Binding Properties}" />
+            <Border DockPanel.Dock="Right"
+                    Classes="inspector"
+                    Classes.startScreen="{Binding !Editor.HasNodes}">
+                <views:PropertiesView DataContext="{Binding Properties}" />
+            </Border>
 
             <!-- Canvas (center fill) -->
             <Panel>
@@ -74,7 +93,7 @@
 
         <!-- GridSplitter (row 2) -->
         <GridSplitter Grid.Row="2"
-                      Height="4"
+                      Height="6"
                       HorizontalAlignment="Stretch"
                       Background="{DynamicResource MwIronDark}"
                       ResizeDirection="Rows" />

@@ -11,6 +11,30 @@
              x:Class="FlowForge.UI.Views.CanvasView"
              x:DataType="vm:EditorViewModel">
 
+    <UserControl.Styles>
+        <Style Selector="ItemsControl.cards">
+            <Setter Property="Margin" Value="15,0" />
+            <Setter Property="MaxWidth" Value="890" />
+        </Style>
+        <Style Selector="UniformGrid.cards">
+            <Setter Property="Columns" Value="4" />
+        </Style>
+        <Style Selector="TextBlock.cardText">
+            <Setter Property="FontFamily" Value="{DynamicResource MwMono}" />
+            <Setter Property="Foreground" Value="{DynamicResource MwBone}" />
+            <Setter Property="Opacity" Value="0.8" />
+        </Style>
+        <!-- Two by two where four in a row would squeeze their text. -->
+        <ContainerQuery Name="startScreen" Query="max-width:820">
+            <Style Selector="ItemsControl.cards">
+                <Setter Property="MaxWidth" Value="438" />
+            </Style>
+            <Style Selector="UniformGrid.cards">
+                <Setter Property="Columns" Value="2" />
+            </Style>
+        </ContainerQuery>
+    </UserControl.Styles>
+
     <Grid>
         <!-- ═══ Canvas backdrop: forge ambience + cyberpunk grid ═══ -->
         <!-- Base gradient wash (ember-orange at bottom, cyan/mag accents) -->
@@ -1088,6 +1112,8 @@
 
         <!-- ═══ Empty state: Mw "Build your pipeline from raw ore" ═══ -->
         <Border AutomationProperties.AutomationId="EmptyState"
+                Container.Name="startScreen"
+                Container.Sizing="Width"
                 IsVisible="{Binding !HasNodes}"
                 IsHitTestVisible="True"
                 DragDrop.AllowDrop="True">
@@ -1097,123 +1123,97 @@
             <!-- Scrolls when the pane is shorter than the cards; hidden with the empty state, so it never takes the editor's wheel. -->
             <ScrollViewer HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Auto">
-            <StackPanel HorizontalAlignment="Center"
-                        VerticalAlignment="Center"
-                        Spacing="18"
-                        MaxWidth="920">
+                <StackPanel VerticalAlignment="Center"
+                            Margin="0,14"
+                            Spacing="34">
+                    <StackPanel>
+                        <!-- Hero headline; wraps in a pane narrower than its line -->
+                        <TextBlock Text="Build your pipeline"
+                                   Classes="tight"
+                                   FontFamily="{DynamicResource MwSerifRegular}"
+                                   FontSize="62"
+                                   FontWeight="Normal"
+                                   LineHeight="64"
+                                   Foreground="{DynamicResource MwBone}"
+                                   TextWrapping="Wrap"
+                                   TextAlignment="Center"
+                                   HorizontalAlignment="Center" />
+                        <TextBlock Text="from raw ore."
+                                   Classes="tight"
+                                   FontFamily="{DynamicResource MwSerif}"
+                                   FontSize="62"
+                                   FontStyle="Italic"
+                                   FontWeight="Light"
+                                   LineHeight="64"
+                                   Foreground="{DynamicResource MwMolten}"
+                                   TextWrapping="Wrap"
+                                   TextAlignment="Center"
+                                   HorizontalAlignment="Center" />
+                        <TextBlock Text="> start from a template below, or drag operations from the library onto the canvas."
+                                   FontFamily="{DynamicResource MwMono}"
+                                   FontSize="13"
+                                   LineHeight="18"
+                                   Margin="15,16,15,0"
+                                   Foreground="{DynamicResource MwAsh}"
+                                   TextWrapping="Wrap"
+                                   TextAlignment="Center"
+                                   HorizontalAlignment="Center" />
+                    </StackPanel>
 
-                <!-- Eyebrow -->
-                <TextBlock Text="// BOOT.SEQ · READY"
-                           FontFamily="{DynamicResource MwMono}"
-                           FontSize="10"
-                           LetterSpacing="4"
-                           Foreground="{DynamicResource MwCyan}"
-                           HorizontalAlignment="Center" />
-
-                <!-- Hero headline; wraps in a pane narrower than its line -->
-                <StackPanel HorizontalAlignment="Center" Spacing="2">
-                    <TextBlock Text="Build your pipeline"
-                               Classes="tight"
-                               FontFamily="{DynamicResource MwSerifRegular}"
-                               FontSize="62"
-                               FontWeight="Normal"
-                               LineHeight="62"
-                               Foreground="{DynamicResource MwBone}"
-                               TextWrapping="Wrap"
-                               TextAlignment="Center"
-                               HorizontalAlignment="Center" />
-                    <TextBlock Text="from raw ore."
-                               Classes="tight"
-                               FontFamily="{DynamicResource MwSerif}"
-                               FontSize="62"
-                               FontStyle="Italic"
-                               FontWeight="Light"
-                               LineHeight="62"
-                               Foreground="{DynamicResource MwMolten}"
-                               TextWrapping="Wrap"
-                               TextAlignment="Center"
-                               HorizontalAlignment="Center" />
-                </StackPanel>
-
-                <!-- Subhead mono -->
-                <TextBlock Text="> start from a template below, or drag operations from the library onto the canvas."
-                           FontFamily="{DynamicResource MwMono}"
-                           FontSize="12"
-                           LineHeight="18"
-                           Foreground="{DynamicResource MwAsh}"
-                           TextWrapping="Wrap"
-                           TextAlignment="Center"
-                           HorizontalAlignment="Center" />
-
-                <!-- Template cards: one cast-iron button per library template -->
-                <ItemsControl ItemsSource="{Binding TemplateCards}"
-                              HorizontalAlignment="Center"
-                              Margin="0,14,0,0">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center" />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:TemplateCardViewModel">
-                            <Button Classes="templateButton" Margin="8"
-                                    Tag="{Binding Id}"
-                                    Click="OnTemplateButtonClick"
-                                    Width="220">
-                                <StackPanel Orientation="Vertical" Spacing="6" HorizontalAlignment="Left">
-                                    <Grid ColumnDefinitions="*,Auto">
-                                        <TextBlock Grid.Column="0" Text="{Binding Code}"
-                                                   FontFamily="{DynamicResource MwMono}" FontSize="9"
-                                                   LetterSpacing="2.5" FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource MwMoltenHi}" />
-                                        <Rectangle Grid.Column="1" Width="6" Height="6" Fill="{Binding Accent}" />
+                    <!-- Template cards: one cast-iron button per card, in one row where the pane has room -->
+                    <ItemsControl Classes="cards"
+                                  ItemsSource="{Binding TemplateCards}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Classes="cards" ColumnSpacing="14" RowSpacing="14" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:TemplateCardViewModel">
+                                <Button Classes="templateButton"
+                                        Classes.first="{Binding IsFirst}"
+                                        Tag="{Binding Id}"
+                                        Click="OnTemplateButtonClick">
+                                    <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8">
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <TextBlock Text="{Binding Code}"
+                                                       FontFamily="{DynamicResource MwMono}" FontSize="11"
+                                                       LetterSpacing="1.5" FontWeight="Bold"
+                                                       Foreground="{DynamicResource MwMoltenHi}" />
+                                            <Rectangle Grid.Column="1" Width="7" Height="7"
+                                                       VerticalAlignment="Center"
+                                                       Fill="{Binding Accent}" />
+                                        </Grid>
+                                        <TextBlock Grid.Row="1"
+                                                   Text="{Binding Title}"
+                                                   FontFamily="{DynamicResource MwSerif}" FontSize="25" FontStyle="Italic"
+                                                   LineHeight="28"
+                                                   Foreground="{DynamicResource MwBone}" />
+                                        <TextBlock Grid.Row="2"
+                                                   Classes="cardText"
+                                                   Text="{Binding Description}"
+                                                   FontSize="12"
+                                                   LineHeight="18"
+                                                   TextWrapping="Wrap" />
+                                        <Border Grid.Row="3"
+                                                BorderBrush="{DynamicResource MwIron}"
+                                                BorderThickness="0,1,0,0"
+                                                Padding="0,10,0,0">
+                                            <Grid ColumnDefinitions="*,Auto">
+                                                <TextBlock Classes="cardText"
+                                                           Text="{Binding StationCount, StringFormat='{}{0} stations'}"
+                                                           FontSize="11" />
+                                                <TextBlock Grid.Column="1" Text="ignite ▸"
+                                                           FontFamily="{DynamicResource MwMono}" FontSize="11"
+                                                           Foreground="{DynamicResource MwMoltenHi}" />
+                                            </Grid>
+                                        </Border>
                                     </Grid>
-                                    <TextBlock Text="{Binding Title}"
-                                               FontFamily="{DynamicResource MwSerif}" FontSize="22" FontStyle="Italic"
-                                               Foreground="{DynamicResource MwBone}" />
-                                    <TextBlock Text="{Binding Description}"
-                                               FontFamily="{DynamicResource MwMono}" FontSize="10"
-                                               Foreground="{DynamicResource MwAsh}" TextWrapping="Wrap" />
-                                    <Border Height="1" Background="{DynamicResource MwIronDark}" Margin="0,8,0,0" />
-                                    <Grid ColumnDefinitions="*,Auto" Margin="0,6,0,0">
-                                        <TextBlock Grid.Column="0" Text="{Binding StationCount, StringFormat='{}{0} stations'}"
-                                                   FontFamily="{DynamicResource MwMono}" FontSize="9"
-                                                   LetterSpacing="1.2" Foreground="{DynamicResource MwIronLite}" />
-                                        <TextBlock Grid.Column="1" Text="ignite ▸"
-                                                   FontFamily="{DynamicResource MwMono}" FontSize="9"
-                                                   LetterSpacing="1.2" Foreground="{DynamicResource MwMolten}" />
-                                    </Grid>
-                                </StackPanel>
-                            </Button>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-
-                <!-- Keyboard hints -->
-                <StackPanel Orientation="Horizontal" Spacing="22" HorizontalAlignment="Center" Margin="0,14,0,0">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <Border Background="#14FFFFFF" BorderBrush="{DynamicResource MwIronDark}" BorderThickness="1" Padding="5,2">
-                            <TextBlock Text="Ctrl+N" FontFamily="{DynamicResource MwMono}" FontSize="9" Foreground="{DynamicResource MwCyan}" />
-                        </Border>
-                        <TextBlock Text="new" FontFamily="{DynamicResource MwMono}" FontSize="9" LetterSpacing="1.4"
-                                   Foreground="{DynamicResource MwFaint}" VerticalAlignment="Center" />
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <Border Background="#14FFFFFF" BorderBrush="{DynamicResource MwIronDark}" BorderThickness="1" Padding="5,2">
-                            <TextBlock Text="Ctrl+O" FontFamily="{DynamicResource MwMono}" FontSize="9" Foreground="{DynamicResource MwCyan}" />
-                        </Border>
-                        <TextBlock Text="open" FontFamily="{DynamicResource MwMono}" FontSize="9" LetterSpacing="1.4"
-                                   Foreground="{DynamicResource MwFaint}" VerticalAlignment="Center" />
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <Border Background="#14FFFFFF" BorderBrush="{DynamicResource MwIronDark}" BorderThickness="1" Padding="5,2">
-                            <TextBlock Text="F1" FontFamily="{DynamicResource MwMono}" FontSize="9" Foreground="{DynamicResource MwCyan}" />
-                        </Border>
-                        <TextBlock Text="keys" FontFamily="{DynamicResource MwMono}" FontSize="9" LetterSpacing="1.4"
-                                   Foreground="{DynamicResource MwFaint}" VerticalAlignment="Center" />
-                    </StackPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </StackPanel>
-            </StackPanel>
             </ScrollViewer>
         </Border>
     </Grid>

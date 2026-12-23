@@ -27,6 +27,7 @@ namespace FlowForge.Tests.ViewModels;
 public sealed class UnsavedChangesTests
 {
     private const string Template = "image-web-export";
+    private const string TemplateFile = "web-export.ffpipe";
     private const string Marker = " *";
     private const string Prompt = nameof(IDialogService.ConfirmUnsavedChangesAsync);
 
@@ -179,13 +180,45 @@ public sealed class UnsavedChangesTests
         await vm.LoadTemplateCommand.ExecuteAsync(Template);
         _output.WriteLine($"template: title='{vm.Title}' name='{vm.DocumentName}' raised=[{string.Join(", ", raised.Distinct(StringComparer.Ordinal))}]");
         vm.Title.Should().EndWith(Marker);
-        vm.DocumentName.Should().Be("untitled.ffpipe" + Marker);
+        vm.DocumentName.Should().Be(TemplateFile + Marker);
         raised.Should().Contain([nameof(MainWindowViewModel.IsDirty), nameof(MainWindowViewModel.Title), nameof(MainWindowViewModel.DocumentName)]);
 
         await fixture.SaveAsAsync("saved.ffpipe");
         _output.WriteLine($"saved: title='{vm.Title}' name='{vm.DocumentName}'");
         vm.Title.Should().Be("FlowForge - saved");
         vm.DocumentName.Should().Be("saved.ffpipe");
+    }
+
+    // The name is only a proposal: until the dialog has answered there is no file, and none is touched.
+    [AvaloniaFact]
+    public async Task A_template_has_the_name_of_its_job_and_still_counts_as_never_saved()
+    {
+        using Fixture fixture = await Fixture.CreateAsync();
+        MainWindowViewModel vm = fixture.ViewModel;
+        foreach ((string template, string name) in new[] { ("photo-versions", "several-versions.ffpipe"), ("batch-sequential-rename", "batch-rename.ffpipe") })
+        {
+            await vm.LoadTemplateCommand.ExecuteAsync(template);
+            vm.DocumentName.Should().Be(name + Marker);
+            vm.CurrentFilePath.Should().BeNull();
+            vm.DocumentFolder.Should().BeEmpty();
+        }
+
+        string taken = Path.Combine(fixture.Temp.Path, "batch-rename.ffpipe");
+        await File.WriteAllTextAsync(taken, "someone else's");
+        string[] before = Directory.GetFiles(fixture.Temp.Path, "*", SearchOption.AllDirectories);
+        fixture.Dialogs.SaveFileResult = null;
+        int calls = fixture.Dialogs.Calls.Count;
+
+        await vm.SaveCommand.ExecuteAsync(null);
+
+        fixture.Dialogs.Calls.Skip(calls).Should().Equal(nameof(IDialogService.SaveFileAsync));
+        fixture.Dialogs.LastProposedName.Should().Be("batch-rename.ffpipe");
+        Directory.GetFiles(fixture.Temp.Path, "*", SearchOption.AllDirectories).Should().Equal(before);
+        (await File.ReadAllTextAsync(taken)).Should().Be("someone else's");
+        vm.IsDirty.Should().BeTrue("the dialog was closed without a choice");
+
+        await vm.NewCommand.ExecuteAsync(null);
+        vm.DocumentName.Should().Be("untitled.ffpipe", "a new pipeline is no job");
     }
 
     [AvaloniaFact]
@@ -203,7 +236,7 @@ public sealed class UnsavedChangesTests
             int prompts = fixture.Prompts - before;
             _output.WriteLine($"{entryPoint}: prompts={prompts} name='{fixture.Dialogs.LastPipelineName}'");
             prompts.Should().Be(1, $"{entryPoint} would discard unsaved work");
-            fixture.Dialogs.LastPipelineName.Should().Be("untitled.ffpipe", "the prompt names the pipeline without the unsaved marker");
+            fixture.Dialogs.LastPipelineName.Should().Be(TemplateFile, "the prompt names the pipeline without the unsaved marker");
         }
     }
 
