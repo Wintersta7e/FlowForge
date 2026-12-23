@@ -61,9 +61,9 @@ internal sealed partial record OriginalsForecast(
 
         // Everything around, not only what the pipeline reads: what it replaces is judged by what was there.
         string[] folders = [.. graph.Nodes.Where(n => n.Config.ContainsKey("path")).Select(n => n.Config["path"].GetString()!).Where(Directory.Exists).Distinct(StringComparer.Ordinal)];
-        var before = folders.SelectMany(f => Directory.GetFiles(f, "*", SearchOption.AllDirectories)).Concat(originals).Select(PathGuard.ResolvePath)
-            .Distinct(StringComparer.Ordinal).ToDictionary(path => path, File.ReadAllBytes, StringComparer.Ordinal);
         StringComparison spelling = CaseSensitivityProbe.IsCaseSensitive(Path.GetDirectoryName(stagingRoot)!) ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        var before = folders.SelectMany(f => Directory.GetFiles(f, "*", SearchOption.AllDirectories)).Concat(originals).Select(PathGuard.ResolvePath)
+            .Distinct(StringComparer.FromComparison(spelling)).ToDictionary(path => path, File.ReadAllBytes, StringComparer.FromComparison(spelling));
         ExecutionResult live = await runner.RunAsync(graph);
         var gone = originals.Where(o => !File.Exists(o)).ToHashSet(StringComparer.Ordinal);
         return new OriginalsForecast(
@@ -210,12 +210,21 @@ internal sealed partial record OriginalsForecast(
             }
         }
 
+        foreach (FileJob job in dry.Jobs.Where(j => j is { Status: FileJobStatus.Succeeded, PreviewMarker: PreviewMarker.CheckedAtRun, PreviewClaim: ClaimKind.New or ClaimKind.ComparedAtRun }))
+        {
+            if (before.ContainsKey(PathGuard.ResolvePath(job.CurrentPath)) && live.Jobs.Any(j => j.Status == FileJobStatus.Succeeded && j.OutputNumber == job.OutputNumber
+                && string.Equals(j.OriginalPath, job.OriginalPath, StringComparison.Ordinal) && string.Equals(j.CurrentPath, job.CurrentPath, StringComparison.Ordinal)))
+            {
+                yield return $"'{job.CurrentPath}' was announced as {job.PreviewClaim} and replaced";
+            }
+        }
+
         if (dry.Jobs.Any(j => j.PreviewMarker == PreviewMarker.Unresolved || j.MayFailAtRun))
         {
             yield break;
         }
 
-        bool fewer = dry.Jobs.Any(j => j.PreviewClaim == ClaimKind.ComparedAtRun);
+        bool fewer = dry.Jobs.Any(j => j.PreviewClaim is { } claim && claim.IsComparedAtRun());
         bool mayNotOpen = dry.Jobs.Any(j => j.ContentRewrittenAtRun);
         if (live.Succeeded > dry.Succeeded || (live.Succeeded < dry.Succeeded && !fewer && !mayNotOpen))
         {

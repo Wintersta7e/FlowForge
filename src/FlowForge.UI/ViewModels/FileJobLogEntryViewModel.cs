@@ -23,7 +23,7 @@ public class FileJobLogEntryViewModel : ViewModelBase
     /// <summary>Why the file failed or was skipped; null when it did neither.</summary>
     public string? Reason { get; }
 
-    /// <summary>In a dry run, that the file would replace another, and what only the run can tell; null when there is nothing to say.</summary>
+    /// <summary>In a dry run, that the file would or may replace another, and what only the run can tell; null when there is nothing to say.</summary>
     public string? Marker { get; }
 
     public FileJobStatus Status { get; }
@@ -56,6 +56,8 @@ public class FileJobLogEntryViewModel : ViewModelBase
         {
             ClaimKind.Replace => "replaces a file",
             ClaimKind.ReplaceWithBackup => "replaces a file, keeps a backup",
+            ClaimKind.MayReplace => "may replace a file",
+            ClaimKind.MayReplaceWithBackup => "may replace a file, keeps a backup",
             _ => null,
         };
         string? open = job.PreviewMarker switch

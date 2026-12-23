@@ -25,7 +25,7 @@ internal static class RunSummary
         bool pictures = result.Jobs.All(job => PictureExtensions.Contains(Path.GetExtension(job.OriginalPath)));
 
         // A file that is compared first may turn out to be there already, or not to be replaced.
-        string atMost = Claimed(result, ClaimKind.ComparedAtRun) > 0 ? "up to " : string.Empty;
+        string atMost = result.Jobs.Any(job => job.PreviewClaim is { } claim && claim.IsComparedAtRun()) ? "up to " : string.Empty;
         var parts = new List<string>
         {
             Count(result.TotalFiles, pictures ? "photo" : "file"),
@@ -36,6 +36,7 @@ internal static class RunSummary
         int withBackup = Claimed(result, ClaimKind.ReplaceWithBackup);
         AddIfAny(parts, Claimed(result, ClaimKind.Replace) + withBackup, count => count == 1 ? "1 replaces a file" : $"{count} replace files");
         AddIfAny(parts, withBackup, count => $"{count} with a backup");
+        AddIfAny(parts, Claimed(result, ClaimKind.MayReplace) + Claimed(result, ClaimKind.MayReplaceWithBackup), count => count == 1 ? "1 may replace a file" : $"up to {count} may replace files");
         AddIfAny(parts, result.OriginalsToDelete, count => $"{Count(count, "original")} would be deleted");
         AddIfAny(parts, result.OriginalsUndecided, count => $"{Count(count, "original")} deleted or kept, decided at the run");
         AddIfAny(parts, result.Failed, count => $"{count} failed");

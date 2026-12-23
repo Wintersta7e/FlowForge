@@ -63,6 +63,12 @@ public class RunSummaryTests
 
         result.Jobs[3].PreviewClaim = ClaimKind.ComparedAtRun;
         RunSummary.OfDryRun(result).Should().Be("Dry run: 4 photos, up to 4 files would be written, 2 replace files, 1 with a backup");
+
+        result.Jobs[3].PreviewClaim = ClaimKind.MayReplace;
+        RunSummary.OfDryRun(result).Should().Be("Dry run: 4 photos, up to 4 files would be written, 2 replace files, 1 with a backup, 1 may replace a file");
+
+        result.Jobs[2].PreviewClaim = ClaimKind.MayReplaceWithBackup;
+        RunSummary.OfDryRun(result).Should().Be("Dry run: 4 photos, up to 4 files would be written, 2 replace files, 1 with a backup, up to 2 may replace files");
     }
 
     [Fact]

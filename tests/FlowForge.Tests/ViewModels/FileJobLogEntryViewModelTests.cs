@@ -57,6 +57,8 @@ public class FileJobLogEntryViewModelTests
     [InlineData(null, ClaimKind.Replace, "replaces a file")]
     [InlineData(null, ClaimKind.ReplaceWithBackup, "replaces a file, keeps a backup")]
     [InlineData(PreviewMarker.Unresolved, ClaimKind.Replace, "replaces a file, name decided at the run")]
+    [InlineData(PreviewMarker.CheckedAtRun, ClaimKind.MayReplace, "may replace a file, checked at the run")]
+    [InlineData(PreviewMarker.Unresolved, ClaimKind.MayReplaceWithBackup, "may replace a file, keeps a backup, name decided at the run")]
     public void A_marker_says_what_the_run_replaces_and_what_only_it_can_tell(PreviewMarker? marker, ClaimKind? claim, string? expected)
     {
         FileJob job = Job(At("in", "a.jpg"), At("out", "a.jpg"), FileJobStatus.Succeeded);

@@ -15,6 +15,15 @@ public enum ClaimKind
     /// <summary>The destination already holds the bytes this run would put there: nothing is written.</summary>
     AlreadyThere,
 
-    /// <summary>Dry run only: the destination exists, and only its bytes, which a dry run never reads, tell what happens.</summary>
+    /// <summary>
+    /// Dry run only: the destination exists, and only its bytes, which a dry run never reads, tell whether the file is
+    /// already there. It is not replaced either way.
+    /// </summary>
     ComparedAtRun,
+
+    /// <summary>Dry run only: as <see cref="ComparedAtRun"/>, but other bytes are replaced.</summary>
+    MayReplace,
+
+    /// <summary>Dry run only: as <see cref="ComparedAtRun"/>, but other bytes become the backup and are replaced.</summary>
+    MayReplaceWithBackup,
 }

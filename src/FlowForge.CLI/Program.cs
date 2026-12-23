@@ -325,7 +325,9 @@ static void PrintSummary(ExecutionResult result, TextWriter statusWriter, bool j
     {
         int withBackup = result.Jobs.Count(j => j.PreviewClaim == ClaimKind.ReplaceWithBackup);
         int replaced = withBackup + result.Jobs.Count(j => j.PreviewClaim == ClaimKind.Replace);
-        statusWriter.WriteLine($"  {Program.ReplacedLabel}: {replaced} ({withBackup} with a backup)");
+        int compared = result.Jobs.Count(j => j.PreviewClaim is ClaimKind.MayReplace or ClaimKind.MayReplaceWithBackup);
+        string more = compared > 0 ? $", up to {compared} more may be replaced" : string.Empty;
+        statusWriter.WriteLine($"  {Program.ReplacedLabel}: {replaced} ({withBackup} with a backup){more}");
         statusWriter.WriteLine($"  {Program.OriginalsLabel}: {result.OriginalsToDelete} ({result.OriginalsUndecided} more {Program.UndecidedLabel})");
         statusWriter.WriteLine($"  {Program.MarkedCountLabel}: {result.Jobs.Count(j => j.PreviewMarker is not null)}");
     }

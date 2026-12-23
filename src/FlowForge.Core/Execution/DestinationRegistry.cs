@@ -170,7 +170,7 @@ public sealed class DestinationRegistry
                 return Replacement.Certain;
             }
 
-            if (claims.Contains(ClaimKind.ComparedAtRun))
+            if (claims.Any(kind => kind.IsComparedAtRun()))
             {
                 return Replacement.Possible;
             }
@@ -358,7 +358,7 @@ public sealed class DestinationRegistry
         string? backupPath = backupNames.Count == 0 ? null : backupNames[^1];
         if (comparedAtRun)
         {
-            return new Decision(new DestinationClaim(destinationPath, ClaimKind.ComparedAtRun, BackupPath: null))
+            return new Decision(new DestinationClaim(destinationPath, backupPath is null ? ClaimKind.MayReplace : ClaimKind.MayReplaceWithBackup, BackupPath: null))
             {
                 // A backup name that an earlier job may take would refuse this one, and a result found elsewhere spares the file here.
                 DependsOnOthers = possible.Count > 0 || backupState == NameState.Undecided,
@@ -658,7 +658,7 @@ public sealed class DestinationRegistry
         {
             job.PreviewMarker = PreviewMarker.Unresolved;
         }
-        else if (decision.Claim.Kind == ClaimKind.ComparedAtRun)
+        else if (decision.Claim.Kind.IsComparedAtRun())
         {
             job.PreviewMarker ??= PreviewMarker.CheckedAtRun;
         }
