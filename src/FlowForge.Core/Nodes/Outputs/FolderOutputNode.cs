@@ -46,6 +46,9 @@ public class FolderOutputNode : IOutputNode
 
     public string? ReplacesFilesIn => _overwrite ? _path : null;
 
+    /// <summary>Waits until the disk holds all of a delivery. A test puts its own in place to see which deliveries wait.</summary>
+    internal Action<FileStream> FlushToDisk { get; init; } = static file => RandomAccess.FlushToDisk(file.SafeFileHandle);
+
     public void Configure(IDictionary<string, JsonElement> config)
     {
         if (!config.TryGetValue("path", out JsonElement pathElement) ||
@@ -202,7 +205,7 @@ public class FolderOutputNode : IOutputNode
         RefuseMoveToMissingFolder();
         string destinationDir = Path.GetDirectoryName(claim.Path) ?? _path;
         Directory.CreateDirectory(destinationDir);
-        await DeliverAsync(job, claim, ct).ConfigureAwait(false);
+        await DeliverAsync(job, claim, context.MovesOriginals, ct).ConfigureAwait(false);
 
         // The run deletes a moved original only once every delivery of it is in place.
         if (MovesOriginals)
@@ -228,9 +231,10 @@ public class FolderOutputNode : IOutputNode
 
     /// <summary>
     /// Copies the job's content to a temporary name beside the destination, then renames it into place,
-    /// so a cancelled or failed copy leaves an existing destination untouched.
+    /// so a cancelled or failed copy leaves an existing destination untouched. With <paramref name="originalMayGo"/>
+    /// the content is on disk before the rename.
     /// </summary>
-    private async Task DeliverAsync(FileJob job, DestinationClaim claim, CancellationToken ct)
+    private async Task DeliverAsync(FileJob job, DestinationClaim claim, bool originalMayGo, CancellationToken ct)
     {
         string destinationPath = claim.Path;
         string tempPath = $"{destinationPath}.{Guid.NewGuid():N}.tmp";
@@ -243,11 +247,11 @@ public class FolderOutputNode : IOutputNode
                 await using (tempStream.ConfigureAwait(false))
                 {
                     await sourceStream.CopyToAsync(tempStream, ct).ConfigureAwait(false);
-                    if (MovesOriginals)
+                    if (originalMayGo)
                     {
-                        // The original is deleted next, so a power cut must not leave the copy only in memory.
+                        // The run may delete the original next, so a power cut must not leave the copy only in memory.
                         await tempStream.FlushAsync(ct).ConfigureAwait(false);
-                        RandomAccess.FlushToDisk(tempStream.SafeFileHandle);
+                        FlushToDisk(tempStream);
                     }
                 }
             }

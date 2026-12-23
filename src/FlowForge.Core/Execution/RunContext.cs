@@ -50,6 +50,12 @@ public sealed class RunContext : IDisposable
     /// <summary>Every destination this run has claimed, across all its outputs.</summary>
     public DestinationRegistry Destinations { get; }
 
+    /// <summary>
+    /// True when any output of this run moves files. An original then goes for every output at once, so each of them
+    /// has its deliveries on disk first.
+    /// </summary>
+    internal bool MovesOriginals { get; set; }
+
     /// <summary>The run's one count of open branches.</summary>
     internal LineageCounter Lineages { get; }
 

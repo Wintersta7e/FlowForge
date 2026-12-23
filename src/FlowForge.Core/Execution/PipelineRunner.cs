@@ -77,6 +77,7 @@ public class PipelineRunner
                 RunContext.SweepStaleRuns(_stagingRoot, _logger);
             }
 
+            context.MovesOriginals = outputs.Values.Any(o => o.MovesOriginals);
             context.Destinations.ReplacedFolders = [.. outputs.Values.Select(o => o.ReplacesFilesIn).OfType<string>().Select(PathGuard.TryResolvePath).OfType<string>()];
             IReadOnlyList<Connection> connections = validation.Connections;
             var router = new JobRouter(connections, context);
