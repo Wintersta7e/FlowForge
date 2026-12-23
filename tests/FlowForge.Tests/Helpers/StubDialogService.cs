@@ -24,6 +24,9 @@ internal sealed class StubDialogService : IDialogService
 
     public string? LastPipelineName { get; private set; }
 
+    // The file name the last save dialog came up with.
+    public string? LastProposedName { get; private set; }
+
     public IReadOnlyList<string> Calls => _calls;
 
     public Task<string?> OpenFileAsync(string title, string filter)
@@ -35,6 +38,7 @@ internal sealed class StubDialogService : IDialogService
     public Task<string?> SaveFileAsync(string title, string filter, string? defaultName)
     {
         _calls.Add(nameof(SaveFileAsync));
+        LastProposedName = defaultName;
         return Task.FromResult(SaveFileResult);
     }
 

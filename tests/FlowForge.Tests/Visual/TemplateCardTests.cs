@@ -1,8 +1,10 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using FlowForge.Core.Pipeline.Templates;
 using FlowForge.UI.ViewModels;
@@ -68,6 +70,48 @@ public sealed class TemplateCardTests
 
         session.TemplateCardsOutsideCanvas(bringIntoView).Should().BeEmpty("every template card lies inside the canvas pane");
     }
+
+    [AvaloniaFact]
+    public void Start_screen_shows_four_cards_in_a_row_and_nothing_but_its_words()
+    {
+        using var session = VisualSession.Open(_output);
+        session.RenderUntil(() => session.TemplateCards().Count == 4, "template cards laid out");
+        List<Button> cards = session.TemplateCards();
+        var bounds = cards.Select(card => session.BoundsInWindow(card)).ToList();
+        _output.WriteLine($"cards={string.Join(" | ", bounds)}");
+
+        bounds.Select(card => card.Y).Distinct().Should().ContainSingle("the four cards stand in one row");
+        bounds.Select(card => card.Size).Distinct().Should().ContainSingle("the cards are one size");
+        bounds.Zip(bounds.Skip(1), (left, right) => right.X - left.Right).Should().OnlyContain(gap => gap == 14);
+
+        var colours = cards.Select(card => (Border: ColourOf(card.BorderBrush), Mark: ColourOf(card.GetVisualDescendants().OfType<Rectangle>().Single().Fill))).ToList();
+        colours.Select(card => card.Border).Should().Equal(Theme("MwMolten"), Theme("MwIronDark"), Theme("MwIronDark"), Theme("MwIronDark"));
+        colours.Select(card => card.Mark).Should().Equal(Theme("MwMoltenHi"), Theme("MwLime"), Theme("MwPurple"), Theme("MwMag"));
+
+        session.ShownText(session.ById<Control>("EmptyState")).Take(3).Should().Equal(
+            "Build your pipeline", "from raw ore.", "> start from a template below, or drag operations from the library onto the canvas.");
+        session.ShownText(session.ById<Control>("EmptyState")).Should().HaveCount(3 + cards.Sum(card => session.ShownText(card).Count), "the headline, its sentence and the cards are all there is");
+    }
+
+    [AvaloniaTheory]
+    [InlineData(1400, 820)]
+    [InlineData(900, 560)]
+    public void Every_word_of_a_card_stands_inside_it(int width, int height)
+    {
+        using var session = VisualSession.Open(_output, new Size(width, height));
+        session.RenderUntil(() => session.TemplateCards().Count == 4, "template cards laid out");
+        foreach (Button card in session.TemplateCards())
+        {
+            PixelRect bounds = session.BoundsInWindow(card);
+            session.TextCutOffBy(card, bounds).Should().BeEmpty();
+            card.GetVisualDescendants().OfType<TextBlock>().Select(text => session.BoundsInWindow(text).Bottom)
+                .Should().OnlyContain(bottom => bottom < bounds.Bottom, "{0} has room for its text", card.Tag);
+        }
+    }
+
+    private static Color ColourOf(IBrush? brush) => brush.Should().BeAssignableTo<ISolidColorBrush>().Subject.Color;
+
+    private static Color Theme(string key) => ColourOf(ThemeHelper.GetBrush(key, "#000000"));
 
     // The canvas hint sits behind the empty state's text; it shows only once there are stations to drag.
     [AvaloniaTheory]

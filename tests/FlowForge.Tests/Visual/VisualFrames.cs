@@ -113,6 +113,8 @@ internal static class VisualFrames
 
     public const string MinJobPage = "w-min-job-page";
 
+    public const string MinJobPageResults = "w-min-job-page-results";
+
     public const string ReadmeEditor = "readme-editor";
 
     public const string ReadmeRun = "readme-run";

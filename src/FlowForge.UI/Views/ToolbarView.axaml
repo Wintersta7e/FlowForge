@@ -109,13 +109,13 @@
                            Text="{Binding DocumentFolder, StringFormat='/{0}/'}"
                            IsVisible="{Binding DocumentFolder, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                            FontFamily="{DynamicResource MwMono}"
-                           FontSize="11"
+                           FontSize="12"
                            Foreground="{DynamicResource MwFaint}" />
                 <TextBlock Grid.Column="1"
                            Text="{Binding DocumentName}"
                            TextTrimming="CharacterEllipsis"
                            FontFamily="{DynamicResource MwMono}"
-                           FontSize="11"
+                           FontSize="12"
                            Foreground="{DynamicResource MwBone}" />
             </Grid>
 

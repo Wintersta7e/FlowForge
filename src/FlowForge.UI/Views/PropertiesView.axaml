@@ -88,25 +88,16 @@
                  StackPanel being default-docked Left (which squished it to a
                  narrow column and made the panel look broken). -->
             <Grid>
-                <!-- Empty state: centered serif prompt -->
-                <StackPanel IsVisible="{Binding !HasSelection}"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            Spacing="4"
-                            Margin="24">
-                    <TextBlock Text="Select a station to"
-                               FontFamily="{DynamicResource MwSerif}"
-                               FontSize="16"
-                               LineHeight="24"
-                               Foreground="{DynamicResource MwFaint}"
-                               HorizontalAlignment="Center" />
-                    <TextBlock Text="tune its settings."
-                               FontFamily="{DynamicResource MwSerif}"
-                               FontSize="16"
-                               LineHeight="24"
-                               Foreground="{DynamicResource MwFaint}"
-                               HorizontalAlignment="Center" />
-                </StackPanel>
+                <!-- Empty state: one serif sentence under the heading -->
+                <TextBlock IsVisible="{Binding !HasSelection}"
+                           Text="Select a station to tune its settings."
+                           FontFamily="{DynamicResource MwSerif}"
+                           FontSize="17"
+                           LineHeight="26"
+                           TextWrapping="Wrap"
+                           VerticalAlignment="Top"
+                           Margin="18,14"
+                           Foreground="{DynamicResource MwAsh}" />
 
                 <!-- Fields list. The inset is the list's margin, not the ScrollViewer's padding:
                      the padding moved the cards right without narrowing them, past the inspector's edge. -->

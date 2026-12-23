@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -22,6 +23,12 @@ namespace FlowForge.UI.ViewModels;
 public partial class MainWindowViewModel : ViewModelBase
 {
     private const string DirtyMarker = " *";
+    private const string UnnamedFile = "untitled.ffpipe";
+
+    // With the 6 px of the splitter above it the panel takes 164 of the window while idle, 278 with results to read.
+    private static readonly GridLength IdlePanel = new(158);
+    private static readonly GridLength ResultsPanel = new(272);
+
     private readonly NodeRegistry _registry;
     private readonly IDialogService _dialogService;
     private readonly ILogger<MainWindowViewModel> _logger;
@@ -39,6 +46,10 @@ public partial class MainWindowViewModel : ViewModelBase
 
     // Whether the canvas was shown since this pipeline was opened: it is fitted into view the first time only.
     private bool _canvasShown;
+
+    // Set while the app changes the panel's height itself; any other change is the user's.
+    private bool _sizingPanel;
+    private bool _panelSizedByUser;
 
     public NodeRegistry Registry => _registry;
     private CancellationTokenSource? _cts;
@@ -58,6 +69,15 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>True while the pipeline's page covers the canvas, the library and the inspector.</summary>
     [ObservableProperty]
     private bool _isPageOpen;
+
+    /// <summary>What a pipeline without a file is called: a template has the name of its job.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DocumentName))]
+    private string _unsavedFileName = UnnamedFile;
+
+    /// <summary>The height of the results panel. The splitter writes it too, and a height set there stays.</summary>
+    [ObservableProperty]
+    private GridLength _panelHeight = IdlePanel;
 
     public IReadOnlyList<RecentPipelineItem> RecentPipelineItems { get; private set; } = new List<RecentPipelineItem>();
 
@@ -79,10 +99,10 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>The window title, marked while there are unsaved changes.</summary>
     public string Title => IsDirty ? _baseTitle + DirtyMarker : _baseTitle;
 
-    /// <summary>The open file's name, or the default name of a pipeline never saved; marked while there are unsaved changes.</summary>
+    /// <summary>The open file's name, or the one Save would propose for a pipeline never saved; marked while there are unsaved changes.</summary>
     public string DocumentName => IsDirty ? PipelineName + DirtyMarker : PipelineName;
 
-    private string PipelineName => CurrentFilePath is { } path ? Path.GetFileName(path) : "untitled.ffpipe";
+    private string PipelineName => CurrentFilePath is { } path ? Path.GetFileName(path) : UnsavedFileName;
 
     /// <summary>The name of the folder holding the open file; empty for a pipeline never saved.</summary>
     public string DocumentFolder => Path.GetFileName(Path.GetDirectoryName(CurrentFilePath)) ?? string.Empty;
@@ -227,6 +247,20 @@ public partial class MainWindowViewModel : ViewModelBase
         }
     }
 
+    partial void OnPanelHeightChanged(GridLength value) => _panelSizedByUser |= !_sizingPanel;
+
+    private void SizePanel(GridLength height)
+    {
+        if (_panelSizedByUser)
+        {
+            return;
+        }
+
+        _sizingPanel = true;
+        PanelHeight = height;
+        _sizingPanel = false;
+    }
+
     [RelayCommand]
     private void EditSteps()
     {
@@ -258,6 +292,7 @@ public partial class MainWindowViewModel : ViewModelBase
         ExecutionLog.Clear();
         _canvasShown = !HasPage;
         IsPageOpen = HasPage;
+        SizePanel(IdlePanel);
     }
 
     private void OnUndoRedoStateChanged(object? sender, EventArgs e)
@@ -470,6 +505,7 @@ public partial class MainWindowViewModel : ViewModelBase
 
         Editor.ClearAll();
         CurrentFilePath = null;
+        UnsavedFileName = UnnamedFile;
         SetTitle("FlowForge - Untitled");
         Editor.UndoRedo.MarkSavePoint();
         ShowReplacedPipeline();
@@ -547,7 +583,7 @@ public partial class MainWindowViewModel : ViewModelBase
         path ??= await _dialogService.SaveFileAsync(
             "Save Pipeline",
             "Pipeline Files|*.ffpipe",
-            "Untitled.ffpipe");
+            PipelineName);
 
         if (path is null)
         {
@@ -653,7 +689,14 @@ public partial class MainWindowViewModel : ViewModelBase
         finally
         {
             // Awaited (not Post) so the next ExecutePipelineAsync sees IsRunning=false at its guard.
-            await Dispatcher.UIThread.InvokeAsync(() => ExecutionLog.IsRunning = false);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                ExecutionLog.IsRunning = false;
+                if (IsPageOpen)
+                {
+                    SizePanel(ResultsPanel);
+                }
+            });
             Interlocked.Exchange(ref _cts, null)?.Dispose();
         }
     }
@@ -736,6 +779,7 @@ public partial class MainWindowViewModel : ViewModelBase
             Editor.LoadGraph(graph, _registry);
             ShowReplacedPipeline();
             CurrentFilePath = null;
+            UnsavedFileName = PipelineTemplateLibrary.Templates.Single(template => string.Equals(template.Id, templateId, StringComparison.Ordinal)).FileName;
             SetTitle($"FlowForge - {graph.Name ?? "Untitled"}");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
