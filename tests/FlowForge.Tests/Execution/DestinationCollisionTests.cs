@@ -206,7 +206,8 @@ public class DestinationCollisionTests
 
         string because = Describe(result, data);
         _output.WriteLine($"[replaced-input] {because}");
-        result.Succeeded.Should().Be(inputs.Count, because);
+        result.Succeeded.Should().Be(2, because);
+        result.AlreadyThere.Should().Be(3, because);
         Directory.GetFiles(data).ToDictionary(f => Path.GetFileName(f), f => File.ReadAllText(f), StringComparer.Ordinal).Should().Equal(
             new Dictionary<string, string>(StringComparer.Ordinal)
             {

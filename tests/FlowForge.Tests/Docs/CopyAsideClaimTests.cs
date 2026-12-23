@@ -27,7 +27,7 @@ public class CopyAsideClaimTests
         Directory.CreateDirectory(data);
         string replaced = Path.Combine(data, "002.txt");
         await File.WriteAllTextAsync(replaced, "TWO");
-        await File.WriteAllTextAsync(Path.Combine(data, "a.txt"), "AAA");
+        await File.WriteAllTextAsync(Path.Combine(data, "a.txt"), "AAA, another size than the file it lands on");
         PipelineGraph graph = PipelineBuilder.New()
             .AddSource("FolderInput", new { path = data })
             .AddTransform("Sort", new { field = "filename", direction = "asc" })

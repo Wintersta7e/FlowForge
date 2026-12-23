@@ -94,7 +94,7 @@ The bottom panel shows pipeline execution results:
 
 - **Output tab** — files that succeeded
 - **Errors tab** — files that failed processing
-- **Skipped tab** — files that were skipped
+- **Skipped tab** — files that a filter dropped, and files already there
 - **Progress bar** — live progress during execution
 - **Summary line** — total files, success/fail/skip counts, and duration
 - **Real-time progress** — file scanning count updates live during enumeration, followed by per-file processing status
@@ -249,7 +249,7 @@ Copies or moves processed files to a destination.
 |---|---|---|---|---|---|---|
 | `path` | Output Folder | yes | — | — | — | Destination folder for processed files |
 | `mode` | Mode | no | `copy` | `copy`, `move` | — | copy: leave the input files unchanged unless the output folder is the input folder or inside it with overwrite on, move: delete each input file once every delivery of it succeeded; the output folder must already exist, and an input file that changes during the run or that another program is still writing is kept |
-| `overwrite` | Overwrite Existing | no | `false` | — | — | Replace existing files at destination |
+| `overwrite` | Overwrite Existing | no | `false` | — | — | Replace a file at the destination that differs; one that already holds the same content is left alone, with this on or off |
 | `preserveStructure` | Preserve Folder Structure | no | `false` | — | — | Recreate source folder hierarchy in output |
 | `sourceBasePath` | Source Base Path | no | — | — | — | Root path for computing relative subdirectories |
 | `enableBackup` | Backup Before Overwrite | no | `false` | — | — | Create a backup copy of existing destination files before overwriting; an earlier backup is kept and the new one numbered |
@@ -291,6 +291,22 @@ Pipeline files are human-readable JSON and can be version-controlled or shared.
 
 Files saved by an older version of FlowForge still open. If a saved setting now works differently, the command line lists the changes and runs nothing until you have opened and saved the file again in the app. A file saved by a newer version is refused.
 
+## Running a Pipeline Twice
+
+Files already there are left alone. When a file with the same name is in the output folder, the run compares its content with what it would save there:
+
+- **The same content** — nothing is written and no backup is made. The file is listed as skipped, and its log says it was already there.
+- **Different content, `overwrite` off** — the new file fails with a line that names the existing one, and the existing file stays.
+- **Different content, `overwrite` on** — the existing file is replaced, with a backup if you asked for one.
+
+Name, size and date alone never count as the same content. Two input files that got the names `x.jpg` and `x_1.jpg` the first time find both again.
+
+With `move`, an original is kept when any of its results was already there. FlowForge deletes only originals whose results this run saved itself, so after a run that was stopped you may have to delete some originals yourself.
+
+A pipeline that names files with `{counter}` cannot be topped up: a new file in the input folder shifts the numbers of the files after it, and those then meet different files under their new names. Image work is done again on every run, because only the finished picture can be compared.
+
+A dry run never opens a file. Where only the content can tell, the file's log says `already exists; compared when the run starts`.
+
 ## CLI Runner
 
 Run pipelines from the command line for automation. From the source tree, run the CLI project directly:
@@ -322,14 +338,14 @@ flowforge run pipeline.ffpipe --verbose
 flowforge run pipeline.ffpipe --format json
 ```
 
-A dry run's summary ends with a `Checked at run or unresolved: n` line: the number of files whose preview may still differ from the real run, because an image node opens them only in the real run, or because their name or order depends on something only the real run can read. With `--format json`, each such job's `previewMarker` says which (`checkedAtRun` or `unresolved`); it is `null` for every other job and in a real run.
+A dry run's summary ends with a `Checked at run or unresolved: n` line: the number of files whose preview may still differ from the real run, because an image node opens them only in the real run, because a file with that name already exists and is compared only then, or because their name or order depends on something only the real run can read. With `--format json`, each such job's `previewMarker` says which (`checkedAtRun` or `unresolved`); it is `null` for every other job and in a real run.
 
 ### Exit Codes
 
 | Code | Meaning |
 |------|---------|
-| 0 | All files processed successfully |
-| 1 | Partial failure (some files failed) |
+| 0 | No file failed; files already there count as successes |
+| 1 | Some files failed, others were saved or already there |
 | 2 | Every file failed, or the run could not start or finish: invalid arguments, a pipeline file that cannot be loaded, an unexpected error |
 
 A pipeline file that is not one is refused with a line that says where and why, for example `Failed to load pipeline: Node 2 (ImageResize) has no "id".` The app shows the same sentence when you open such a file. An unexpected error prints one line; `--verbose` adds its details.
@@ -345,12 +361,13 @@ With `--format json`, the CLI writes structured JSON to stdout (logs go to stder
   "succeeded": 9,
   "failed": 1,
   "skipped": 0,
+  "alreadyThere": 0,
   "duration": "00:00:01.2340000",
   "jobs": []
 }
 ```
 
-`duration` is a `TimeSpan` string, and `jobs` holds one entry per processed file (empty here).
+`alreadyThere` says how many of the skipped files were already in the output folder with the same content; each such job has `"alreadyThere": true`. `duration` is a `TimeSpan` string, and `jobs` holds one entry per processed file (empty here).
 
 ## Templates
 

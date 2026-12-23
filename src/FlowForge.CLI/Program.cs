@@ -189,17 +189,20 @@ static void ConfigureLogging(bool verbose, bool jsonMode)
     LoggerConfiguration logConfig = new LoggerConfiguration()
         .MinimumLevel.Is(minimumLevel);
 
+    // A stack trace helps whoever asked for details; everyone else gets the line that says what went wrong.
+    string outputTemplate = "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}" + (verbose ? "{Exception}" : string.Empty);
+
     if (jsonMode)
     {
         logConfig.WriteTo.Console(
-            outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}{Exception}",
+            outputTemplate: outputTemplate,
             formatProvider: CultureInfo.InvariantCulture,
             standardErrorFromLevel: LogEventLevel.Verbose);
     }
     else
     {
         logConfig.WriteTo.Console(
-            outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}{Exception}",
+            outputTemplate: outputTemplate,
             formatProvider: CultureInfo.InvariantCulture);
     }
 
@@ -310,6 +313,7 @@ static void PrintSummary(ExecutionResult result, TextWriter statusWriter, bool j
     statusWriter.WriteLine($"  Succeeded   : {result.Succeeded}");
     statusWriter.WriteLine($"  Failed      : {result.Failed}");
     statusWriter.WriteLine($"  Skipped     : {result.Skipped}");
+    statusWriter.WriteLine($"    {Program.AlreadyThereLabel}: {result.AlreadyThere}");
     statusWriter.WriteLine($"  Duration    : {result.Duration.TotalMilliseconds:F0} ms");
     if (filesPerSec > 0)
     {
@@ -334,6 +338,9 @@ internal partial class Program
 {
     /// <summary>Labels the dry-run summary's count of jobs whose preview may differ from the real run.</summary>
     internal const string MarkedCountLabel = "Checked at run or unresolved";
+
+    /// <summary>Labels the summary's count of skipped files whose destination already held the same bytes.</summary>
+    internal const string AlreadyThereLabel = "of them already there";
 
     private static readonly JsonSerializerOptions JsonOutputOptions = new()
     {

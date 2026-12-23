@@ -39,10 +39,14 @@ public class DestinationRegistryTests
             lineages.RecordMove(job);
         }
 
+        string otherContent = Path.Combine(dir.Path, "other.txt");
+        await File.WriteAllTextAsync(otherContent, "ANOTHER JOB'S CONTENT");
+        var other = new FileJob { OriginalPath = otherContent, ContentPath = otherContent };
+
         // Other jobs' claims: one replaces an original, one names another through a linked folder. The backup takes
         // a new name rather than the original already called .bak, so that one stays free to go.
-        registry.Claim(input, replaced, overwrite: true, backupSuffix: ".bak").BackupPath.Should().Be(Path.Combine(input, "replaced.txt_1.bak"));
-        registry.Claim(alias, Path.Combine(alias, "aliased.txt"), overwrite: true, backupSuffix: null).Kind.Should().Be(ClaimKind.Replace);
+        (await registry.ClaimAsync(other, input, replaced, overwrite: true, backupSuffix: ".bak")).BackupPath.Should().Be(Path.Combine(input, "replaced.txt_1.bak"));
+        (await registry.ClaimAsync(other, alias, Path.Combine(alias, "aliased.txt"), overwrite: true, backupSuffix: null)).Kind.Should().Be(ClaimKind.Replace);
 
         var deleted = jobs.SelectMany(job => lineages.Complete(job).MovedOriginals).ToList();
 
@@ -51,7 +55,7 @@ public class DestinationRegistryTests
     }
 
     [Fact]
-    public void Moved_original_whose_links_cannot_be_resolved_is_kept()
+    public async Task Moved_original_whose_links_cannot_be_resolved_is_kept()
     {
         using var dir = new TempDirectory();
         string input = CreateFolder(dir, "in");
@@ -62,7 +66,7 @@ public class DestinationRegistryTests
         var job = new FileJob { OriginalPath = loop };
         lineages.AddOriginal(job);
         lineages.RecordMove(job);
-        registry.Claim(dir.OutputPath, Path.Combine(dir.OutputPath, "other.txt"), overwrite: false, backupSuffix: null);
+        await registry.ClaimAsync(job, dir.OutputPath, Path.Combine(dir.OutputPath, "other.txt"), overwrite: false, backupSuffix: null);
 
         IReadOnlyList<string> deleted = lineages.Complete(job).MovedOriginals;
 
@@ -84,7 +88,7 @@ public class DestinationRegistryTests
 
         var registry = new DestinationRegistry();
         var lineages = new LineageCounter(registry);
-        FileJob[] jobs = [.. originals.Select(original => new FileJob { OriginalPath = original })];
+        FileJob[] jobs = [.. originals.Select(original => new FileJob { OriginalPath = original, ContentPath = original })];
         var stopwatch = Stopwatch.StartNew();
         foreach (FileJob job in jobs)
         {
@@ -93,7 +97,7 @@ public class DestinationRegistryTests
 
         foreach (FileJob job in jobs)
         {
-            registry.Claim(input, job.OriginalPath, overwrite: true, backupSuffix: null).Kind.Should().Be(ClaimKind.Replace);
+            (await registry.ClaimAsync(job, input, job.OriginalPath, overwrite: true, backupSuffix: null)).Kind.Should().Be(ClaimKind.AlreadyThere);
             lineages.RecordMove(job);
         }
 

@@ -82,7 +82,7 @@ public class ImageCompressNode : ITransformNode
 
         if (context.DryRun)
         {
-            job.PreviewMarker ??= PreviewMarker.CheckedAtRun;
+            job.MarkContentRewrittenAtRun();
             NameByFormat(job);
             job.NodeLog.Add($"ImageCompress: would compress to quality={_quality}");
             return new[] { job };

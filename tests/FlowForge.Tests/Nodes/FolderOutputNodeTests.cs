@@ -21,7 +21,7 @@ public class FolderOutputNodeTests
 
     private static async Task ClaimAndConsumeAsync(FolderOutputNode node, FileJob job, RunContext ctx, CancellationToken ct = default)
     {
-        DestinationClaim? claim = node.ClaimDestination(job, ctx);
+        DestinationClaim? claim = await node.ClaimDestinationAsync(job, ctx, ct);
         await node.ConsumeAsync(job, claim, ctx, ct);
     }
 
@@ -191,7 +191,7 @@ public class FolderOutputNodeTests
     }
 
     [Fact]
-    public void Overwrite_false_throws_when_destination_exists()
+    public async Task Overwrite_false_throws_when_destination_exists()
     {
         using var dir = new TempDirectory();
         dir.CreateFiles("photo.jpg");
@@ -205,9 +205,9 @@ public class FolderOutputNodeTests
         var node = new FolderOutputNode(NullLogger<FolderOutputNode>.Instance);
         node.Configure(MakeConfig(new { path = dir.OutputPath, mode = "copy", overwrite = false }));
 
-        Action act = () => node.ClaimDestination(job, TestRunContext.Live());
+        Func<Task> act = () => node.ClaimDestinationAsync(job, TestRunContext.Live());
 
-        act.Should().Throw<IOException>()
+        (await act.Should().ThrowAsync<IOException>())
             .Where(e => e.Message.StartsWith("FolderOutput: ", StringComparison.Ordinal));
     }
 

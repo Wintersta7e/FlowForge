@@ -23,6 +23,12 @@ public sealed class RunContext : IDisposable
     private FileStream? _lock;
 
     public RunContext(bool dryRun, string? stagingRoot)
+        : this(dryRun, stagingRoot, FileComparison.OpenForReading)
+    {
+    }
+
+    /// <summary>A context whose claims open the two files they compare with <paramref name="openForComparing"/>.</summary>
+    internal RunContext(bool dryRun, string? stagingRoot, Func<string, Stream> openForComparing)
     {
         if (stagingRoot is not null && !Path.IsPathFullyQualified(stagingRoot))
         {
@@ -32,6 +38,7 @@ public sealed class RunContext : IDisposable
         DryRun = dryRun;
         StagingRoot = stagingRoot;
         RunId = Guid.NewGuid().ToString("N");
+        Destinations = new DestinationRegistry(dryRun, openForComparing);
         Lineages = new LineageCounter(dryRun ? null : Destinations);
     }
 
@@ -41,7 +48,7 @@ public sealed class RunContext : IDisposable
     public string RunId { get; }
 
     /// <summary>Every destination this run has claimed, across all its outputs.</summary>
-    public DestinationRegistry Destinations { get; } = new();
+    public DestinationRegistry Destinations { get; }
 
     /// <summary>The run's one count of open branches.</summary>
     internal LineageCounter Lineages { get; }

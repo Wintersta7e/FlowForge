@@ -13,10 +13,11 @@ public interface IOutputNode
     /// <summary>
     /// Decides where the job's file goes before any delivery starts, or returns null when this output writes
     /// no file. The runner calls it one job at a time, in input order; it reads the file system and never
-    /// writes. Throws to refuse the destination.
+    /// writes. Throws to refuse the destination. A job whose claim is <see cref="ClaimKind.AlreadyThere"/> ends
+    /// here: it is never handed to <see cref="ConsumeAsync"/>.
     /// </summary>
-    DestinationClaim? ClaimDestination(FileJob job, RunContext context);
+    Task<DestinationClaim?> ClaimDestinationAsync(FileJob job, RunContext context, CancellationToken ct = default);
 
-    /// <summary>Delivers the job to the destination <see cref="ClaimDestination"/> returned for it.</summary>
+    /// <summary>Delivers the job to the destination <see cref="ClaimDestinationAsync"/> returned for it.</summary>
     Task ConsumeAsync(FileJob job, DestinationClaim? claim, RunContext context, CancellationToken ct = default);
 }

@@ -96,7 +96,7 @@ dotnet publish src/FlowForge.CLI -c Release -o <folder>
 | Code | Meaning |
 | --- | --- |
 | 0 | No file failed |
-| 1 | Some files failed, others were saved |
+| 1 | Some files failed, others were saved or already there |
 | 2 | Every file failed, or the run was stopped or could not start |
 
 The [user guide](docs/USER_GUIDE.md#cli-runner) covers the other options, including JSON output.
@@ -108,17 +108,20 @@ Rename and image steps never change the files in your input folder. Only Folder 
 | Setting | Effect |
 | --- | --- |
 | Mode: `copy` (default) | The original files stay where they are. |
-| Mode: `move` | Each original is deleted once all its results are saved. The output folder must already exist. |
-| Overwrite Existing (off by default) | Off: a file already in the output folder is kept, and the new file is reported as failed. On: the file is replaced. |
+| Mode: `move` | Each original is deleted once this run has saved all its results. The output folder must already exist. |
+| Overwrite Existing (off by default) | Off: a different file with the same name in the output folder is kept, and the new file is reported as failed. On: the file is replaced. |
 | Backup Before Overwrite (off by default) | On: a file that is replaced is kept, with `.bak` added to its name. |
 
 `copy` can still change an original in one case: if the output folder is the input folder or inside it, and Overwrite Existing is on, a result can replace an input file.
+
+You can run a pipeline again. Files already there with the same content are left alone, and `move` then keeps their originals.
 
 A dry run writes, moves and deletes nothing. A real run cannot be undone, and stopping one does not remove the files it has already saved.
 
 Limits:
 
 - Copies keep the photo's metadata, including where it was taken. FlowForge has no step to remove it.
+- A pipeline that numbers files cannot add to an earlier run: a new file changes the numbers of the files after it.
 - The image steps cannot open HEIC photos. You can still copy and rename them.
 - There are no steps that change videos or PDF files.
 - FlowForge makes no network calls of its own.
