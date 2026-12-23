@@ -115,7 +115,48 @@ public class CliExitCodeTests
         TreeSnapshot.AssertUnchanged(before, TreeSnapshot.Take(output), _output, "output");
     }
 
-    // The one hand-written pipeline file in this folder: it carries an older version, so it loads with notices.
+    /// <summary>Each file is valid JSON and no pipeline; the sentence must say what is wrong with it.</summary>
+    [Theory]
+    [InlineData("[]", "a list")]
+    [InlineData("""{ "version": "2.0", "nodes": null }""", "\"nodes\"")]
+    [InlineData("""{ "version": "1.0", "nodes": [ null ] }""", "Node 1")]
+    [InlineData("""{ "version": "2.0", "nodes": [ { "typeKey": "ImageResize" } ] }""", "ImageResize")]
+    [InlineData("""{ "version": "2.0", "nodes": [ { "id": "0d000000-0000-0000-0000-000000000001", "typeKey": "Filter", "config": 5 } ] }""", "\"config\"")]
+    public async Task Broken_pipeline_file_exits_2_with_one_line(string json, string named)
+    {
+        using var dir = new TempDirectory();
+        string broken = Path.Combine(dir.Path, "broken.ffpipe");
+        await File.WriteAllTextAsync(broken, json);
+
+        CliRun run = await CliProcess.RunAsync(["run", broken], dir.Path, CancellationToken.None);
+
+        _output.WriteLine($"[cli-broken] exit={run.ExitCode} stderr={run.StdErr}");
+        run.ExitCode.Should().Be(2, "{0}", run.StdErr);
+        run.StdErr.TrimEnd().Should().StartWith("Failed to load pipeline: ").And.Contain(named).And.NotContain("\n");
+    }
+
+    /// <summary>A file with another extension is an error no handler names, so it stands for every unexpected one.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Unexpected_error_exits_2_with_one_line_and_its_details_only_when_verbose(bool verbose)
+    {
+        using var dir = new TempDirectory();
+        string misnamed = Path.Combine(dir.Path, "pipeline.json");
+        await File.WriteAllTextAsync(misnamed, "{}");
+        string[] args = verbose ? ["run", misnamed, "--verbose"] : ["run", misnamed];
+
+        CliRun run = await CliProcess.RunAsync(args, dir.Path, CancellationToken.None);
+
+        string[] stderr = run.StdErr.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        _output.WriteLine($"[cli-broken] verbose={verbose} exit={run.ExitCode} stderr-lines={stderr.Length} first={stderr.FirstOrDefault()}");
+        run.ExitCode.Should().Be(2, "{0}", run.StdErr);
+        stderr[0].Should().Contain(".ffpipe");
+        stderr.Skip(1).Any(line => line.TrimStart().StartsWith("at ", StringComparison.Ordinal)).Should().Be(verbose, "{0}", run.StdErr);
+        (stderr.Length == 1).Should().Be(!verbose, "{0}", run.StdErr);
+    }
+
+    // The one hand-written pipeline file in this folder that loads: it carries an older version, so it has notices.
     private static string LegacyPipeline(string input, string output) => $$"""
         {
           "name": "Legacy resize",

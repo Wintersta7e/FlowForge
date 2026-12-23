@@ -342,7 +342,7 @@ public class PipelineCompatTests
     }
 
     [Fact]
-    public async Task Version_1_0_file_with_two_nodes_sharing_an_id_loads_with_the_routing_notice()
+    public async Task File_with_two_nodes_sharing_an_id_is_refused_naming_their_type()
     {
         using var dir = new TempDirectory();
 
@@ -364,12 +364,11 @@ public class PipelineCompatTests
             }
             """;
 
-        PipelineGraph graph = await LoadAsync(dir, json);
+        Func<Task> act = () => LoadAsync(dir, json);
 
-        string[] codes = graph.LoadNotices.Select(n => n.Code).ToArray();
-        _output.WriteLine($"[duplicate-id] loaded nodes={graph.Nodes.Count} notices={string.Join(", ", codes)}");
-        graph.Nodes.Should().HaveCount(4);
-        codes.Should().Contain("graph-runs-along-connections", "the run refuses the graph, so the file is not run as before");
+        string message = (await act.Should().ThrowAsync<PipelineLoadException>()).Which.Message;
+        _output.WriteLine($"[duplicate-id] {message}");
+        message.Should().Contain("RenameAddAffix").And.Contain(RenameId);
     }
 
     [Fact]

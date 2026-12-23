@@ -64,7 +64,22 @@ runCommand.SetAction(async (parseResult, cancellationToken) =>
     bool verbose = parseResult.GetValue(verboseOption);
     string format = parseResult.GetValue(formatOption)!;
 
-    return await RunPipelineAsync(pipelineFile, inputDir, outputDir, dryRun, verbose, format, cancellationToken).ConfigureAwait(false);
+    try
+    {
+        return await RunPipelineAsync(pipelineFile, inputDir, outputDir, dryRun, verbose, format, cancellationToken).ConfigureAwait(false);
+    }
+    catch (Exception ex)
+    {
+        // Left to the library, an unexpected error would exit with 1, which means "partial", under a stack trace.
+        string hint = verbose ? string.Empty : " (--verbose shows the details)";
+        Console.Error.WriteLine($"Unexpected error: {ex.Message.ReplaceLineEndings(" ")}{hint}");
+        if (verbose)
+        {
+            Console.Error.WriteLine(ex);
+        }
+
+        return CliExitCode.Failure;
+    }
 });
 
 rootCommand.Subcommands.Add(runCommand);

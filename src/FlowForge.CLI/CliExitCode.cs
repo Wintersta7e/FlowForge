@@ -11,7 +11,7 @@ internal static class CliExitCode
     /// <summary>Some files succeeded and some failed.</summary>
     internal const int Partial = 1;
 
-    /// <summary>Every processed file failed, or nothing ran (invalid arguments, a load or configuration error, cancellation).</summary>
+    /// <summary>Every processed file failed, or the run did not finish or never started (invalid arguments, a load or configuration error, cancellation, an unexpected error).</summary>
     internal const int Failure = 2;
 
     /// <summary>Maps a completed run to its exit code. Skipped files count toward neither success nor failure.</summary>
