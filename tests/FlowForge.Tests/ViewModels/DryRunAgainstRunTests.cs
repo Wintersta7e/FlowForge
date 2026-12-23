@@ -1,4 +1,5 @@
 using Avalonia.Headless.XUnit;
+using FlowForge.Core.Pipeline;
 using FlowForge.Tests.Helpers;
 using FlowForge.Tests.Visual;
 using FlowForge.UI.ViewModels;
@@ -16,6 +17,9 @@ public sealed class DryRunAgainstRunTests
     private const string ReplacesWithBackup = "replaces a file, keeps a backup";
     private const string MayReplace = "may replace a file, checked at the run";
     private const string MayReplaceWithBackup = "may replace a file, keeps a backup, checked at the run";
+
+    private const string MayReplaceUnderAnotherName = "may replace a file, name decided at the run";
+    private const string MayReplaceUnderAnotherNameWithBackup = "may replace a file, keeps a backup, name decided at the run";
 
     private readonly ITestOutputHelper _output;
 
@@ -140,6 +144,46 @@ public sealed class DryRunAgainstRunTests
 
         await fixture.ViewModel.RunCommand.ExecuteAsync(null);
         log.Summary.Should().StartWith("Run complete: 3 files, 2 OK, 0 failed, 1 skipped, 1 of them already there (");
+    }
+
+    // The first output compares the file there and may leave its name to the second one, which may replace it.
+    [AvaloniaTheory]
+    [InlineData("two", false, MayReplaceUnderAnotherName)]
+    [InlineData("two", true, MayReplaceUnderAnotherNameWithBackup)]
+    [InlineData("one", false, MayReplaceUnderAnotherName)]
+    [InlineData("one", true, MayReplaceUnderAnotherNameWithBackup)]
+    public async Task A_file_replaced_only_when_an_earlier_one_leaves_its_name_is_named(string there, bool backup, string marker)
+    {
+        using MainWindowFixture fixture = await MainWindowFixture.CreateAsync();
+        ExecutionLogViewModel log = fixture.ViewModel.ExecutionLog;
+        string input = Path.Combine(fixture.Temp.Path, "in");
+        string destination = Path.Combine(fixture.Temp.OutputPath, "a.txt");
+        string beside = Path.Combine(fixture.Temp.OutputPath, "a_1.txt");
+        Directory.CreateDirectory(input);
+        await File.WriteAllTextAsync(Path.Combine(input, "a.txt"), "one");
+        await File.WriteAllTextAsync(destination, there);
+        PipelineGraph graph = PipelineBuilder.New()
+            .AddSource("FolderInput", new { path = input })
+            .AddOutput("FolderOutput", new { path = fixture.Temp.OutputPath })
+            .Build();
+        NodeDefinition second = PipelineBuilder.Node("FolderOutput", new { path = fixture.Temp.OutputPath, overwrite = true, enableBackup = backup });
+        graph.Nodes.Add(second);
+        graph.Connections.Add(new Connection { FromNode = graph.Nodes[0].Id, ToNode = second.Id });
+        fixture.ViewModel.Editor.LoadGraph(graph, fixture.ViewModel.Registry).Should().Be(0);
+
+        await fixture.ViewModel.DryRunCommand.ExecuteAsync(null);
+        _output.WriteLine($"{log.Summary} | {string.Join(" | ", log.Entries.Select(row => $"{row.DestinationText}: {row.Marker}"))}");
+        log.Entries.Select(row => row.Marker).Should().Equal(AtTheRun, marker);
+        log.Entries[1].DestinationText.Should().EndWith("a_1.txt");
+        log.Summary.Should().Be("Dry run: 1 file, up to 2 files would be written, 1 may replace a file, 1 checked at the run, 1 name decided at the run");
+
+        await fixture.ViewModel.RunCommand.ExecuteAsync(null);
+        _output.WriteLine(log.Summary);
+        bool replaced = !string.Equals(there, "one", StringComparison.Ordinal);
+        log.Succeeded.Should().Be(1);
+        (await File.ReadAllTextAsync(destination)).Should().Be("one");
+        File.Exists(beside).Should().Be(!replaced, "the second output takes the name beside only when the first one keeps the name");
+        File.Exists(destination + ".bak").Should().Be(backup && replaced);
     }
 
     private static void Load(MainWindowFixture fixture, PipelineBuilder pipeline) =>

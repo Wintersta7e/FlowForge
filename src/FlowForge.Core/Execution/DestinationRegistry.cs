@@ -315,9 +315,13 @@ public sealed class DestinationRegistry
         {
             Decision beside = await FindNameBesideAsync(job, destinationPath, ct).ConfigureAwait(false)
                 ?? throw new IOException($"'{destinationPath}' is already delivered in this run, and no free name was found after 10,000 tries.");
-            return state == NameState.Claimed
-                ? beside
-                : beside with { DependsOnOthers = true, Undecided = [.. beside.Undecided, .. await NamesIfFreeAsync(job, destinationPath, overwrite ? backupSuffix : null, ct).ConfigureAwait(false)] };
+            if (state == NameState.Claimed)
+            {
+                return beside;
+            }
+
+            (ClaimKind? replaces, IEnumerable<string> names) = await ForeseeIfFreeAsync(job, destinationPath, overwrite, backupSuffix, ct).ConfigureAwait(false);
+            return beside with { DependsOnOthers = true, ReplacesIfFree = replaces, Undecided = [.. beside.Undecided, .. names] };
         }
 
         if (IsAbsent(destinationPath))
@@ -345,6 +349,7 @@ public sealed class DestinationRegistry
             return new Decision(new DestinationClaim(destinationPath, ClaimKind.ComparedAtRun, BackupPath: null))
             {
                 NeverReplaces = true,
+                LeavesName = existing == Existing.Different,
                 Undecided = existing == Existing.Unknown ? [destinationPath, .. possible] : possible,
             };
         }
@@ -374,20 +379,28 @@ public sealed class DestinationRegistry
     }
 
     /// <summary>
-    /// Dry run only: the names the real run may claim besides when an undecided destination turns out free: an earlier
-    /// result's or a backup's.
+    /// Dry run only: what the real run may do when an undecided destination turns out free: how it may replace the file
+    /// there, null when it never does, and the names it may claim besides, an earlier result's or a backup's.
     /// </summary>
-    private async Task<IEnumerable<string>> NamesIfFreeAsync(FileJob job, string destinationPath, string? backupSuffix, CancellationToken ct)
+    private async Task<(ClaimKind? Replaces, IEnumerable<string> Names)> ForeseeIfFreeAsync(FileJob job, string destinationPath, bool overwrite, string? backupSuffix, CancellationToken ct)
     {
         if (IsAbsent(destinationPath))
         {
-            return [];
+            return (null, []);
         }
 
         (_, IReadOnlyList<string> possible) = await FindEarlierResultAsync(job, destinationPath, ct).ConfigureAwait(false);
-        return backupSuffix is null || StateOf(destinationPath + backupSuffix) == NameState.Claimed
-            ? possible
-            : possible.Concat(BackupNames(destinationPath, backupSuffix));
+
+        // A backup name that is certainly taken refuses the file instead.
+        if (!overwrite || (backupSuffix is not null && StateOf(destinationPath + backupSuffix) == NameState.Claimed))
+        {
+            return (null, possible);
+        }
+
+        bool sameBytes = await CompareAsync(job, destinationPath, ct).ConfigureAwait(false) == Existing.SameBytes;
+        return backupSuffix is null
+            ? (sameBytes ? null : ClaimKind.MayReplace, possible)
+            : (sameBytes ? null : ClaimKind.MayReplaceWithBackup, possible.Concat(BackupNames(destinationPath, backupSuffix)));
     }
 
     /// <summary>
@@ -612,7 +625,7 @@ public sealed class DestinationRegistry
 
             for (int i = 0; i < paths.Length; i++)
             {
-                if (!undecided.Contains(targets[i], StringComparer.OrdinalIgnoreCase))
+                if (!decision.LeavesName && !undecided.Contains(targets[i], StringComparer.OrdinalIgnoreCase))
                 {
                     _claimed.Add(Path.GetFullPath(paths[i]));
                     AddTarget(targets[i], i == 0 ? claim.Kind : ClaimKind.New);
@@ -649,8 +662,9 @@ public sealed class DestinationRegistry
     }
 
     /// <summary>
-    /// Marks a dry-run job whose claim the real run may decide otherwise, and notes when the claim keeps the original
-    /// either way. A comparison settles only the names it is about, so it leaves the rest of the folder alone.
+    /// Marks a dry-run job whose claim the real run may decide otherwise, and notes what the claim does to a file there
+    /// and when it keeps the original either way. A comparison settles only the names it is about, so it leaves the rest
+    /// of the folder alone.
     /// </summary>
     private static void MarkPreview(FileJob job, Decision decision)
     {
@@ -663,6 +677,7 @@ public sealed class DestinationRegistry
             job.PreviewMarker ??= PreviewMarker.CheckedAtRun;
         }
 
+        job.PreviewClaim = decision.ReplacesIfFree ?? decision.Claim.Kind;
         job.KeepsOriginal = PathGuard.MayBeSameFile(job.OriginalPath, decision.Claim.Path) ? KeepReason.Claimed
             : decision.NeverReplaces ? KeepReason.NotReplaced
             : KeepReason.None;
@@ -754,6 +769,18 @@ public sealed class DestinationRegistry
 
         /// <summary>Dry run only: the file there is not replaced, whether it holds the same bytes or not.</summary>
         public bool NeverReplaces { get; init; }
+
+        /// <summary>
+        /// Dry run only: the file there is known to differ, so the real run finds the result under another name or refuses
+        /// the job. Either way it leaves this name to later jobs.
+        /// </summary>
+        public bool LeavesName { get; init; }
+
+        /// <summary>
+        /// Dry run only: how the real run may replace the file under the name the job asked for, when the earlier job that
+        /// may want that name leaves it. The claim is then on a name beside it.
+        /// </summary>
+        public ClaimKind? ReplacesIfFree { get; init; }
 
         /// <summary>Dry run only: the names the real run may or may not claim for this job.</summary>
         public IReadOnlyList<string> Undecided { get; init; } = [];

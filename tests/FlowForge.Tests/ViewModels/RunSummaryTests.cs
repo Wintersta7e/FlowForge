@@ -72,6 +72,21 @@ public class RunSummaryTests
     }
 
     [Fact]
+    public void Dry_run_counts_a_file_already_there_that_may_still_be_written()
+    {
+        // Its result is there under a name beside the one it asked for, and an earlier file may leave it that one.
+        ExecutionResult result = Result(files: 2, succeeded: 1, names: ["a.txt", "b.txt"]);
+        result.Skipped = 1;
+        result.AlreadyThere = 1;
+        result.Jobs[1].AlreadyThere = true;
+        result.Jobs[1].PreviewClaim = ClaimKind.AlreadyThere;
+        RunSummary.OfDryRun(result).Should().Be("Dry run: 2 files, 1 file would be written, 1 skipped, 1 of them already there");
+
+        result.Jobs[1].PreviewClaim = ClaimKind.MayReplace;
+        RunSummary.OfDryRun(result).Should().Be("Dry run: 2 files, up to 2 files would be written, 1 may replace a file, 1 skipped, 1 of them already there");
+    }
+
+    [Fact]
     public void Dry_run_without_files_says_so()
     {
         RunSummary.OfDryRun(new ExecutionResult { IsDryRun = true }).Should().Be("Dry run: no files found");
