@@ -31,11 +31,11 @@ public partial class DryRunPreviewTests
         TreeSnapshot.AssertUnchanged(before, TreeSnapshot.Take(root), _output, row);
         ExecutionResult live = await CreateRunner(dir.StagingRoot).RunAsync(await LoadReplacingAsync(row, root));
 
-        // Every row has one output, so the original path alone identifies a job's delivery.
-        var liveByOriginal = live.Jobs.ToDictionary(j => j.OriginalPath, StringComparer.Ordinal);
-        var previewByOriginal = dry.Jobs
-            .Where(j => PreviewPath(j) is not null)
-            .ToDictionary(j => j.OriginalPath, j => PreviewPath(j)!, StringComparer.Ordinal);
+        Dictionary<(string Original, int Branch), FileJob> liveByOriginal = ByOriginalAndBranch(live.Jobs, j => j.CurrentPath);
+        Dictionary<(string Original, int Branch), FileJob> dryByOriginal = ByOriginalAndBranch(dry.Jobs, PreviewPath);
+        var previewByOriginal = dryByOriginal
+            .Where(p => PreviewPath(p.Value) is not null)
+            .ToDictionary(p => p.Key, p => PreviewPath(p.Value)!);
 
         // A job the live run did not deliver claimed nothing, so later names in its folder may shift.
         var skippedFolders = new HashSet<string>(
@@ -46,9 +46,9 @@ public partial class DryRunPreviewTests
 
         var mismatches = new List<string>();
         int compared = 0;
-        foreach (FileJob job in dry.Jobs.Where(j => j.PreviewMarker != PreviewMarker.Unresolved))
+        foreach (((string Original, int Branch) key, FileJob job) in dryByOriginal.Where(p => p.Value.PreviewMarker != PreviewMarker.Unresolved))
         {
-            liveByOriginal.TryGetValue(job.OriginalPath, out FileJob? liveJob);
+            liveByOriginal.TryGetValue(key, out FileJob? liveJob);
             string? preview = PreviewPath(job);
             string? delivered = liveJob?.Status == FileJobStatus.Succeeded ? liveJob.CurrentPath : null;
             string? folder = Path.GetDirectoryName(preview ?? delivered);
@@ -205,6 +205,15 @@ public partial class DryRunPreviewTests
             .Should().BeEquivalentTo("_a.jpg", "_a_1.jpg");
         unresolved.Should().Be(2);
     }
+
+    /// <summary>
+    /// Keys each job by its original and its place among that original's jobs, ordered by destination: a branching
+    /// pipeline has one job per branch, so the nth preview of a file is compared with its nth delivery.
+    /// </summary>
+    private static Dictionary<(string Original, int Branch), FileJob> ByOriginalAndBranch(IEnumerable<FileJob> jobs, Func<FileJob, string?> destination) =>
+        jobs.GroupBy(j => j.OriginalPath, StringComparer.Ordinal)
+            .SelectMany(g => g.OrderBy(destination, StringComparer.Ordinal).Select((job, branch) => (Key: (g.Key, branch), Job: job)))
+            .ToDictionary(p => p.Key, p => p.Job);
 
     /// <summary>The destination FolderOutput logged for the job in a dry run, or null when it reached no output.</summary>
     private static string? PreviewPath(FileJob job) =>

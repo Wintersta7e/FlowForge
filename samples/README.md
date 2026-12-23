@@ -1,10 +1,20 @@
 # FlowForge Sample Pipelines
 
-Example pipelines for FlowForge. Their nodes open stacked on the canvas, so drag them apart to see the wiring. Edit the input/output paths before running.
+Example pipelines for FlowForge. `photo-versions.ffpipe` opens laid out; the nodes of the other four open stacked on the canvas, so drag them apart to see the wiring. Edit the input/output paths before running.
 
 Rename and image nodes never change the input folder — rename nodes copy nothing and change only the delivered name, and image nodes write their results into a private run folder. Only Folder Output writes to your folders. With `copy` the input files stay as they were, unless the output folder is the input folder or inside it and `overwrite` is on: then a delivered file may replace an input, and every input is still read as it was when the run started. `move` deletes each input file only after every delivery of it succeeded.
 
 ## Pipelines
+
+### photo-versions.ffpipe
+Turns one folder of photos into three: unchanged copies, a web size (fits in 2048 × 2048 px, quality 80) and thumbnails (fits in 400 × 400 px).
+- **Nodes:** Folder Input → Folder Output
+- **Nodes:** Folder Input → Image Resize → Image Compress → Folder Output
+- **Nodes:** Folder Input → Image Resize → Folder Output
+- **Filter:** `*.jpg;*.jpeg;*.png;*.webp` (on Linux, `*.jpg` does not match `PHOTO.JPG`)
+- Image Resize also enlarges: a photo smaller than the target size comes out larger than it was.
+- All three versions keep the photo's metadata, including its GPS position.
+- In the command line, start it from the folder that holds your `input` folder. The results go to `output/full`, `output/web` and `output/thumbs`. `--output` changes only the first of the three; to change the others, edit the file or open it in the app.
 
 ### photo-import-by-date.ffpipe
 Extracts EXIF date from photos and renames them with the date prefix.
