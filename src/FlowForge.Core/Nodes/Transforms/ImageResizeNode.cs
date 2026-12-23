@@ -118,7 +118,7 @@ public class ImageResizeNode : ITransformNode
 
         if (context.DryRun)
         {
-            job.PreviewMarker ??= PreviewMarker.CheckedAtRun;
+            job.MarkContentRewrittenAtRun();
             job.NodeLog.Add(effectiveMode == ResizeMode.Max
                 ? $"ImageResize: would shrink to fit {DescribeBox()}; a picture that already fits keeps its size"
                 : $"ImageResize: would resize to {_width ?? 0}x{_height ?? 0} ({_resizeMode})");

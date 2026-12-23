@@ -331,7 +331,7 @@ public class MovedOriginalTests
             _inner.Configure(config);
         }
 
-        public DestinationClaim? ClaimDestination(FileJob job, RunContext context) => _inner.ClaimDestination(job, context);
+        public Task<DestinationClaim?> ClaimDestinationAsync(FileJob job, RunContext context, CancellationToken ct = default) => _inner.ClaimDestinationAsync(job, context, ct);
 
         public async Task ConsumeAsync(FileJob job, DestinationClaim? claim, RunContext context, CancellationToken ct = default)
         {

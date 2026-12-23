@@ -21,7 +21,7 @@ public sealed class RefusingOutputNode : IOutputNode
     {
     }
 
-    public DestinationClaim? ClaimDestination(FileJob job, RunContext context) => throw new IOException(RefusalMessage);
+    public Task<DestinationClaim?> ClaimDestinationAsync(FileJob job, RunContext context, CancellationToken ct = default) => throw new IOException(RefusalMessage);
 
     public Task ConsumeAsync(FileJob job, DestinationClaim? claim, RunContext context, CancellationToken ct = default)
     {

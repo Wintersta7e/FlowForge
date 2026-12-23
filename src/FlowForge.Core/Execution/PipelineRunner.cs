@@ -28,6 +28,9 @@ public class PipelineRunner
     /// <summary>Where runs keep staged copies of the files a transform rewrote; null when there is no safe place.</summary>
     private readonly string? _stagingRoot;
 
+    /// <summary>Opens each of the two files a claim compares.</summary>
+    internal Func<string, Stream> OpenForComparing { get; init; } = FileComparison.OpenForReading;
+
     public PipelineRunner(NodeRegistry registry, ILogger<PipelineRunner> logger, int maxConcurrency = 0, string? stagingRoot = null)
     {
         ArgumentNullException.ThrowIfNull(registry);
@@ -47,7 +50,7 @@ public class PipelineRunner
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         var stopwatch = Stopwatch.StartNew();
         var result = new ExecutionResult { IsDryRun = dryRun };
-        using RunContext context = new(dryRun, _stagingRoot);
+        using RunContext context = new(dryRun, _stagingRoot, OpenForComparing);
         bool succeeded = false;
 
         try
@@ -92,9 +95,9 @@ public class PipelineRunner
             result.Duration = stopwatch.Elapsed;
 
             _logger.LogInformation(
-                "Pipeline {Outcome}: {Total} files, {Succeeded} succeeded, {Failed} failed, {Skipped} skipped ({Duration}ms)",
+                "Pipeline {Outcome}: {Total} files, {Succeeded} succeeded, {Failed} failed, {Skipped} skipped, {AlreadyThere} of them already there ({Duration}ms)",
                 succeeded ? "completed" : "aborted",
-                result.TotalFiles, result.Succeeded, result.Failed, result.Skipped, result.Duration.TotalMilliseconds);
+                result.TotalFiles, result.Succeeded, result.Failed, result.Skipped, result.AlreadyThere, result.Duration.TotalMilliseconds);
 
             if (succeeded)
             {
@@ -168,7 +171,7 @@ public class PipelineRunner
     /// Hands each job carried on a connection into an output to that output alone, walking those
     /// connections in graph order and each one's jobs in emission order. Every destination is claimed,
     /// one job at a time in that order, before the first delivery starts, so a moved original is checked
-    /// against every claim of the run.
+    /// against every claim of the run, and a file that is compared still holds what it held when the run started.
     /// </summary>
     private async Task DispatchOutputJobsAsync(
         IReadOnlyList<Connection> connections,
@@ -186,9 +189,9 @@ public class PipelineRunner
             foreach (FileJob job in router.CarriedOn(connection))
             {
                 ct.ThrowIfCancellationRequested();
-                if (TryClaimDestination(job, output, context, result, progress, out DestinationClaim? claim))
+                if (await ClaimDeliveryAsync(job, output, context, result, progress, ct).ConfigureAwait(false) is { } delivery)
                 {
-                    deliveries.Add(new Delivery(job, output, claim));
+                    deliveries.Add(delivery);
                 }
             }
         }
@@ -565,32 +568,39 @@ public class PipelineRunner
         }
     }
 
-    /// <summary>Claims the job's destination; a refusal ends the job as failed and returns false.</summary>
-    private bool TryClaimDestination(
+    /// <summary>
+    /// Claims the job's destination. Null when that ended the job: a refusal fails it, and a file that is already
+    /// there skips it, which is on record before the first original can be deleted.
+    /// </summary>
+    private async Task<Delivery?> ClaimDeliveryAsync(
         FileJob job,
         IOutputNode output,
         RunContext context,
         ExecutionResult result,
         IProgress<PipelineProgressEvent>? progress,
-        out DestinationClaim? claim)
+        CancellationToken ct)
     {
         try
         {
-            claim = output.ClaimDestination(job, context);
-            if (context.DryRun && claim is not null)
+            DestinationClaim? claim = await output.ClaimDestinationAsync(job, context, ct).ConfigureAwait(false);
+            if (claim is not { Kind: ClaimKind.AlreadyThere })
             {
-                context.Destinations.MarkDryRunClaim(job, claim);
+                return new Delivery(job, output, claim);
             }
 
-            return true;
+            job.CurrentPath = claim.Path;
+            job.AlreadyThere = true;
+            job.Status = FileJobStatus.Skipped;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            claim = null;
-            FailOutput(job, output, ex);
-            RecordTerminal(job, context, result, progress);
-            return false;
+            // An answer, not a breakdown: the file's own error line says it, and the log keeps the details.
+            RecordOutputFailure(job, output, ex);
+            _logger.LogInformation(ex, "Output node {Node} refused {File}", output.TypeKey, job.FileName);
         }
+
+        RecordTerminal(job, context, result, progress);
+        return null;
     }
 
     private async Task ConsumeJobAsync(
@@ -625,11 +635,16 @@ public class PipelineRunner
 
     private void FailOutput(FileJob job, IOutputNode output, Exception ex)
     {
+        RecordOutputFailure(job, output, ex);
+        _logger.LogError(ex, "Output node {Node} failed for {File}", output.TypeKey, job.FileName);
+    }
+
+    private static void RecordOutputFailure(FileJob job, IOutputNode output, Exception ex)
+    {
         job.Status = FileJobStatus.Failed;
         string reason = $"Output '{output.TypeKey}' failed: {ex.Message}";
         job.NodeLog.Add(reason);
         job.ErrorMessage ??= reason;
-        _logger.LogError(ex, "Output node {Node} failed for {File}", output.TypeKey, job.FileName);
     }
 
     /// <summary>
@@ -647,13 +662,20 @@ public class PipelineRunner
         BranchEnd end = context.Lineages.Complete(job);
         foreach (string original in end.MovedOriginals)
         {
-            if (end.Changed)
+            switch (end.Keep)
             {
-                KeepMovedOriginal(job, original, "it changed during the run");
-            }
-            else
-            {
-                DeleteMovedOriginal(job, original);
+                case KeepReason.None:
+                    DeleteMovedOriginal(job, original);
+                    break;
+                case KeepReason.Changed:
+                    KeepMovedOriginal(job, original, "it changed during the run");
+                    break;
+                case KeepReason.AlreadyThere:
+                    _logger.LogInformation("Move: kept original {Path}: one of its results was already there", original);
+                    job.NodeLog.Add($"Move: kept original '{Path.GetFileName(original)}': one of its results was already there");
+                    break;
+                default:
+                    throw new UnreachableException($"No rule for {end.Keep}.");
             }
         }
 
@@ -669,6 +691,7 @@ public class PipelineRunner
                     break;
                 case FileJobStatus.Skipped:
                     result.Skipped++;
+                    result.AlreadyThere += job.AlreadyThere ? 1 : 0;
                     break;
                 default:
                     throw new UnreachableException($"A terminal job cannot have status {job.Status}.");

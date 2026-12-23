@@ -40,7 +40,7 @@ public partial class DryRunPreviewTests
         // A job the live run did not deliver claimed nothing, so later names in its folder may shift.
         var skippedFolders = new HashSet<string>(
             previewByOriginal
-                .Where(p => !liveByOriginal.TryGetValue(p.Key, out FileJob? j) || j.Status != FileJobStatus.Succeeded)
+                .Where(p => !liveByOriginal.TryGetValue(p.Key, out FileJob? j) || !IsInPlace(j))
                 .Select(p => Path.GetDirectoryName(p.Value)!),
             StringComparer.OrdinalIgnoreCase);
 
@@ -50,7 +50,7 @@ public partial class DryRunPreviewTests
         {
             liveByOriginal.TryGetValue(key, out FileJob? liveJob);
             string? preview = PreviewPath(job);
-            string? delivered = liveJob?.Status == FileJobStatus.Succeeded ? liveJob.CurrentPath : null;
+            string? delivered = liveJob is not null && IsInPlace(liveJob) ? liveJob.CurrentPath : null;
             string? folder = Path.GetDirectoryName(preview ?? delivered);
             if (folder is null || skippedFolders.Contains(folder))
             {
@@ -215,6 +215,9 @@ public partial class DryRunPreviewTests
             .SelectMany(g => g.OrderBy(destination, StringComparer.Ordinal).Select((job, branch) => (Key: (g.Key, branch), Job: job)))
             .ToDictionary(p => p.Key, p => p.Job);
 
+    /// <summary>True when the run delivered the file or found it already there.</summary>
+    private static bool IsInPlace(FileJob job) => job.Status == FileJobStatus.Succeeded || job.AlreadyThere;
+
     /// <summary>The destination FolderOutput logged for the job in a dry run, or null when it reached no output.</summary>
     private static string? PreviewPath(FileJob job) =>
         job.NodeLog.Select(line => DryRunDestination().Match(line)).Where(m => m.Success).Select(m => m.Groups["path"].Value).LastOrDefault();
@@ -254,6 +257,6 @@ public partial class DryRunPreviewTests
     private static PipelineRunner CreateRunner(string stagingRoot) =>
         new(NodeRegistry.CreateDefault(NullLoggerFactory.Instance), NullLogger<PipelineRunner>.Instance, stagingRoot: stagingRoot);
 
-    [GeneratedRegex(@"^FolderOutput: → '(?<path>.+)' \([^)]*\) \[dry-run\]$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^FolderOutput: (→ '(?<path>.+)' \([^)]*\)|'(?<path>.+)' already exists; compared when the run starts) \[dry-run\]$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex DryRunDestination();
 }

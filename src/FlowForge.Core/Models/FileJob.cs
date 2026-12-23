@@ -44,6 +44,15 @@ public class FileJob
     /// <summary>Null in a real run; in a dry run, why this job's preview may differ from the real run.</summary>
     public PreviewMarker? PreviewMarker { get; set; }
 
+    /// <summary>
+    /// True when the job ended because its destination already held the bytes it would have put there, so nothing was
+    /// written. Its <see cref="Status"/> is then <see cref="FileJobStatus.Skipped"/>, like that of a file a filter dropped.
+    /// </summary>
+    public bool AlreadyThere { get; internal set; }
+
+    /// <summary>True in a dry run once the job passed a node that rewrites the content in the real run.</summary>
+    internal bool ContentRewrittenAtRun { get; private set; }
+
     /// <summary>Ordered log of what each node did to this file.</summary>
     public IList<string> NodeLog { get; init; } = new List<string>();
 
@@ -56,6 +65,13 @@ public class FileJob
     /// <summary>Cached — recomputed lazily when <see cref="CurrentPath"/> changes.</summary>
     public string DirectoryName => _cachedDirectoryName ??= Path.GetDirectoryName(_currentPath) ?? string.Empty;
 
+    /// <summary>Dry run only: the real run opens the file at this node, may refuse it, and rewrites its content.</summary>
+    internal void MarkContentRewrittenAtRun()
+    {
+        ContentRewrittenAtRun = true;
+        PreviewMarker ??= Models.PreviewMarker.CheckedAtRun;
+    }
+
     /// <summary>
     /// A copy for one more outgoing connection: same paths and status, its own id, and its own
     /// metadata and log so one branch's changes never reach another.
@@ -67,6 +83,7 @@ public class FileJob
         CurrentPath = CurrentPath,
         Status = Status,
         PreviewMarker = PreviewMarker,
+        ContentRewrittenAtRun = ContentRewrittenAtRun,
         Metadata = new Dictionary<string, string>(Metadata, StringComparer.Ordinal),
         NodeLog = new List<string>(NodeLog),
     };

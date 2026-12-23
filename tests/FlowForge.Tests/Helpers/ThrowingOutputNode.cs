@@ -17,7 +17,7 @@ public sealed class ThrowingOutputNode : IOutputNode
     {
     }
 
-    public DestinationClaim? ClaimDestination(FileJob job, RunContext context) => null;
+    public Task<DestinationClaim?> ClaimDestinationAsync(FileJob job, RunContext context, CancellationToken ct = default) => Task.FromResult<DestinationClaim?>(null);
 
     public Task ConsumeAsync(FileJob job, DestinationClaim? claim, RunContext context, CancellationToken ct = default) =>
         Task.FromException(new InvalidOperationException(ThrownMessage));

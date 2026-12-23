@@ -35,7 +35,7 @@ public class MoveOutputTests
         string listing = $"succeeded={result.Succeeded} failed={result.Failed} data: "
             + string.Join(", ", Directory.GetFiles(data).Select(f => Path.GetFileName(f)));
         _output.WriteLine($"[move] {listing}");
-        result.Succeeded.Should().Be(1, listing);
+        result.AlreadyThere.Should().Be(1, listing);
         File.Exists(file).Should().BeTrue(listing);
         (await File.ReadAllTextAsync(file)).Should().Be("IN PLACE", listing);
     }
@@ -178,6 +178,9 @@ public class MoveOutputTests
     {
         using var dir = new TempDirectory();
         string data = await CreateRenumberCaseAsync(dir);
+
+        // Another size than the file it lands on, so the dry run knows without reading that it replaces it.
+        await File.WriteAllTextAsync(Path.Combine(data, "a.txt"), "AAA, LONGER");
         var before = TreeSnapshot.Take(data);
 
         ExecutionResult result = await CreateRunner(dir, maxConcurrency: 2)

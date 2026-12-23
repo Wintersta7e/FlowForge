@@ -9,6 +9,13 @@ public class ExecutionResult
     public int Succeeded { get; set; }
     public int Failed { get; set; }
     public int Skipped { get; set; }
+
+    /// <summary>
+    /// How many of the <see cref="Skipped"/> files were skipped because the destination already held the same bytes;
+    /// the others were dropped on the way, by a filter for example.
+    /// </summary>
+    public int AlreadyThere { get; set; }
+
     public TimeSpan Duration { get; set; }
 
     /// <summary>

@@ -30,4 +30,12 @@ public class CliExitCodeMappingTests
 
         CliExitCode.FromResult(result).Should().Be(expected);
     }
+
+    [Fact]
+    public void File_that_was_already_there_counts_as_a_success()
+    {
+        CliExitCode.FromResult(new ExecutionResult { TotalFiles = 100, Failed = 1, Skipped = 99, AlreadyThere = 99 }).Should().Be(CliExitCode.Partial);
+        CliExitCode.FromResult(new ExecutionResult { TotalFiles = 100, Failed = 1, Skipped = 99 }).Should().Be(CliExitCode.Failure, "a filter dropped the others");
+        CliExitCode.FromResult(new ExecutionResult { TotalFiles = 100, Skipped = 100, AlreadyThere = 100 }).Should().Be(CliExitCode.Success);
+    }
 }

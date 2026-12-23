@@ -117,7 +117,8 @@ internal sealed class LineageCounter(DestinationRegistry? destinations)
     }
 
     /// <summary>
-    /// Ends one job. A failure is recorded before the count goes down, so whichever branch ends last sees it.
+    /// Ends one job. A failure, or a file that was already there, is recorded before the count goes down, so whichever
+    /// branch ends last sees it.
     /// </summary>
     public BranchEnd Complete(FileJob terminal)
     {
@@ -130,6 +131,7 @@ internal sealed class LineageCounter(DestinationRegistry? destinations)
 
             Original original = discovery.Original;
             original.Keep |= terminal.Status == FileJobStatus.Failed;
+            original.AlreadyThere |= terminal.AlreadyThere;
             discovery.Live--;
             if (discovery.Live > 0)
             {
@@ -138,26 +140,34 @@ internal sealed class LineageCounter(DestinationRegistry? destinations)
 
             return destinations is null || original.Keep || !original.Moved || original.Discoveries.Exists(d => d.Live > 0)
                 ? BranchEnd.Complete
-                : EndMoved(original.Discoveries, destinations);
+                : EndMoved(original, destinations);
         }
     }
 
     /// <summary>
-    /// Every path that led to the original must still allow the delete. One that no longer resolves as it did, or that
-    /// a claim of this run names, keeps it silently; a changed size or write time keeps it and is reported, since
-    /// another program was still writing it and the delivery may be incomplete.
+    /// A branch that was already there keeps the original, whatever the others delivered. Otherwise every path that led
+    /// to it must still allow the delete. One that no longer resolves as it did, or that a claim of this run names, keeps
+    /// it silently; a changed size or write time keeps it and is reported, since another program was still writing it
+    /// and the delivery may be incomplete.
     /// </summary>
-    private static BranchEnd EndMoved(List<Discovery> discoveries, DestinationRegistry destinations)
+    private static BranchEnd EndMoved(Original original, DestinationRegistry destinations)
     {
+        List<Discovery> discoveries = original.Discoveries;
+
+        // Several paths to one file are one delete.
+        var files = discoveries.DistinctBy(d => d.Resolved, StringComparer.Ordinal).Select(d => d.Path).ToList();
+        if (original.AlreadyThere)
+        {
+            return new BranchEnd(CompletesDiscovery: true, files, KeepReason.AlreadyThere);
+        }
+
         if (!discoveries.TrueForAll(d => destinations.MayDelete(d.Path, d.Resolved)))
         {
             return BranchEnd.Complete;
         }
 
-        // Several paths to one file are one delete.
-        var files = discoveries.DistinctBy(d => d.Resolved, StringComparer.Ordinal).Select(d => d.Path).ToList();
         bool changed = discoveries.Exists(d => d.Stamp is not { } stamp || stamp != TryStamp(d.Path));
-        return new BranchEnd(CompletesDiscovery: true, files, changed);
+        return new BranchEnd(CompletesDiscovery: true, files, changed ? KeepReason.Changed : KeepReason.None);
     }
 
     /// <summary>The file's size and write time, or null when it is missing or cannot be read.</summary>
@@ -189,6 +199,9 @@ internal sealed class LineageCounter(DestinationRegistry? destinations)
 
         /// <summary>Set once by any branch that failed or was left out, and never cleared.</summary>
         public bool Keep { get; set; }
+
+        /// <summary>Set once by any branch whose destination already held its bytes, and never cleared.</summary>
+        public bool AlreadyThere { get; set; }
 
         /// <summary>True once a move output has delivered the file.</summary>
         public bool Moved { get; set; }

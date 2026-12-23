@@ -150,7 +150,7 @@ public class FolderOutputDeliveryTests
             ExecutionResult result = await RunAsync(dir.StagingRoot, data, new { path = data, mode = "move", overwrite = true });
 
             string because = await DescribeFolderAsync("same folder", result, data);
-            result.Succeeded.Should().Be(1, because);
+            result.AlreadyThere.Should().Be(1, because);
             File.Exists(Path.Combine(data, "f.txt")).Should().BeTrue(because);
             (await File.ReadAllTextAsync(Path.Combine(data, "f.txt"))).Should().Be("IN PLACE", because);
         }
@@ -166,7 +166,7 @@ public class FolderOutputDeliveryTests
             ExecutionResult result = await RunAsync(dir.StagingRoot, alias, new { path = data, mode = "move", overwrite = true });
 
             string because = await DescribeFolderAsync("linked folder", result, data);
-            result.Succeeded.Should().Be(1, because);
+            result.AlreadyThere.Should().Be(1, because);
             File.Exists(Path.Combine(data, "f.txt")).Should().BeTrue(because);
             (await File.ReadAllTextAsync(Path.Combine(data, "f.txt"))).Should().Be("ALIASED", because);
         }
@@ -213,7 +213,7 @@ public class FolderOutputDeliveryTests
         FolderOutputNode node = CreateNode(new { path = output, overwrite = true, enableBackup = true });
         var job = new FileJob { OriginalPath = source, CurrentPath = source, ContentPath = source };
         RunContext context = TestRunContext.Live();
-        DestinationClaim? claim = node.ClaimDestination(job, context);
+        DestinationClaim? claim = await node.ClaimDestinationAsync(job, context);
         await File.WriteAllTextAsync(destination + ".bak", "SOMEONE ELSE'S");
 
         Exception? thrown = await Record.ExceptionAsync(() => node.ConsumeAsync(job, claim, context));
@@ -301,7 +301,7 @@ public class FolderOutputDeliveryTests
 
     private static async Task ClaimAndConsumeAsync(FolderOutputNode node, FileJob job, RunContext ctx, CancellationToken ct = default)
     {
-        DestinationClaim? claim = node.ClaimDestination(job, ctx);
+        DestinationClaim? claim = await node.ClaimDestinationAsync(job, ctx, ct);
         await node.ConsumeAsync(job, claim, ctx, ct);
     }
 

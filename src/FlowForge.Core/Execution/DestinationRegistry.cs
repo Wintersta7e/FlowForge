@@ -15,74 +15,91 @@ public sealed class DestinationRegistry
     private readonly HashSet<string> _claimed = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Every path a claim returned, resolved through links once, keyed ignoring case. Each key keeps every
-    /// spelling claimed, since on a case-sensitive disk two spellings are two files. A moved original found
-    /// here is never deleted; every claim is made before the first delivery, so the set is complete before
-    /// any original can be.
+    /// Every path a claim returned, resolved through links once, keyed ignoring case, so two outputs that reach one
+    /// folder by different paths see each other's claims. Each key keeps every spelling claimed, since on a
+    /// case-sensitive disk two spellings are two files. A moved original found here is never deleted; every claim is
+    /// made before the first delivery, so the set is complete before any original can be.
     /// </summary>
     private readonly Dictionary<string, List<string>> _claimedTargets = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Dry run only: folders where a job with an unresolved preview claimed a destination.</summary>
     private readonly HashSet<string> _unresolvedFolders = new(StringComparer.OrdinalIgnoreCase);
 
-    private readonly Lock _gate = new();
+    /// <summary>
+    /// Dry run only, resolved: names the real run may or may not claim, depending on what a comparison finds there.
+    /// </summary>
+    private readonly HashSet<string> _undecided = new(StringComparer.OrdinalIgnoreCase);
 
-    internal DestinationRegistry()
+    private readonly Lock _gate = new();
+    private readonly bool _dryRun;
+    private readonly Func<string, Stream> _open;
+
+    /// <param name="dryRun">True to compare sizes only: a dry run never opens a file.</param>
+    /// <param name="openForComparing">Opens each of the two files a claim compares; the default reads them from disk.</param>
+    internal DestinationRegistry(bool dryRun = false, Func<string, Stream>? openForComparing = null)
     {
+        _dryRun = dryRun;
+        _open = openForComparing ?? FileComparison.OpenForReading;
+    }
+
+    /// <summary>What is known of a file that exists where a job would go.</summary>
+    private enum Existing
+    {
+        SameBytes,
+        Different,
+
+        /// <summary>Dry run only: the bytes would have to be read.</summary>
+        Unknown,
+    }
+
+    private enum NameState
+    {
+        Free,
+        Claimed,
+
+        /// <summary>Dry run only: whether an earlier job claims it depends on a comparison.</summary>
+        Undecided,
     }
 
     /// <summary>
-    /// Claims <paramref name="destinationPath"/>, or the first free <c>_n</c> name beside it when this run
-    /// already claimed it. Throws <see cref="IOException"/> when the destination exists and
-    /// <paramref name="overwrite"/> is off, and <see cref="InvalidOperationException"/> when the path
-    /// runs through a link below <paramref name="outputRoot"/>.
+    /// Claims <paramref name="destinationPath"/>, or a <c>_n</c> name beside it when this run already claimed it: the
+    /// first one that is free or already holds the job's bytes. A destination that holds them is claimed as
+    /// <see cref="ClaimKind.AlreadyThere"/>, whatever <paramref name="overwrite"/> says. Throws <see cref="IOException"/>
+    /// when the destination holds something else and <paramref name="overwrite"/> is off, or when it cannot be
+    /// compared, and <see cref="InvalidOperationException"/> when the path runs through a link below
+    /// <paramref name="outputRoot"/>. No lock is held while files are read.
     /// </summary>
-    public DestinationClaim Claim(string outputRoot, string destinationPath, bool overwrite, string? backupSuffix)
+    public async Task<DestinationClaim> ClaimAsync(
+        FileJob job,
+        string outputRoot,
+        string destinationPath,
+        bool overwrite,
+        string? backupSuffix,
+        CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(job);
         ArgumentNullException.ThrowIfNull(outputRoot);
         ArgumentNullException.ThrowIfNull(destinationPath);
 
-        lock (_gate)
+        while (true)
         {
+            ct.ThrowIfCancellationRequested();
+
             // Checked before anything is created: a folder created under a linked folder lands outside the output.
             RefuseLinkedComponents(outputRoot, destinationPath);
 
-            DestinationClaim claim = Decide(destinationPath, overwrite, backupSuffix);
-            string[] paths = claim.BackupPath is null ? [claim.Path] : [claim.Path, claim.BackupPath];
-
-            // Resolved before anything is recorded, so a path that cannot be resolved refuses the whole claim.
-            string[] targets = paths.Select(PathGuard.ResolvePath).ToArray();
-            foreach (string path in paths)
+            Decision decision = await DecideAsync(job, destinationPath, overwrite, backupSuffix, ct).ConfigureAwait(false);
+            if (TryRecord(decision))
             {
-                Add(path);
+                if (_dryRun)
+                {
+                    MarkPreview(job, decision);
+                }
+
+                return decision.Claim;
             }
 
-            foreach (string target in targets)
-            {
-                AddTarget(target);
-            }
-
-            return claim;
-        }
-    }
-
-    /// <summary>
-    /// After a dry-run claim: a claim in a folder where an unresolved preview claimed earlier is unresolved too,
-    /// since the real name of that earlier file, and so the suffixes after it, are unknown.
-    /// </summary>
-    internal void MarkDryRunClaim(FileJob job, DestinationClaim claim)
-    {
-        string folder = Path.GetDirectoryName(Path.GetFullPath(claim.Path)) ?? string.Empty;
-        lock (_gate)
-        {
-            if (_unresolvedFolders.Contains(folder))
-            {
-                job.PreviewMarker = PreviewMarker.Unresolved;
-            }
-            else if (job.PreviewMarker == PreviewMarker.Unresolved)
-            {
-                _unresolvedFolders.Add(folder);
-            }
+            // Another caller took the name while the files were read, so what was read no longer decides anything.
         }
     }
 
@@ -145,44 +162,208 @@ public sealed class DestinationRegistry
     }
 
     /// <summary>Where the job's file goes and how, with nothing recorded yet.</summary>
-    private DestinationClaim Decide(string destinationPath, bool overwrite, string? backupSuffix)
+    private async Task<Decision> DecideAsync(FileJob job, string destinationPath, bool overwrite, string? backupSuffix, CancellationToken ct)
     {
-        if (IsClaimed(destinationPath))
+        NameState state = StateOf(destinationPath);
+        if (state != NameState.Free)
         {
-            string candidate = FirstFreeCandidate(destinationPath)
+            Decision beside = await FindNameBesideAsync(job, destinationPath, ct).ConfigureAwait(false)
                 ?? throw new IOException($"'{destinationPath}' is already delivered in this run, and no free name was found after 10,000 tries.");
-            return new DestinationClaim(candidate, ClaimKind.New, BackupPath: null);
+            return state == NameState.Claimed
+                ? beside
+                : beside with { NameDependsOnComparison = true, Undecided = [.. beside.Undecided, beside.Claim.Path] };
         }
 
-        if (!IsAbsent(destinationPath))
+        if (IsAbsent(destinationPath))
         {
-            if (!overwrite)
-            {
-                throw new IOException($"'{destinationPath}' already exists and 'overwrite' is off.");
-            }
-
-            if (backupSuffix is null)
-            {
-                return new DestinationClaim(destinationPath, ClaimKind.Replace, BackupPath: null);
-            }
-
-            string backupPath = destinationPath + backupSuffix;
-            if (IsClaimed(backupPath))
-            {
-                throw new IOException($"'{destinationPath}' cannot be backed up to '{backupPath}': this run already delivers a file there.");
-            }
-
-            // An earlier run's backup may hold the only copy of the user's file, so it is never replaced.
-            if (!IsAbsent(backupPath))
-            {
-                backupPath = FirstFreeCandidate(backupPath)
-                    ?? throw new IOException($"'{destinationPath}' cannot be backed up: no free backup name was found after 10,000 tries.");
-            }
-
-            return new DestinationClaim(destinationPath, ClaimKind.ReplaceWithBackup, backupPath);
+            return new Decision(new DestinationClaim(destinationPath, ClaimKind.New, BackupPath: null));
         }
 
-        return new DestinationClaim(destinationPath, ClaimKind.New, BackupPath: null);
+        if (Directory.Exists(destinationPath))
+        {
+            throw new IOException($"'{destinationPath}' is a folder, so no file can be saved under that name.");
+        }
+
+        Existing existing = await CompareAsync(job, destinationPath, ct).ConfigureAwait(false);
+        if (existing == Existing.SameBytes)
+        {
+            return new Decision(new DestinationClaim(destinationPath, ClaimKind.AlreadyThere, BackupPath: null));
+        }
+
+        if (!overwrite)
+        {
+            // A real run claims the name only when the bytes are the same, so a later job may still get it.
+            return existing == Existing.Unknown
+                ? new Decision(new DestinationClaim(destinationPath, ClaimKind.ComparedAtRun, BackupPath: null)) { Undecided = [destinationPath] }
+                : throw new IOException($"'{destinationPath}' already exists and differs from the new file, and 'overwrite' is off.");
+        }
+
+        string? backupPath = backupSuffix is null ? null : NameBackup(destinationPath, backupSuffix);
+        if (existing == Existing.Unknown)
+        {
+            return new Decision(new DestinationClaim(destinationPath, ClaimKind.ComparedAtRun, BackupPath: null)) { Undecided = backupPath is null ? [] : [backupPath] };
+        }
+
+        return new Decision(new DestinationClaim(destinationPath, backupPath is null ? ClaimKind.Replace : ClaimKind.ReplaceWithBackup, backupPath));
+    }
+
+    /// <summary>The name the existing file is saved under before it is replaced.</summary>
+    private string NameBackup(string destinationPath, string backupSuffix)
+    {
+        string backupPath = destinationPath + backupSuffix;
+        if (StateOf(backupPath) == NameState.Claimed)
+        {
+            throw new IOException($"'{destinationPath}' cannot be backed up to '{backupPath}': this run already delivers a file there.");
+        }
+
+        // An earlier run's backup may hold the only copy of the user's file, so it is never replaced.
+        return IsAbsent(backupPath)
+            ? backupPath
+            : NamesBeside(backupPath).FirstOrDefault(name => StateOf(name) == NameState.Free && IsAbsent(name))
+                ?? throw new IOException($"'{destinationPath}' cannot be backed up: no free backup name was found after 10,000 tries.");
+    }
+
+    /// <summary>
+    /// The first <c>_n</c> name beside a claimed path that is free, or that already holds the job's bytes, so a second
+    /// run finds the names the first one gave. A link is neither. Null when there is none. In a dry run every name that
+    /// only a comparison can settle is noted, and the first possible one is previewed.
+    /// </summary>
+    private async Task<Decision?> FindNameBesideAsync(FileJob job, string destinationPath, CancellationToken ct)
+    {
+        var possible = new List<DestinationClaim>();
+        bool undecidedBefore = false;
+        foreach (string name in NamesBeside(destinationPath))
+        {
+            NameState state = StateOf(name);
+            undecidedBefore |= state == NameState.Undecided;
+            if (state != NameState.Free)
+            {
+                continue;
+            }
+
+            if (IsAbsent(name))
+            {
+                possible.Add(new DestinationClaim(name, ClaimKind.New, BackupPath: null));
+                break;
+            }
+
+            if (Directory.Exists(name) || PathGuard.IsLink(new FileInfo(name)))
+            {
+                continue;
+            }
+
+            Existing existing = await CompareAsync(job, name, ct).ConfigureAwait(false);
+            if (existing == Existing.SameBytes)
+            {
+                possible.Add(new DestinationClaim(name, ClaimKind.AlreadyThere, BackupPath: null));
+                break;
+            }
+
+            if (existing == Existing.Unknown)
+            {
+                possible.Add(new DestinationClaim(name, ClaimKind.ComparedAtRun, BackupPath: null));
+            }
+        }
+
+        if (possible.Count == 0)
+        {
+            return null;
+        }
+
+        return possible.Count == 1 && !undecidedBefore && possible[0].Kind != ClaimKind.ComparedAtRun
+            ? new Decision(possible[0])
+            : new Decision(possible[0]) { NameDependsOnComparison = true, Undecided = [.. possible.Select(claim => claim.Path)] };
+    }
+
+    /// <summary>
+    /// Whether the file at <paramref name="path"/> holds what this run would put there. Name and date prove nothing; a
+    /// different size proves the opposite without reading.
+    /// </summary>
+    private async Task<Existing> CompareAsync(FileJob job, string path, CancellationToken ct)
+    {
+        try
+        {
+            if (!job.ContentRewrittenAtRun)
+            {
+                if (string.Equals(PathGuard.ResolvePath(path), PathGuard.ResolvePath(job.ContentPath), StringComparison.Ordinal))
+                {
+                    return Existing.SameBytes;
+                }
+
+                if (new FileInfo(path).Length != new FileInfo(job.ContentPath).Length)
+                {
+                    return Existing.Different;
+                }
+            }
+
+            if (_dryRun)
+            {
+                return Existing.Unknown;
+            }
+
+            return await FileComparison.HaveSameBytesAsync(job.ContentPath, path, _open, ct).ConfigureAwait(false)
+                ? Existing.SameBytes
+                : Existing.Different;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException($"'{path}' already exists and could not be compared with the new file: {ex.Message}", ex);
+        }
+    }
+
+    /// <summary>Records the claim unless one of its names was taken since it was decided.</summary>
+    private bool TryRecord(Decision decision)
+    {
+        DestinationClaim claim = decision.Claim;
+        string[] paths = claim.BackupPath is null ? [claim.Path] : [claim.Path, claim.BackupPath];
+
+        // Resolved before anything is recorded, so a path that cannot be resolved refuses the whole claim.
+        string[] targets = [.. paths.Select(PathGuard.ResolvePath)];
+        string[] undecided = [.. decision.Undecided.Select(PathGuard.ResolvePath)];
+        lock (_gate)
+        {
+            if (paths.Any(IsClaimed) || targets.Any(_claimedTargets.ContainsKey))
+            {
+                return false;
+            }
+
+            _undecided.UnionWith(undecided);
+            for (int i = 0; i < paths.Length; i++)
+            {
+                if (!undecided.Contains(targets[i], StringComparer.OrdinalIgnoreCase))
+                {
+                    _claimed.Add(Path.GetFullPath(paths[i]));
+                    AddTarget(targets[i]);
+                }
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Marks a dry-run job whose claim the real run may decide otherwise. A claim in a folder where a job of unknown
+    /// name claimed earlier is unresolved too, since the suffixes after that name are unknown; a comparison settles
+    /// only the names it is about, so it leaves the rest of the folder alone.
+    /// </summary>
+    private void MarkPreview(FileJob job, Decision decision)
+    {
+        string folder = PathGuard.ResolvePath(Path.GetDirectoryName(Path.GetFullPath(decision.Claim.Path)) ?? string.Empty);
+        lock (_gate)
+        {
+            if (job.PreviewMarker == PreviewMarker.Unresolved)
+            {
+                _unresolvedFolders.Add(folder);
+            }
+            else if (_unresolvedFolders.Contains(folder) || decision.NameDependsOnComparison)
+            {
+                job.PreviewMarker = PreviewMarker.Unresolved;
+            }
+            else if (decision.Claim.Kind == ClaimKind.ComparedAtRun)
+            {
+                job.PreviewMarker = PreviewMarker.CheckedAtRun;
+            }
+        }
     }
 
     private void AddTarget(string target)
@@ -199,25 +380,47 @@ public sealed class DestinationRegistry
         }
     }
 
-    /// <summary>The first <c>_n</c> name beside the path that is neither claimed nor on disk, or null when none is free.</summary>
-    private string? FirstFreeCandidate(string destinationPath)
+    private static IEnumerable<string> NamesBeside(string path)
     {
-        string directory = Path.GetDirectoryName(destinationPath) ?? string.Empty;
-        string nameWithoutExtension = Path.GetFileNameWithoutExtension(destinationPath);
-        string extension = Path.GetExtension(destinationPath);
-        for (int suffix = 1; suffix <= MaxSuffix; suffix++)
+        string directory = Path.GetDirectoryName(path) ?? string.Empty;
+        string nameWithoutExtension = Path.GetFileNameWithoutExtension(path);
+        string extension = Path.GetExtension(path);
+        return Enumerable.Range(1, MaxSuffix).Select(suffix => Path.Combine(directory, $"{nameWithoutExtension}_{suffix}{extension}"));
+    }
+
+    /// <summary>Whether this run claimed the name, under this path or under any other that leads to the same place.</summary>
+    private NameState StateOf(string path)
+    {
+        lock (_gate)
         {
-            string candidate = Path.Combine(directory, $"{nameWithoutExtension}_{suffix}{extension}");
-            if (!IsClaimed(candidate) && IsAbsent(candidate))
+            // The common answer when many files share one name, and it needs no walk through the path's links.
+            if (IsClaimed(path))
             {
-                return candidate;
+                return NameState.Claimed;
             }
         }
 
-        return null;
+        string target = PathGuard.ResolvePath(path);
+        lock (_gate)
+        {
+            if (_claimedTargets.ContainsKey(target))
+            {
+                return NameState.Claimed;
+            }
+
+            return _undecided.Contains(target) ? NameState.Undecided : NameState.Free;
+        }
     }
 
     private bool IsClaimed(string path) => _claimed.Contains(Path.GetFullPath(path));
 
-    private void Add(string path) => _claimed.Add(Path.GetFullPath(path));
+    /// <summary>One claim before it is recorded.</summary>
+    private sealed record Decision(DestinationClaim Claim)
+    {
+        /// <summary>Dry run only: the job may get another name, depending on what a comparison finds.</summary>
+        public bool NameDependsOnComparison { get; init; }
+
+        /// <summary>Dry run only: the names the real run may or may not claim for this job.</summary>
+        public IReadOnlyList<string> Undecided { get; init; } = [];
+    }
 }
