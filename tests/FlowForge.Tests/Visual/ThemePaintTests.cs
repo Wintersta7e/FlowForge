@@ -45,21 +45,18 @@ public sealed class ThemePaintTests
     // The share of glyph ink, farthest from the body first, that a subtitle's contrast is read from.
     private const double KeptInkShare = 0.25;
 
-    // How far inside a heat-pulse phase a capture starts, so the render step it takes stays inside.
-    private const double PhaseMargin = 0.05;
-
     // A string literal handed to a FontFamily in C#: assigned, parsed or constructed from.
     private static readonly Regex LiteralFontFamilyInCode = new(
         @"\bFontFamily\s*(=|\.Parse\s*\()\s*\$?@?""|\bnew\s+FontFamily\s*\(\s*\$?@?""",
         RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture,
         TimeSpan.FromSeconds(1));
 
-    // The heat pulse's opacity normalised to its keyframe range: below 0.35, above 0.65, and between.
-    private static readonly (string Frame, string Phase, double From, double To)[] HeatPulsePhases =
+    // The points of the heat pulse a frame is taken at, from its lowest keyframe (0) to its highest (1).
+    private static readonly (string Frame, double Point)[] HeatPulsePoints =
     [
-        (VisualFrames.RunningSubtitlesDim, "dim", double.NegativeInfinity, 0.35),
-        (VisualFrames.RunningSubtitlesBright, "bright", 0.65, double.PositiveInfinity),
-        (VisualFrames.RunningSubtitlesMid, "mid", 0.35, 0.65),
+        (VisualFrames.RunningSubtitlesDim, 0),
+        (VisualFrames.RunningSubtitlesBright, 1),
+        (VisualFrames.RunningSubtitlesMid, 0.5),
     ];
 
     private readonly ITestOutputHelper _output;
@@ -359,7 +356,7 @@ public sealed class ThemePaintTests
             "every station fitted on screen");
 
         var ratios = new List<(string Category, double Ratio)>();
-        var phases = new List<(string Phase, double From, double To, List<double> Reached)>();
+        var shown = new List<(double Expected, List<double> Opacities)>();
         vm.IsDemoMode = true;
         try
         {
@@ -368,18 +365,18 @@ public sealed class ThemePaintTests
                 .Select(station => station.GetVisualDescendants().OfType<Border>().Single(border => border.Classes.Contains("heat-pulse")))
                 .ToList();
             (double low, double high) = OpacityKeyFrameRange(pulses[0]);
-            double Phase(Border pulse) => (pulse.Opacity - low) / (high - low);
             _output.WriteLine($"heat-pulse opacity keyframes low={low} high={high}");
 
-            foreach ((string frameId, string phase, double from, double to) in HeatPulsePhases)
+            // Off its animation the pulse stays where it is put, so each frame shows the same point of it on every run.
+            pulses.ForEach(pulse => pulse.Classes.Set("running", false));
+            foreach ((string frameId, double point) in HeatPulsePoints)
             {
-                session.RenderUntil(
-                    () => pulses.All(pulse => Phase(pulse) > from + PhaseMargin && Phase(pulse) < to - PhaseMargin),
-                    $"heat pulse {phase}");
+                double opacity = low + (point * (high - low));
+                pulses.ForEach(pulse => pulse.Opacity = opacity);
+                session.Pump();
                 using WriteableBitmap frame = session.Capture(frameId);
-                var reached = pulses.Select(Phase).ToList();
-                phases.Add((phase, from, to, reached));
-                _output.WriteLine($"frame={frameId} phase={phase} from={from} to={to} reached=[{string.Join(", ", reached.Select(t => t.ToString("F2", CultureInfo.InvariantCulture)))}]");
+                shown.Add((opacity, pulses.Select(pulse => pulse.Opacity).ToList()));
+                _output.WriteLine($"frame={frameId} point={point} opacity={opacity.ToString("F3", CultureInfo.InvariantCulture)}");
                 foreach ((string category, double ratio, string line) in SubtitleContrasts(session, frame))
                 {
                     ratios.Add((category, ratio));
@@ -398,16 +395,16 @@ public sealed class ThemePaintTests
             .ToList();
         worst.ForEach(category => _output.WriteLine($"category={category.Category} captures={category.Captures} worst={category.Worst:F2} minimum={MinimumContrast}"));
 
-        foreach ((string phase, double from, double to, List<double> reached) in phases)
+        foreach ((double expected, List<double> opacities) in shown)
         {
-            reached.Should().OnlyContain(t => t > from && t < to, $"the {phase} frame is captured inside its heat-pulse phase");
+            opacities.Should().OnlyContain(opacity => Math.Abs(opacity - expected) < 0.001, "no animation moves the pulse off its point");
         }
 
         worst.Select(category => category.Category).Should().BeEquivalentTo(["src", "snk", "shp", "flt", "hea", "met"]);
         foreach ((string category, int captures, double ratio) in worst)
         {
-            captures.Should().Be(HeatPulsePhases.Length, $"every frame measures the {category} subtitle");
-            ratio.Should().BeGreaterThanOrEqualTo(MinimumContrast, $"the running {category} subtitle stands out from its station in every heat-pulse phase");
+            captures.Should().Be(HeatPulsePoints.Length, $"every frame measures the {category} subtitle");
+            ratio.Should().BeGreaterThanOrEqualTo(MinimumContrast, $"the running {category} subtitle stands out from its station at every point of the heat pulse");
         }
     }
 

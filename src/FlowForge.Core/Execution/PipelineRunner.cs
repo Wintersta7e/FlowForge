@@ -626,6 +626,7 @@ public class PipelineRunner
         try
         {
             DestinationClaim? claim = await output.ClaimDestinationAsync(job, context, ct).ConfigureAwait(false);
+            job.DestinationPath = claim?.Path;
             if (claim is not { Kind: ClaimKind.AlreadyThere })
             {
                 return new Delivery(job, output, claim);

@@ -51,6 +51,14 @@ public class FileJob
     /// </summary>
     public bool AlreadyThere { get; internal set; }
 
+    /// <summary>
+    /// Where an output decided to put the file, also when writing it then failed. Null while no output has decided:
+    /// the job was dropped or failed on the way, or its output refused it. Left out of the CLI's JSON, where
+    /// <see cref="CurrentPath"/> already says where a delivered file is.
+    /// </summary>
+    [JsonIgnore]
+    public string? DestinationPath { get; internal set; }
+
     /// <summary>True in a dry run once the job passed a node that rewrites the content in the real run.</summary>
     internal bool ContentRewrittenAtRun { get; private set; }
 

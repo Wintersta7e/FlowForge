@@ -1,0 +1,66 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using FlowForge.Core.Execution;
+using FlowForge.Core.Models;
+
+namespace FlowForge.UI.ViewModels;
+
+/// <summary>The line above the results that says how a finished run or dry run went.</summary>
+internal static class RunSummary
+{
+    private static readonly HashSet<string> PictureExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".heic", ".heif",
+    };
+
+    public static string OfDryRun(ExecutionResult result)
+    {
+        if (result.TotalFiles == 0)
+        {
+            return "Dry run: no files found";
+        }
+
+        bool pictures = result.Jobs.All(job => PictureExtensions.Contains(Path.GetExtension(job.OriginalPath)));
+        var parts = new List<string>
+        {
+            Count(result.TotalFiles, pictures ? "photo" : "file"),
+            $"{Count(result.Succeeded, "file")} would be written",
+        };
+
+        // Said early: the line is cut off at its end when the window is narrow.
+        AddIfAny(parts, result.OriginalsToDelete, count => $"{Count(count, "original")} would be deleted");
+        AddIfAny(parts, result.OriginalsUndecided, count => $"{Count(count, "original")} deleted or kept, decided at the run");
+        AddIfAny(parts, result.Failed, count => $"{count} failed");
+        AddIfAny(parts, result.Skipped, _ => Skipped(result));
+        AddIfAny(parts, Marked(result, PreviewMarker.CheckedAtRun), count => $"{count} checked at the run");
+        AddIfAny(parts, Marked(result, PreviewMarker.Unresolved), count => $"{Count(count, "name")} decided at the run");
+        return "Dry run: " + string.Join(", ", parts);
+    }
+
+    public static string OfRun(ExecutionResult result)
+    {
+        double filesPerSec = result.Duration.TotalSeconds > 0
+            ? result.TotalFiles / result.Duration.TotalSeconds
+            : 0;
+        string throughput = filesPerSec > 0 ? $", {filesPerSec:F1} files/sec" : string.Empty;
+        return $"Run complete: {result.TotalFiles} files, {result.Succeeded} OK, {result.Failed} failed, {Skipped(result)} ({result.Duration.TotalMilliseconds:F0}ms{throughput})";
+    }
+
+    private static string Skipped(ExecutionResult result) => result.AlreadyThere > 0
+        ? $"{result.Skipped} skipped, {result.AlreadyThere} of them already there"
+        : $"{result.Skipped} skipped";
+
+    private static int Marked(ExecutionResult result, PreviewMarker marker) => result.Jobs.Count(job => job.PreviewMarker == marker);
+
+    private static string Count(int count, string noun) => count == 1 ? $"1 {noun}" : $"{count} {noun}s";
+
+    private static void AddIfAny(List<string> parts, int count, Func<int, string> text)
+    {
+        if (count > 0)
+        {
+            parts.Add(text(count));
+        }
+    }
+}
