@@ -101,7 +101,11 @@ The bottom panel shows pipeline execution results:
 
 ## Nodes
 
+A node is one step of a pipeline. The canvas draws it as a box called a station.
+
 Rename and image nodes never change the input folder — rename nodes copy nothing and change only the delivered name, and image nodes write their results into a private run folder. Only Folder Output writes to your folders. With `copy` the input files stay as they were, unless the output folder is the input folder or inside it and `overwrite` is on: then a delivered file may replace an input, and every input is still read as it was when the run started. `move` deletes each input file only after every delivery of it succeeded.
+
+A file whose new name or path would leave the folder it belongs in fails with an error instead of being written elsewhere.
 
 The private run folder is created in `%TEMP%\FlowForge\runs` on Windows, and in `FlowForge/runs` under your per-user data folder elsewhere (usually `~/.local/share/FlowForge/runs` on Linux). Each Process node handles every file before the first file is delivered, so the folder needs room for every image the run rewrites: a PNG conversion of 12 photos held 22 MB there for 24 MB delivered. When the output folder is the input folder or inside it and `overwrite` is on, it also holds a copy of each input that another file is delivered onto. The folder is deleted when the run ends; one a run could not delete is removed by the next live run.
 
@@ -184,7 +188,7 @@ Reorders files in the pipeline.
 
 ### Image Resize (Process)
 
-Resizes image files.
+Resizes image files. None of the image nodes can open HEIC photos: such a file fails with an error, and the other files go on.
 
 <!-- node-fields:ImageResize -->
 | Field | Label | Required | Default | Options | Example | Description |
@@ -199,6 +203,8 @@ Resizes image files.
 ### Image Convert (Process)
 
 Converts images between formats.
+
+Converting to JPG, PNG or WebP keeps the photo's metadata. Two formats lose some of it: a TIFF copy keeps the camera and date but not the GPS position, and a BMP copy keeps neither. This is a side effect of the conversion, not a reliable way to hide where a photo was taken.
 
 <!-- node-fields:ImageConvert -->
 | Field | Label | Required | Default | Options | Example | Description |
@@ -275,6 +281,8 @@ The **Demo** button on the toolbar toggles the "forge lit" running visuals (stat
 - **Recent Pipelines** — the toolbar's Recent flyout lists recently opened pipelines for quick access
 
 Pipeline files are human-readable JSON and can be version-controlled or shared.
+
+Files saved by an older version of FlowForge still open. If a saved setting now works differently, the command line lists the changes and runs nothing until you have opened and saved the file again in the app. A file saved by a newer version is refused.
 
 ## CLI Runner
 

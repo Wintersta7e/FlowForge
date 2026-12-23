@@ -19,9 +19,19 @@ public class InputFilesClaimTests
 
     private const string InPlaceClaim = "unless the output folder is the input folder or inside it and `overwrite` is on: then a delivered file may replace an input, and every input is still read as it was when the run started";
 
+    private const string ReadmeClaim = "Rename and image steps never change the files in your input folder";
+
+    private const string ReadmeInPlaceClaim = "if the output folder is the input folder or inside it, and Overwrite Existing is on, a result can replace an input file";
+
     private const string CopyModeClaim = "copy: leave the input files unchanged unless the output folder is the input folder or inside it with overwrite on";
 
-    private static readonly string[] Documents = ["README.md", "docs/USER_GUIDE.md", "samples/README.md"];
+    // The README speaks of steps and of settings by their labels; the other two use the pipeline file's words.
+    private static readonly (string Path, string Claim, string InPlaceClaim)[] Documents =
+    [
+        ("README.md", ReadmeClaim, ReadmeInPlaceClaim),
+        ("docs/USER_GUIDE.md", Claim, InPlaceClaim),
+        ("samples/README.md", Claim, InPlaceClaim),
+    ];
 
     private static readonly Regex[] StaleClaims =
     [
@@ -39,24 +49,24 @@ public class InputFilesClaimTests
         var mismatches = new List<string>();
         int scanned = 0;
 
-        foreach (string document in Documents)
+        foreach ((string document, string claim, string inPlaceClaim) in Documents)
         {
             scanned++;
             string text = File.ReadAllText(RepoRoot.Combine(document.Split('/')));
-            foreach (Match match in StaleClaims.SelectMany(claim => claim.Matches(text)))
+            foreach (Match match in StaleClaims.SelectMany(stale => stale.Matches(text)))
             {
                 int line = text.AsSpan(0, match.Index).Count('\n') + 1;
                 mismatches.Add($"{document}:{line}: says '{match.Value}', but rename and image nodes leave the input folder unchanged");
             }
 
-            if (!text.Contains(Claim, StringComparison.Ordinal))
+            if (!text.Contains(claim, StringComparison.Ordinal))
             {
-                mismatches.Add($"{document}:1: does not say '{Claim}'");
+                mismatches.Add($"{document}:1: does not say '{claim}'");
             }
 
-            if (!text.Contains(InPlaceClaim, StringComparison.Ordinal))
+            if (!text.Contains(inPlaceClaim, StringComparison.Ordinal))
             {
-                mismatches.Add($"{document}:1: does not say when copy may replace an input: '{InPlaceClaim}'");
+                mismatches.Add($"{document}:1: does not say when copy may replace an input: '{inPlaceClaim}'");
             }
         }
 
@@ -67,7 +77,7 @@ public class InputFilesClaimTests
             foreach (ConfigField field in registry.GetConfigSchema(typeKey).Where(f => !string.IsNullOrEmpty(f.Description)))
             {
                 scanned++;
-                foreach (Match match in StaleClaims.SelectMany(claim => claim.Matches(field.Description!)))
+                foreach (Match match in StaleClaims.SelectMany(stale => stale.Matches(field.Description!)))
                 {
                     mismatches.Add($"{typeKey}.{field.Key}: description says '{match.Value}', but rename and image nodes leave the input folder unchanged");
                 }
