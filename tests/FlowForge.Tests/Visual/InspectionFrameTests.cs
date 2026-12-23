@@ -79,6 +79,27 @@ public sealed class InspectionFrameTests
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData(1400, 820)]
+    [InlineData(900, 560)]
+    public void An_open_library_group_shows_every_row_whole(int width, int height)
+    {
+        using var session = VisualSession.Open(_output, new Size(width, height));
+        NodeLibraryGroupViewModel process = session.ViewModel.NodeLibrary.Groups.MaxBy(group => group.Items.Count)!;
+        session.ExpandLibraryGroups(process.Category);
+        TreeView tree = session.Window.GetVisualDescendants().OfType<TreeView>().Single();
+        session.RenderUntil(() => VisibleLibraryItems(session.Window).Count == process.Items.Count, "the group's rows shown");
+        if (width == 1400)
+        {
+            using WriteableBitmap frame = session.Capture(VisualFrames.LibraryGroupOpen);
+        }
+
+        ScrollViewer scroll = tree.GetVisualDescendants().OfType<ScrollViewer>().First();
+        _output.WriteLine($"[library] {process.Category}: rows checked={process.Items.Count} extent={scroll.Extent} viewport={scroll.Viewport}");
+        session.TextCutOffBy(tree, session.BoundsInWindow(scroll)).Should().BeEmpty();
+        scroll.Extent.Width.Should().BeLessThanOrEqualTo(scroll.Viewport.Width, "nothing needs a horizontal scrollbar");
+    }
+
     [AvaloniaFact]
     public void Library_search_lists_only_matching_nodes()
     {

@@ -288,6 +288,90 @@ public class ConfigFieldViewModelTests
         received.Should().BeEmpty("a cancelled dialog pushes no undo step");
     }
 
+    /// <summary>
+    /// Conditions are read as the list the Filter takes. Text that is no such list, whatever else it is, stays in the
+    /// box with a message, and the config keeps the last list.
+    /// </summary>
+    [Theory]
+    [InlineData("[{")]
+    [InlineData("""{"field":"extension","operator":"equals","value":".png"}""")]
+    [InlineData("\".png\"")]
+    [InlineData("12")]
+    [InlineData("null")]
+    [InlineData("[],")]
+    public void Conditions_RefuseTextThatIsNoList(string typed)
+    {
+        Dictionary<string, JsonElement> config = ConditionsConfig();
+        string kept = config["conditions"].GetRawText();
+        var received = new List<IUndoableCommand>();
+        var vm = new ConfigFieldViewModel(Conditions(), config, new StubDialogService(), received.Add);
+
+        vm.Value = typed;
+
+        vm.Value.Should().Be(typed);
+        vm.HasError.Should().BeTrue();
+        vm.ErrorText.Should().Be("This is not a whole list: check its quotes, commas and brackets. The pipeline keeps what it had.");
+        config["conditions"].GetRawText().Should().Be(kept);
+        received.Should().BeEmpty();
+
+        vm.Value = kept;
+
+        vm.HasError.Should().BeFalse();
+        vm.ErrorText.Should().BeNull();
+        received.Should().BeEmpty("the text is back to what the pipeline holds");
+    }
+
+    /// <summary>
+    /// A list reads the same whether the file holds it as a list or, from an older build, as text: one condition per
+    /// line, letters as they were typed. Showing it changes nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Conditions_ShowTheListTheyHold(bool savedAsText)
+    {
+        const string indented = """
+            [
+                  { "field": "filename", "operator": "contains", "value": "J\u00f6rg\u0027s" },
+                  { "field": "extension", "operator": "equals", "value": ".jpg" }
+            ]
+            """;
+        var config = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+        {
+            ["conditions"] = savedAsText ? JsonSerializer.SerializeToElement(indented) : JsonSerializer.Deserialize<JsonElement>(indented),
+        };
+        string held = config["conditions"].GetRawText();
+        var received = new List<IUndoableCommand>();
+
+        var vm = new ConfigFieldViewModel(Conditions(), config, new StubDialogService(), received.Add);
+
+        vm.Value.Should().Be("[{\"field\":\"filename\",\"operator\":\"contains\",\"value\":\"J\u00f6rg's\"},\n {\"field\":\"extension\",\"operator\":\"equals\",\"value\":\".jpg\"}]");
+        config["conditions"].GetRawText().Should().Be(held);
+        received.Should().BeEmpty();
+    }
+
+    /// <summary>An emptied box clears the conditions, as it does a number, and undo has them back.</summary>
+    [Fact]
+    public void Conditions_EmptiedBox_ClearsThem()
+    {
+        Dictionary<string, JsonElement> config = ConditionsConfig();
+        var received = new List<IUndoableCommand>();
+        var vm = new ConfigFieldViewModel(Conditions(), config, new StubDialogService(), received.Add);
+
+        vm.Value = string.Empty;
+
+        vm.HasError.Should().BeFalse();
+        config.Should().NotContainKey("conditions");
+        received.Single().Undo();
+        config["conditions"].ValueKind.Should().Be(JsonValueKind.Array);
+    }
+
+    private static ConfigField Conditions() =>
+        NodeRegistry.CreateDefault(NullLoggerFactory.Instance).GetConfigSchema("Filter").Single();
+
+    private static Dictionary<string, JsonElement> ConditionsConfig() =>
+        new(StringComparer.Ordinal) { ["conditions"] = JsonSerializer.SerializeToElement(new[] { new { field = "size", @operator = "equals", value = "0" } }) };
+
     private static ConfigField SourceFolder() =>
         NodeRegistry.CreateDefault(NullLoggerFactory.Instance).GetConfigSchema("FolderInput")
             .Single(field => string.Equals(field.Key, "path", StringComparison.Ordinal));

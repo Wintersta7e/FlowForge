@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Linq;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using FlowForge.Core.Execution;
@@ -38,6 +40,9 @@ public partial class PropertiesViewModel : ViewModelBase
 
     public ObservableCollection<ConfigFieldViewModel> Fields { get; } = new();
 
+    /// <summary>True while a box holds text the pipeline did not take.</summary>
+    public bool HasRefusedText => Fields.Any(shown => shown.HasError);
+
     public PropertiesViewModel(IDialogService dialogService)
     {
         _dialogService = dialogService;
@@ -46,6 +51,7 @@ public partial class PropertiesViewModel : ViewModelBase
     public void LoadNode(PipelineNodeViewModel? node, NodeRegistry registry, Action<IUndoableCommand>? onConfigChanged = null)
     {
         Fields.Clear();
+        OnPropertyChanged(nameof(HasRefusedText));
 
         if (node is null)
         {
@@ -70,7 +76,33 @@ public partial class PropertiesViewModel : ViewModelBase
         IReadOnlyList<ConfigField> schema = registry.GetConfigSchema(node.TypeKey);
         foreach (ConfigField field in schema)
         {
-            Fields.Add(new ConfigFieldViewModel(field, node.Config, _dialogService, onConfigChanged));
+            var shown = new ConfigFieldViewModel(field, node.Config, _dialogService, onConfigChanged);
+            shown.PropertyChanged += OnFieldPropertyChanged;
+            Fields.Add(shown);
+        }
+    }
+
+    /// <summary>Puts every box back to what the pipeline holds; false when all of them already show it.</summary>
+    public bool DropRefusedText()
+    {
+        if (!HasRefusedText)
+        {
+            return false;
+        }
+
+        foreach (ConfigFieldViewModel field in Fields)
+        {
+            field.DropRefusedText();
+        }
+
+        return true;
+    }
+
+    private void OnFieldPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (string.Equals(e.PropertyName, nameof(ConfigFieldViewModel.HasError), StringComparison.Ordinal))
+        {
+            OnPropertyChanged(nameof(HasRefusedText));
         }
     }
 }

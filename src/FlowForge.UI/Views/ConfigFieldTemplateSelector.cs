@@ -44,12 +44,13 @@ public class ConfigFieldTemplateSelector : IDataTemplate
         Control editor = field.FieldType switch
         {
             ConfigFieldType.String => BuildStringEditor(field),
-            ConfigFieldType.Int => BuildIntEditor(field),
+            ConfigFieldType.Int => WithRefusal(BuildIntEditor(field)),
             ConfigFieldType.Bool => BuildBoolEditor(),
             ConfigFieldType.FilePath => BuildPathEditor(field, "Select file..."),
             ConfigFieldType.FolderPath => BuildPathEditor(field, "Select folder..."),
             ConfigFieldType.Select => BuildSelectEditor(field),
             ConfigFieldType.MultiLine => BuildMultiLineEditor(field),
+            ConfigFieldType.JsonArray => WithRefusal(BuildListEditor(field)),
             _ => new TextBlock { Text = $"Unsupported field type: {field.FieldType}" }
         };
 
@@ -80,8 +81,7 @@ public class ConfigFieldTemplateSelector : IDataTemplate
         return textBox;
     }
 
-    // Refused text is outlined and, under the box, said in words; a screen reader gets the words as help text.
-    private static StackPanel BuildIntEditor(ConfigFieldViewModel field)
+    private static TextBox BuildIntEditor(ConfigFieldViewModel field)
     {
         TextBox textBox = new()
         {
@@ -89,6 +89,12 @@ public class ConfigFieldTemplateSelector : IDataTemplate
         };
         textBox.Bind(TextBox.TextProperty,
             new Avalonia.Data.Binding("Value"));
+        return textBox;
+    }
+
+    // Refused text is outlined and, under the box, said in words; a screen reader gets the words as help text.
+    private static StackPanel WithRefusal(TextBox textBox)
+    {
         textBox.BindClass("error", new Avalonia.Data.Binding(nameof(ConfigFieldViewModel.HasError)), textBox);
         textBox.Bind(Avalonia.Automation.AutomationProperties.HelpTextProperty,
             new Avalonia.Data.Binding(nameof(ConfigFieldViewModel.ErrorText)));
@@ -156,6 +162,14 @@ public class ConfigFieldTemplateSelector : IDataTemplate
         comboBox.Bind(ComboBox.SelectedItemProperty,
             new Avalonia.Data.Binding("Value"));
         return comboBox;
+    }
+
+    // The box's own undo steps through half-typed text; the app's goes back to the last list the pipeline took.
+    private static TextBox BuildListEditor(ConfigFieldViewModel field)
+    {
+        TextBox textBox = BuildMultiLineEditor(field);
+        textBox.IsUndoEnabled = false;
+        return textBox;
     }
 
     private static TextBox BuildMultiLineEditor(ConfigFieldViewModel field)

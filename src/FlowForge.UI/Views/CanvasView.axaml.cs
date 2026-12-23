@@ -51,20 +51,20 @@ public partial class CanvasView : UserControl
 
     private void OnDragOver(object? sender, DragEventArgs e)
     {
-        string? text = e.DataTransfer.TryGetText();
-        if (text is not null)
-        {
-            e.DragEffects = DragDropEffects.Copy;
-        }
-        else
-        {
-            e.DragEffects = DragDropEffects.None;
-        }
+        e.DragEffects = StationIn(e) is null ? DragDropEffects.None : DragDropEffects.Copy;
     }
+
+    // What the library drags: text that names a station. Files, folders and any other text are not for the canvas.
+    private string? StationIn(DragEventArgs e) =>
+        e.DataTransfer.TryGetText() is { } text
+        && TopLevel.GetTopLevel(this)?.DataContext is MainWindowViewModel vm
+        && vm.Registry.IsRegistered(text)
+            ? text
+            : null;
 
     private void OnDrop(object? sender, DragEventArgs e)
     {
-        string? typeKey = e.DataTransfer.TryGetText();
+        string? typeKey = StationIn(e);
         if (typeKey is null)
         {
             return;

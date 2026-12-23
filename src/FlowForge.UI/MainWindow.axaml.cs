@@ -82,7 +82,7 @@ public partial class MainWindow : Window
         }
         else if (e.Key == Key.Z && e.KeyModifiers == KeyModifiers.Control)
         {
-            vm.Editor.Undo();
+            vm.UndoCommand.Execute(null);
             e.Handled = true;
         }
         else if ((e.Key == Key.Y && e.KeyModifiers == KeyModifiers.Control)

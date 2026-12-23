@@ -11,5 +11,8 @@ public enum ConfigFieldType
     FilePath,
     FolderPath,
     Select,
-    MultiLine
+    MultiLine,
+
+    /// <summary>A list written as JSON; the node reads the list itself, not text.</summary>
+    JsonArray
 }

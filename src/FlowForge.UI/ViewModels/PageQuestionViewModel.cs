@@ -195,7 +195,7 @@ public sealed partial class PageQuestionViewModel : ViewModelBase
         if (!SettingText.TryRead(_type, value, out JsonElement? answer))
         {
             PageTarget first = _question.Targets[0];
-            UnreadText = ConfigOf(first) is { } config ? SettingText.NotANumber(config, first.Key) : null;
+            UnreadText = ConfigOf(first) is { } config ? SettingText.RefusedOnPage(_type, config, first.Key) : null;
             return;
         }
 
@@ -265,7 +265,7 @@ public sealed partial class PageQuestionViewModel : ViewModelBase
     {
         if (ConfigOf(target)?.TryGetValue(target.Key, out JsonElement setting) == true && setting.ValueKind != JsonValueKind.Null)
         {
-            return SettingText.Show(setting);
+            return SettingText.Show(_type, setting);
         }
 
         string? standard = FieldOf(target)?.DefaultValue;

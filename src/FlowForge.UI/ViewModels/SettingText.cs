@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using FlowForge.Core.Nodes.Base;
 
@@ -10,14 +11,29 @@ namespace FlowForge.UI.ViewModels;
 /// <summary>A node setting as the text a box shows, and back: the one place the inspector and a job's page read what was typed.</summary>
 internal static class SettingText
 {
+    // The box shows letters and quotes as they are typed, not as the file escapes them.
+    private static readonly JsonSerializerOptions AsTyped = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
     /// <summary>All settings of a node as one text, the same whatever order they were set in.</summary>
     public static string Of(IDictionary<string, JsonElement> config) => string.Join(',', config
         .OrderBy(setting => setting.Key, StringComparer.Ordinal)
         .Select(setting => $"{setting.Key}={setting.Value.GetRawText()}"));
 
+    /// <summary>
+    /// The text a box shows for a setting. A list stands one entry per line, whether the file holds it as a list or,
+    /// from an older build, as text.
+    /// </summary>
+    public static string? Show(ConfigFieldType type, JsonElement setting)
+    {
+        string? text = Show(setting);
+        return type == ConfigFieldType.JsonArray && TryReadArray(text, out JsonElement list)
+            ? $"[{string.Join(",\n ", list.EnumerateArray().Select(entry => JsonSerializer.Serialize(entry, AsTyped)))}]"
+            : text;
+    }
+
     // A yes-or-no value must be the capitalized "True"/"False" form BoolStringConverter round-trips;
     // GetRawText yields lowercase, which would count as a change and loop.
-    public static string? Show(JsonElement setting) => setting.ValueKind switch
+    private static string? Show(JsonElement setting) => setting.ValueKind switch
     {
         JsonValueKind.String => setting.GetString(),
         JsonValueKind.True => "True",
@@ -33,8 +49,8 @@ internal static class SettingText
     {
         setting = null;
 
-        // An emptied number box clears the setting; there is no other way to unset a number.
-        if (text is null || (type == ConfigFieldType.Int && string.IsNullOrWhiteSpace(text)))
+        // An emptied number or list box clears the setting; there is no other way to unset one.
+        if (text is null || (type is ConfigFieldType.Int or ConfigFieldType.JsonArray && string.IsNullOrWhiteSpace(text)))
         {
             return true;
         }
@@ -47,7 +63,10 @@ internal static class SettingText
             case ConfigFieldType.Bool when bool.TryParse(text, out bool yes):
                 setting = JsonSerializer.SerializeToElement(yes);
                 return true;
-            case ConfigFieldType.Int or ConfigFieldType.Bool:
+            case ConfigFieldType.JsonArray when TryReadArray(text, out JsonElement list):
+                setting = list;
+                return true;
+            case ConfigFieldType.Int or ConfigFieldType.Bool or ConfigFieldType.JsonArray:
                 return false;
             default:
                 setting = JsonSerializer.SerializeToElement(text);
@@ -55,10 +74,32 @@ internal static class SettingText
         }
     }
 
-    /// <summary>What to say under a number box whose text was refused.</summary>
-    public static string NotANumber(IDictionary<string, JsonElement> config, string key) => config.TryGetValue(key, out JsonElement kept)
-        ? $"Whole numbers only. The pipeline keeps {kept.GetRawText()}."
-        : "Whole numbers only. The pipeline keeps no value.";
+    /// <summary>What to say under a box of the inspector whose text was refused.</summary>
+    public static string Refused(ConfigFieldType type, IDictionary<string, JsonElement> config, string key) =>
+        $"{WhatItTakes(type)} The pipeline keeps {(!config.TryGetValue(key, out JsonElement kept) ? "no value" : type == ConfigFieldType.JsonArray ? "what it had" : kept.GetRawText())}.";
+
+    /// <summary>The same on a job's page, for someone who has never seen a pipeline.</summary>
+    public static string RefusedOnPage(ConfigFieldType type, IDictionary<string, JsonElement> config, string key) =>
+        $"{WhatItTakes(type)} It stays {(!config.TryGetValue(key, out JsonElement kept) ? "empty" : type == ConfigFieldType.JsonArray ? "as it was" : kept.GetRawText())}.";
+
+    private static string WhatItTakes(ConfigFieldType type) => type == ConfigFieldType.JsonArray
+        ? "This is not a whole list: check its quotes, commas and brackets."
+        : "Whole numbers only.";
+
+    private static bool TryReadArray(string? text, out JsonElement array)
+    {
+        array = default;
+        try
+        {
+            array = JsonSerializer.Deserialize<JsonElement>(text ?? "null");
+        }
+        catch (JsonException)
+        {
+            // Half-typed text ends up here with every key.
+        }
+
+        return array.ValueKind == JsonValueKind.Array;
+    }
 
     // Reads a number the way the user writes it: with their culture's thousands separators, so every
     // keystroke of "1,920" parses and the pipeline never keeps a prefix of it.

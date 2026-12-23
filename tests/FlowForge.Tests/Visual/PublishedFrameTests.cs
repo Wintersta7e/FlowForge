@@ -93,7 +93,9 @@ public sealed class PublishedFrameTests
         EditorViewModel editor = session.ViewModel.Editor;
         await session.ViewModel.OpenRecentCommand.ExecuteAsync(RepoRoot.Combine("samples", "photo-versions.ffpipe"));
         session.ExpandLibraryGroups("Input");
-        session.RenderUntil(() => editor.Nodes.Count == 7 && session.Stations().Count == 7, "every station of the sample laid out");
+
+        // The opened file is fitted into view; a click before that would miss its station.
+        session.RenderUntil(() => editor.Nodes.Count == 7 && session.Stations().Count == 7 && session.StationsInsideCanvas(), "every station of the sample in view");
         editor.Connections.Should().HaveCount(6);
     }
 
