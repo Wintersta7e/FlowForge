@@ -8,6 +8,7 @@ using FlowForge.Tests.Helpers;
 using Microsoft.Extensions.Logging.Abstractions;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Metadata;
+using SixLabors.ImageSharp.PixelFormats;
 
 namespace FlowForge.Tests.Nodes;
 
@@ -140,6 +141,34 @@ public class ImageResizeNodeTests
         (kept.Width, kept.Height).Should().Be((800, 600));
         kept.Metadata.DecodedImageFormat!.Name.Should().Be("PNG");
         DotsPerInch(kept).Should().Be((300, 300));
+    }
+
+    [Theory]
+    [InlineData("source.png", "out.png", PixelResolutionUnit.PixelsPerMeter)]
+    [InlineData("source.png", "out.jpg", PixelResolutionUnit.PixelsPerMeter)]
+    [InlineData("source.jpg", "out.jpg", PixelResolutionUnit.PixelsPerCentimeter)]
+    [InlineData("source.jpg", "out.png", PixelResolutionUnit.PixelsPerInch)]
+    public async Task Dpi_is_dots_per_inch_whatever_unit_the_source_uses(string source, string output, PixelResolutionUnit sourceUnit)
+    {
+        using var dir = new TempDirectory();
+        using RunContext ctx = TestRunContext.Live(dir.StagingRoot);
+        string filePath = Path.Combine(dir.Path, source);
+        using (var image = new Image<Rgba32>(400, 300, Color.CornflowerBlue))
+        {
+            image.Metadata.ResolutionUnits = sourceUnit;
+            image.Metadata.HorizontalResolution = 100;
+            image.Metadata.VerticalResolution = 100;
+            await image.SaveAsync(filePath);
+        }
+
+        var node = new ImageResizeNode(NullLogger<ImageResizeNode>.Instance);
+        node.Configure(MakeConfig(new { width = 200, dpi = 300 }));
+        var job = new FileJob { OriginalPath = filePath, CurrentPath = Path.Combine(dir.Path, output), ContentPath = filePath };
+
+        await node.TransformAsync(job, ctx);
+
+        using Image resized = await Image.LoadAsync(job.ContentPath);
+        DotsPerInch(resized).Should().Be((300, 300));
     }
 
     [Fact]

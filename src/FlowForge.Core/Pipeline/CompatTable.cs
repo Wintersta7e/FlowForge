@@ -32,6 +32,10 @@ internal static class CompatTable
         "A set 'format' now also changes the file's extension to match the encoded bytes "
         + "(photo.png saved as WebP becomes photo.webp) instead of keeping the old name.";
 
+    private const string ResizeDpiMessage =
+        "'dpi' is now always dots per inch. Before, a picture that stored its resolution per metre or centimetre, "
+        + "as PNG files do, got the number in that unit.";
+
     private const string FilterReadsMessage =
         "'greaterthan' and 'lessthan' now compare sizes as numbers (KB, MB and GB are read) and dates as dates instead of "
         + "comparing them as text, so other files may pass. An unknown field or operator, or a size or date that cannot be "
@@ -64,6 +68,7 @@ internal static class CompatTable
         new("move-after-all-deliveries", "1.0", "FolderOutput", null, IsMove, MoveAfterDeliveriesMessage),
         new("compress-override-renames", "1.0", "ImageCompress", null, config => HasText(config, "format"), CompressRenameMessage),
         new("resize-max-never-enlarges", "1.0", "ImageResize", null, IsResizeMax, ResizeMaxMessage),
+        new("resize-dpi-per-inch", "1.0", "ImageResize", null, config => HasNumber(config, "dpi"), ResizeDpiMessage),
         new("filter-reads-sizes-and-dates", "1.0", "Filter", null, FilterNode.ReadsDifferentlyThanText, FilterReadsMessage),
         new("graph-runs-along-connections", "1.0", null, RunsDifferentlyAlongConnections, null, RoutingMessage),
     ];
@@ -161,6 +166,9 @@ internal static class CompatTable
         !HasValue(config, "mode", "min") && !HasValue(config, "mode", "crop")
         && !HasValue(config, "mode", "pad") && !HasValue(config, "mode", "stretch")
         && !(config.TryGetValue("maintainAspect", out JsonElement keepsAspect) && keepsAspect.ValueKind == JsonValueKind.False);
+
+    private static bool HasNumber(IDictionary<string, JsonElement> config, string key) =>
+        config.TryGetValue(key, out JsonElement element) && element.ValueKind == JsonValueKind.Number;
 
     private static bool HasText(IDictionary<string, JsonElement> config, string key) =>
         config.TryGetValue(key, out JsonElement element)
