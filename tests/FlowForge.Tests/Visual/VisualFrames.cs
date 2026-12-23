@@ -91,6 +91,10 @@ internal static class VisualFrames
 
     public const string CanvasMultiSelect = "canvas-multiselect";
 
+    public const string StackedFileLaidOut = "stacked-file-laid-out";
+
+    public const string VersionsTemplate = "versions-template";
+
     public const string ReadmeEditor = "readme-editor";
 
     public const string ReadmeRun = "readme-run";

@@ -69,7 +69,8 @@ public class ImageCompressNode : ITransformNode
         ct.ThrowIfCancellationRequested();
 
         string targetFormat = _format ?? job.Extension.TrimStart('.').ToLowerInvariant();
-        if (PreDecodeChecks.FailIfTargetUnresolved(
+        if (PreDecodeChecks.FailIfHeic(job, TypeKey, _logger)
+            || PreDecodeChecks.FailIfTargetUnresolved(
                 job,
                 TypeKey,
                 SupportedFormats.Contains(targetFormat) ? targetFormat : null,

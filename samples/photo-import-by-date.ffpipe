@@ -9,8 +9,8 @@
       "id": "8b791bec-0b8a-4240-aaf0-6ab903da0711",
       "typeKey": "FolderInput",
       "position": {
-        "x": 0,
-        "y": 0
+        "x": 100,
+        "y": 200
       },
       "config": {
         "path": "./input",
@@ -22,8 +22,8 @@
       "id": "17fdc157-909b-47d4-ae25-88e9414606d2",
       "typeKey": "MetadataExtract",
       "position": {
-        "x": 0,
-        "y": 0
+        "x": 350,
+        "y": 200
       },
       "config": {
         "keys": ["EXIF:DateTaken"]
@@ -33,8 +33,8 @@
       "id": "38f31dd9-abc3-43c2-b85b-9223d1f0256d",
       "typeKey": "RenamePattern",
       "position": {
-        "x": 0,
-        "y": 0
+        "x": 600,
+        "y": 200
       },
       "config": {
         "pattern": "{meta:EXIF:DateTaken}_{name}{ext}"
@@ -44,8 +44,8 @@
       "id": "576c9bcf-076d-4666-8fe8-b8f72e2dfa49",
       "typeKey": "FolderOutput",
       "position": {
-        "x": 0,
-        "y": 0
+        "x": 850,
+        "y": 200
       },
       "config": {
         "path": "./output",

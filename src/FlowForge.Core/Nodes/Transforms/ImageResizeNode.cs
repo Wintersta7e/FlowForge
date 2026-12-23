@@ -110,7 +110,8 @@ public class ImageResizeNode : ITransformNode
         ResizeMode effectiveMode = _maintainAspect ? _resizeMode : ResizeMode.Stretch;
 
         IImageFormat? format = OutputFormat(job);
-        if (PreDecodeChecks.FailIfTargetUnresolved(job, TypeKey, format?.Name, $"no output format matches the extension '{job.Extension}'.", _logger)
+        if (PreDecodeChecks.FailIfHeic(job, TypeKey, _logger)
+            || PreDecodeChecks.FailIfTargetUnresolved(job, TypeKey, format?.Name, $"no output format matches the extension '{job.Extension}'.", _logger)
             || PreDecodeChecks.FailIfTooLarge(job, TypeKey, _logger))
         {
             return new[] { job };

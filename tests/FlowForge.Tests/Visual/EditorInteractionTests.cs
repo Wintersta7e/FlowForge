@@ -500,10 +500,10 @@ public sealed class EditorInteractionTests
 
         // The editor's own selection rules: Shift adds, Ctrl toggles, Alt removes, a plain click replaces.
         steps.Select(step => step[(step.IndexOf(':', StringComparison.Ordinal) + 2)..]).Should().Equal(
-            "FolderInput, Filter",
-            "FolderInput, Filter, ImageResize",
-            "Filter, ImageResize",
-            "ImageResize",
+            "FolderInput, ImageResize",
+            "FolderInput, ImageResize, ImageConvert",
+            "ImageResize, ImageConvert",
+            "ImageConvert",
             "FolderInput");
     }
 

@@ -10,6 +10,8 @@ namespace FlowForge.Tests.Docs;
 /// </summary>
 internal static class ClaimCheck
 {
+    private const string ChainSeparator = " → ";
+
     /// <summary>
     /// Prints <c>[claims] &lt;slug&gt; scanned=&lt;n&gt; mismatches=&lt;m&gt;</c> and each mismatch, then fails when
     /// nothing was scanned, fewer than <paramref name="floor"/> items were scanned, or any mismatch exists.
@@ -61,47 +63,37 @@ internal static class ClaimCheck
     }
 
     /// <summary>
-    /// Orders the graph's type keys along its connections (Kahn's algorithm). Ties go to the node listed first in
-    /// <see cref="PipelineGraph.Nodes"/>; nodes left on a cycle are appended in <see cref="PipelineGraph.Nodes"/> order.
+    /// Returns every path from a node without inputs to a node without outputs, as display names joined by
+    /// <see cref="ChainSeparator"/>: one chain per branch. A path that runs into a cycle is left out.
     /// </summary>
-    internal static IReadOnlyList<string> TopologicalTypeKeys(PipelineGraph graph)
+    internal static List<string> BranchChains(PipelineGraph graph, Func<string, string> displayName)
     {
-        var indexById = new Dictionary<Guid, int>();
-        for (int i = 0; i < graph.Nodes.Count; i++)
+        List<string> chains = [];
+        foreach (NodeDefinition node in graph.Nodes.Where(n => graph.Connections.All(c => c.ToNode != n.Id)))
         {
-            indexById.TryAdd(graph.Nodes[i].Id, i);
+            Walk(node, []);
         }
 
-        List<(int From, int To)> edges = graph.Connections
-            .Where(c => indexById.ContainsKey(c.FromNode) && indexById.ContainsKey(c.ToNode))
-            .Select(c => (indexById[c.FromNode], indexById[c.ToNode]))
-            .ToList();
+        return chains;
 
-        int[] inDegree = new int[graph.Nodes.Count];
-        foreach ((int _, int to) in edges)
+        void Walk(NodeDefinition node, List<NodeDefinition> before)
         {
-            inDegree[to]++;
-        }
-
-        var ready = new SortedSet<int>(Enumerable.Range(0, graph.Nodes.Count).Where(i => inDegree[i] == 0));
-        bool[] placed = new bool[graph.Nodes.Count];
-        var order = new List<int>(graph.Nodes.Count);
-        while (ready.Count > 0)
-        {
-            int next = ready.Min;
-            ready.Remove(next);
-            placed[next] = true;
-            order.Add(next);
-            foreach ((int from, int to) in edges)
+            if (before.Contains(node))
             {
-                if (from == next && --inDegree[to] == 0)
-                {
-                    ready.Add(to);
-                }
+                return;
+            }
+
+            List<NodeDefinition> path = [.. before, node];
+            var next = graph.Connections.Where(c => c.FromNode == node.Id).ToList();
+            if (next.Count == 0)
+            {
+                chains.Add(string.Join(ChainSeparator, path.Select(n => displayName(n.TypeKey))));
+            }
+
+            foreach (Connection connection in next)
+            {
+                Walk(graph.Nodes.Single(n => n.Id == connection.ToNode), path);
             }
         }
-
-        order.AddRange(Enumerable.Range(0, graph.Nodes.Count).Where(i => !placed[i]));
-        return order.Select(i => graph.Nodes[i].TypeKey).ToList();
     }
 }

@@ -1,6 +1,6 @@
 # FlowForge Sample Pipelines
 
-Example pipelines for FlowForge. `photo-versions.ffpipe` opens laid out; the nodes of the other four open stacked on the canvas, so drag them apart to see the wiring. Edit the input/output paths before running.
+Example pipelines for FlowForge. Edit the input/output paths before running.
 
 Rename and image nodes never change the input folder — rename nodes copy nothing and change only the delivered name, and image nodes write their results into a private run folder. Only Folder Output writes to your folders. With `copy` the input files stay as they were, unless the output folder is the input folder or inside it and `overwrite` is on: then a delivered file may replace an input, and every input is still read as it was when the run started. `move` deletes each input file only after every delivery of it succeeded.
 
@@ -27,7 +27,8 @@ Renames all files with sequential numbering (001, 002, ...).
 
 ### image-web-export.ffpipe
 Resizes images to max 1920px wide and converts to WebP format.
-- **Nodes:** Folder Input → Filter → Image Resize → Image Convert → Folder Output
+- **Nodes:** Folder Input → Image Resize → Image Convert → Folder Output
+- **Filter:** `*.jpg;*.jpeg;*.png`
 
 ### bulk-image-compress.ffpipe
 Compresses JPEG images to 80% quality.
