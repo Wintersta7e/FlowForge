@@ -37,6 +37,9 @@ internal static class CompatTable
         + "comparing them as text, so other files may pass. An unknown field or operator, or a size or date that cannot be "
         + "read, is now refused before the run.";
 
+    private const string ResizeMaxMessage =
+        "Mode 'max' no longer enlarges: a picture smaller than the given width and height now keeps its size.";
+
     private const string RoutingMessage =
         "Files now travel only along connections, so each output receives only what is wired to it, instead of every node "
         + "and every output receiving every file. A node that is not on a path from a source to an output, or a connection "
@@ -60,6 +63,7 @@ internal static class CompatTable
             RenameAtOutputMessage),
         new("move-after-all-deliveries", "1.0", "FolderOutput", null, IsMove, MoveAfterDeliveriesMessage),
         new("compress-override-renames", "1.0", "ImageCompress", null, config => HasText(config, "format"), CompressRenameMessage),
+        new("resize-max-never-enlarges", "1.0", "ImageResize", null, IsResizeMax, ResizeMaxMessage),
         new("filter-reads-sizes-and-dates", "1.0", "Filter", null, FilterNode.ReadsDifferentlyThanText, FilterReadsMessage),
         new("graph-runs-along-connections", "1.0", null, RunsDifferentlyAlongConnections, null, RoutingMessage),
     ];
@@ -151,6 +155,12 @@ internal static class CompatTable
         config.TryGetValue("mode", out JsonElement element)
         && element.ValueKind == JsonValueKind.String
         && string.Equals(element.GetString(), "move", StringComparison.Ordinal);
+
+    /// <summary>Also true for a missing or unknown mode, which runs as 'max'.</summary>
+    private static bool IsResizeMax(IDictionary<string, JsonElement> config) =>
+        !HasValue(config, "mode", "min") && !HasValue(config, "mode", "crop")
+        && !HasValue(config, "mode", "pad") && !HasValue(config, "mode", "stretch")
+        && !(config.TryGetValue("maintainAspect", out JsonElement keepsAspect) && keepsAspect.ValueKind == JsonValueKind.False);
 
     private static bool HasText(IDictionary<string, JsonElement> config, string key) =>
         config.TryGetValue(key, out JsonElement element)

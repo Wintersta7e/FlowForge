@@ -185,6 +185,7 @@ public class PipelineCompatTests
         ["rename-collision-at-output|graph"] = RenameVersion1,
         ["move-after-all-deliveries|FolderOutput"] = MoveVersion1,
         ["compress-override-renames|ImageCompress"] = CompressToWebpVersion1,
+        ["resize-max-never-enlarges|ImageResize"] = ResizeVersion1,
         ["filter-reads-sizes-and-dates|Filter"] = FilterBySizeWithUnitVersion1,
         ["graph-runs-along-connections|graph"] = UnconnectedRenameVersion1,
     };
@@ -262,6 +263,27 @@ public class PipelineCompatTests
 
         graph.LoadNotices.Any(n => string.Equals(n.Code, "filter-reads-sizes-and-dates", StringComparison.Ordinal))
             .Should().Be(expected, "the condition is {0}", condition);
+    }
+
+    [Theory]
+    [InlineData("""{ "width": 640 }""", true)]
+    [InlineData("""{ "width": 640, "mode": "Max" }""", true)]
+    [InlineData("""{ "width": 640, "mode": "exact" }""", true)]
+    [InlineData("""{ "width": 640, "mode": "max", "maintainAspect": true }""", true)]
+    [InlineData("""{ "width": 640, "mode": "max", "maintainAspect": false }""", false)]
+    [InlineData("""{ "width": 640, "mode": "min" }""", false)]
+    [InlineData("""{ "width": 640, "mode": "crop" }""", false)]
+    [InlineData("""{ "width": 640, "mode": "pad" }""", false)]
+    [InlineData("""{ "width": 640, "mode": "stretch" }""", false)]
+    public async Task Version_1_0_resize_yields_the_never_enlarges_notice_only_when_it_runs_as_max(string config, bool expected)
+    {
+        using var dir = new TempDirectory();
+        string json = ResizeVersion1.Replace("""{ "width": 640 }""", config, StringComparison.Ordinal);
+
+        PipelineGraph graph = await LoadAsync(dir, json);
+
+        graph.LoadNotices.Any(n => string.Equals(n.Code, "resize-max-never-enlarges", StringComparison.Ordinal))
+            .Should().Be(expected, "the config is {0}", config);
     }
 
     [Fact]

@@ -7,6 +7,7 @@ using FlowForge.Core.Nodes.Base;
 using FlowForge.Tests.Helpers;
 using Microsoft.Extensions.Logging.Abstractions;
 using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Metadata;
 
 namespace FlowForge.Tests.Nodes;
 
@@ -74,6 +75,86 @@ public class ImageResizeNodeTests
         resized.Height.Should().Be(400);
         resized.Width.Should().Be(300); // Aspect ratio maintained
         (await File.ReadAllBytesAsync(filePath)).Should().Equal(sourceBytes, "the source is never rewritten");
+    }
+
+    [Theory]
+    [InlineData("small.jpg", 800, 600, 2048, 2048, "max", 800, 600)]
+    [InlineData("small.png", 800, 600, 2048, 2048, "max", 800, 600)]
+    [InlineData("small.png", 800, 600, 2048, 2048, null, 800, 600)]
+    [InlineData("exact.png", 800, 600, 800, 600, "max", 800, 600)]
+    [InlineData("small.jpg", 800, 600, 2048, null, "max", 800, 600)]
+    [InlineData("small.jpg", 800, 600, null, 2048, "max", 800, 600)]
+    [InlineData("large.jpg", 3000, 2000, 2048, 2048, "max", 2048, 1365)]
+    [InlineData("large.png", 3000, 2000, 2048, 2048, "max", 2048, 1365)]
+    [InlineData("large.jpg", 3000, 2000, 2048, null, "max", 2048, 1365)]
+    [InlineData("large.jpg", 3000, 2000, null, 1000, "max", 1500, 1000)]
+    [InlineData("tall.png", 300, 1200, 600, 600, "max", 150, 600)]
+    [InlineData("small.png", 800, 600, 2048, 2048, "crop", 2048, 2048)]
+    [InlineData("small.png", 800, 600, 2048, 2048, "pad", 2048, 2048)]
+    [InlineData("small.png", 800, 600, 2048, 2048, "stretch", 2048, 2048)]
+    [InlineData("small.png", 800, 600, 2048, 2048, "min", 800, 600)]
+    public async Task Max_shrinks_but_never_enlarges_and_other_modes_keep_their_sizes(
+        string name, int sourceWidth, int sourceHeight, int? width, int? height, string? mode, int expectedWidth, int expectedHeight)
+    {
+        using var dir = new TempDirectory();
+        using RunContext ctx = TestRunContext.Live(dir.StagingRoot);
+        string filePath = Path.Combine(dir.Path, name);
+        if (string.Equals(Path.GetExtension(name), ".png", StringComparison.Ordinal))
+        {
+            TestFileFactory.CreateTestPng(filePath, sourceWidth, sourceHeight);
+        }
+        else
+        {
+            TestFileFactory.CreateTestImage(filePath, sourceWidth, sourceHeight);
+        }
+
+        var node = new ImageResizeNode(NullLogger<ImageResizeNode>.Instance);
+        node.Configure(MakeConfig(new { width, height, mode }));
+        var job = new FileJob { OriginalPath = filePath, CurrentPath = filePath, ContentPath = filePath };
+
+        await node.TransformAsync(job, ctx);
+
+        using Image resized = await Image.LoadAsync(job.ContentPath);
+        (resized.Width, resized.Height).Should().Be((expectedWidth, expectedHeight));
+        bool untouched = mode is "max" or null && (sourceWidth, sourceHeight) == (expectedWidth, expectedHeight);
+        job.NodeLog.Any(line => line.Contains("already fits", StringComparison.Ordinal))
+            .Should().Be(untouched, "the log says when a picture was left at its size: {0}", string.Join("; ", job.NodeLog));
+    }
+
+    [Fact]
+    public async Task Picture_that_already_fits_still_gets_the_dpi_and_the_output_format()
+    {
+        using var dir = new TempDirectory();
+        using RunContext ctx = TestRunContext.Live(dir.StagingRoot);
+        string filePath = Path.Combine(dir.Path, "small.jpg");
+        TestFileFactory.CreateTestImage(filePath, width: 800, height: 600);
+        var node = new ImageResizeNode(NullLogger<ImageResizeNode>.Instance);
+        node.Configure(MakeConfig(new { width = 2048, height = 2048, mode = "max", dpi = 300 }));
+
+        // Renamed earlier in the pipeline, so the name asks for PNG while the bytes are still JPEG.
+        var job = new FileJob { OriginalPath = filePath, CurrentPath = Path.ChangeExtension(filePath, ".png"), ContentPath = filePath };
+
+        await node.TransformAsync(job, ctx);
+
+        using Image kept = await Image.LoadAsync(job.ContentPath);
+        (kept.Width, kept.Height).Should().Be((800, 600));
+        kept.Metadata.DecodedImageFormat!.Name.Should().Be("PNG");
+        DotsPerInch(kept).Should().Be((300, 300));
+    }
+
+    [Fact]
+    public async Task Dry_run_of_max_says_the_box_is_a_limit()
+    {
+        var node = new ImageResizeNode(NullLogger<ImageResizeNode>.Instance);
+        node.Configure(MakeConfig(new { width = 1920 }));
+        using var dir = new TempDirectory();
+        string filePath = Path.Combine(dir.Path, "photo.jpg");
+        TestFileFactory.CreateTestImage(filePath);
+        var job = new FileJob { OriginalPath = filePath, CurrentPath = filePath, ContentPath = filePath };
+
+        await node.TransformAsync(job, TestRunContext.Dry());
+
+        job.NodeLog.Should().ContainSingle().Which.Should().Be("ImageResize: would shrink to fit width 1920; a picture that already fits keeps its size");
     }
 
     [Fact]
@@ -276,5 +357,18 @@ public class ImageResizeNodeTests
         job.ErrorMessage.Should().Be($"ImageResize: {reason}");
         Directory.GetFiles(dir.Path).Should().Equal(filePath);
         (await File.ReadAllBytesAsync(filePath)).Should().Equal(originalBytes);
+    }
+
+    /// <summary>The stored resolution in dots per inch, whatever unit the format keeps it in.</summary>
+    private static (int Horizontal, int Vertical) DotsPerInch(Image image)
+    {
+        double perInch = image.Metadata.ResolutionUnits switch
+        {
+            PixelResolutionUnit.PixelsPerInch => 1,
+            PixelResolutionUnit.PixelsPerCentimeter => 2.54,
+            PixelResolutionUnit.PixelsPerMeter => 0.0254,
+            _ => throw new InvalidOperationException($"No absolute resolution: {image.Metadata.ResolutionUnits}"),
+        };
+        return ((int)Math.Round(image.Metadata.HorizontalResolution * perInch), (int)Math.Round(image.Metadata.VerticalResolution * perInch));
     }
 }
