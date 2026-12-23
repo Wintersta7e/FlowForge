@@ -330,7 +330,9 @@ A dry run's summary ends with a `Checked at run or unresolved: n` line: the numb
 |------|---------|
 | 0 | All files processed successfully |
 | 1 | Partial failure (some files failed) |
-| 2 | Total failure or invalid arguments |
+| 2 | Every file failed, or the run could not start or finish: invalid arguments, a pipeline file that cannot be loaded, an unexpected error |
+
+A pipeline file that is not one is refused with a line that says where and why, for example `Failed to load pipeline: Node 2 (ImageResize) has no "id".` The app shows the same sentence when you open such a file. An unexpected error prints one line; `--verbose` adds its details.
 
 ### JSON Output
 

@@ -13,6 +13,9 @@ public static class PipelineSerializer
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
 
+    /// <summary>A key given twice is refused: only one of the two would count, and nothing says which was meant.</summary>
+    private static readonly JsonDocumentOptions ReadOptions = new() { AllowDuplicateProperties = false };
+
     public static async Task SaveAsync(PipelineGraph graph, string filePath, CancellationToken ct = default)
     {
         if (!filePath.EndsWith(".ffpipe", StringComparison.OrdinalIgnoreCase))
@@ -51,6 +54,10 @@ public static class PipelineSerializer
         }
     }
 
+    /// <summary>
+    /// Reads a pipeline file. Throws <see cref="PipelineLoadException"/>, with a sentence for the user, when the
+    /// content is not JSON, not a pipeline, or of an unknown version.
+    /// </summary>
     public static async Task<PipelineGraph> LoadAsync(string filePath, CancellationToken ct = default)
     {
         if (!filePath.EndsWith(".ffpipe", StringComparison.OrdinalIgnoreCase))
@@ -62,19 +69,19 @@ public static class PipelineSerializer
 
         try
         {
-            JsonNode root = JsonNode.Parse(json) ?? throw new PipelineLoadException("Deserialized pipeline was null.");
-            if (root is JsonObject file)
-            {
-                CheckVersion(file);
-            }
+            JsonObject file = PipelineFileCheck.RequireObject(JsonNode.Parse(json, documentOptions: ReadOptions));
 
-            PipelineGraph graph = root.Deserialize<PipelineGraph>(Options)
+            // The version first: a newer file may have another shape, and "update" is then the better answer.
+            CheckVersion(file);
+            PipelineFileCheck.Check(file);
+            PipelineGraph graph = file.Deserialize<PipelineGraph>(Options)
                 ?? throw new PipelineLoadException("Deserialized pipeline was null.");
             graph.LoadNotices = CompatTable.NoticesFor(graph, graph.Version);
             return graph;
         }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
+            // A text with half a character in it parses, and fails as an invalid operation once it is read.
             throw new PipelineLoadException($"Invalid pipeline JSON in '{filePath}': {ex.Message}", ex);
         }
     }
