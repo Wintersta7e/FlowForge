@@ -4,12 +4,14 @@ using FlowForge.Core.Execution;
 using FlowForge.Core.Pipeline;
 using FlowForge.Core.Pipeline.Templates;
 using FlowForge.Tests.Helpers;
+using FlowForge.Tests.Visual;
 using FlowForge.UI.ViewModels;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FlowForge.Tests.ViewModels;
 
+[Collection(VisualCollection.Name)]
 public sealed class OutputForecastTests
 {
     private const string Unchanged = "Your originals are not changed.";
