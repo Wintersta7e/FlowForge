@@ -1034,9 +1034,9 @@
                 Opacity="0.5" />
 
         <!-- Hint caption top-left; hidden with no stations, where it would show through the empty state.
-             Wraps inside the pane when narrow, clear of the top-right corner mark. -->
+             Wraps inside the pane when narrow, clear of the top-right corner mark. Gives its place to the
+             way back when the pipeline has a page. -->
         <TextBlock IsHitTestVisible="False"
-                   IsVisible="{Binding HasNodes}"
                    AutomationProperties.AutomationId="CanvasHint"
                    Text="drag stations · click to select · ▶ ignite to run"
                    FontFamily="{DynamicResource MwMono}"
@@ -1045,7 +1045,14 @@
                    Foreground="{DynamicResource MwFaint}"
                    TextWrapping="Wrap"
                    HorizontalAlignment="Left" VerticalAlignment="Top"
-                   Margin="40,14,40,0" />
+                   Margin="40,14,40,0">
+            <TextBlock.IsVisible>
+                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                    <Binding Path="HasNodes" />
+                    <Binding Path="Page" Converter="{x:Static ObjectConverters.IsNull}" />
+                </MultiBinding>
+            </TextBlock.IsVisible>
+        </TextBlock>
 
         <!-- System HUD bottom-right; hidden with no stations, where it would show through the empty state's cards -->
         <Border IsHitTestVisible="False"

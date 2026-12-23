@@ -57,12 +57,13 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (e.Key == Key.Delete)
+        // The page covers the canvas: nothing on it may change unseen.
+        if (e.Key == Key.Delete && !vm.IsPageOpen)
         {
             vm.Editor.RemoveSelectedNodes();
             e.Handled = true;
         }
-        else if (e.Key == Key.D0 && e.KeyModifiers == KeyModifiers.Control)
+        else if (e.Key == Key.D0 && e.KeyModifiers == KeyModifiers.Control && !vm.IsPageOpen)
         {
             vm.Editor.RequestFitToScreen();
             e.Handled = true;

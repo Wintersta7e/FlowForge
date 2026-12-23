@@ -16,6 +16,7 @@ using FlowForge.Core.Settings;
 using FlowForge.Tests.Helpers;
 using FlowForge.UI;
 using FlowForge.UI.ViewModels;
+using FlowForge.UI.Views;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Nodify.Avalonia;
@@ -273,7 +274,8 @@ internal sealed class VisualSession : IDisposable
     // each printed; returns the names of those not shown fully inside the client area.
     public List<string> RunControlsOutsideClient()
     {
-        Button ignite = Window.GetVisualDescendants().OfType<Button>().Single(button => ReferenceEquals(button.Command, ViewModel.RunCommand));
+        Button ignite = Window.GetVisualDescendants().OfType<ToolbarView>().Single()
+            .GetVisualDescendants().OfType<Button>().Single(button => ReferenceEquals(button.Command, ViewModel.RunCommand));
         var outside = new List<string>();
         if (!InsideClient("IGNITE", ignite))
         {
@@ -401,9 +403,12 @@ internal sealed class VisualSession : IDisposable
         return Find()!;
     }
 
+    // Loads a template and shows its stations: the page is closed without the fit into view its own button
+    // does, so the stations stand at their size.
     public void LoadTemplate(string templateId)
     {
         ViewModel.LoadTemplateCommand.Execute(templateId);
+        ViewModel.IsPageOpen = false;
         RenderUntil(() => Stations().Count == ViewModel.Editor.Nodes.Count, "template stations laid out");
     }
 

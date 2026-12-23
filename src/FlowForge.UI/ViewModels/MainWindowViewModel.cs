@@ -37,6 +37,9 @@ public partial class MainWindowViewModel : ViewModelBase
     // What the dry run on show was made from; null while the log shows no dry run.
     private string? _previewedSetup;
 
+    // Whether the canvas was shown since this pipeline was opened: it is fitted into view the first time only.
+    private bool _canvasShown;
+
     public NodeRegistry Registry => _registry;
     private CancellationTokenSource? _cts;
 
@@ -52,12 +55,20 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isDemoMode;
 
+    /// <summary>True while the pipeline's page covers the canvas, the library and the inspector.</summary>
+    [ObservableProperty]
+    private bool _isPageOpen;
+
     public IReadOnlyList<RecentPipelineItem> RecentPipelineItems { get; private set; } = new List<RecentPipelineItem>();
 
     public EditorViewModel Editor { get; }
     public NodeLibraryViewModel NodeLibrary { get; }
     public PropertiesViewModel Properties { get; }
     public ExecutionLogViewModel ExecutionLog { get; }
+    public JobPageViewModel JobPage { get; }
+
+    /// <summary>Whether the pipeline has a page to go back to.</summary>
+    public bool HasPage => Editor.Page is not null;
 
     public string UndoToolTip => Editor.UndoRedo.UndoDescription is { } step ? $"Undo {step} (Ctrl+Z)" : "Undo (Ctrl+Z)";
     public string RedoToolTip => Editor.UndoRedo.RedoDescription is { } step ? $"Redo {step} (Ctrl+Y)" : "Redo (Ctrl+Y)";
@@ -104,6 +115,7 @@ public partial class MainWindowViewModel : ViewModelBase
         NodeLibrary = new NodeLibraryViewModel();
         Properties = new PropertiesViewModel(dialogService);
         ExecutionLog = new ExecutionLogViewModel(_registry);
+        JobPage = new JobPageViewModel(editor, _registry, dialogService);
 
         NodeLibrary.Initialize(_registry);
 
@@ -154,6 +166,8 @@ public partial class MainWindowViewModel : ViewModelBase
         {
             connection.IsRunning = running;
         }
+
+        JobPage.IsLocked = ExecutionLog.IsRunning;
     }
 
     private void OnEditorRunningCollectionChanged(object? sender, NotifyCollectionChangedEventArgs args)
@@ -196,6 +210,54 @@ public partial class MainWindowViewModel : ViewModelBase
         {
             RefreshPropertiesPanel();
         }
+        else if (string.Equals(args.PropertyName, nameof(EditorViewModel.Page), StringComparison.Ordinal))
+        {
+            OnPropertyChanged(nameof(HasPage));
+            BackToPageCommand.NotifyCanExecuteChanged();
+            IsPageOpen &= HasPage;
+        }
+    }
+
+    // Text the pipeline never took cannot be seen from the canvas, so it does not wait on the page.
+    partial void OnIsPageOpenChanged(bool value)
+    {
+        if (!value)
+        {
+            JobPage.DropUnreadAnswers();
+        }
+    }
+
+    [RelayCommand]
+    private void EditSteps()
+    {
+        IsPageOpen = false;
+        if (!_canvasShown)
+        {
+            // Posted: the canvas has no size before the window has laid it out.
+            Dispatcher.UIThread.Post(FitFirstTime, DispatcherPriority.Background);
+        }
+    }
+
+    // Back on the page before the canvas was laid out, there is nothing to fit yet; the next time counts as the first.
+    private void FitFirstTime()
+    {
+        if (!IsPageOpen && !_canvasShown)
+        {
+            _canvasShown = true;
+            Editor.RequestFitToScreen();
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(HasPage))]
+    private void BackToPage() => IsPageOpen = true;
+
+    // After another pipeline took the place of the one before: its results are gone, and it shows its page if it has one.
+    private void ShowReplacedPipeline()
+    {
+        _previewedSetup = null;
+        ExecutionLog.Clear();
+        _canvasShown = !HasPage;
+        IsPageOpen = HasPage;
     }
 
     private void OnUndoRedoStateChanged(object? sender, EventArgs e)
@@ -231,8 +293,7 @@ public partial class MainWindowViewModel : ViewModelBase
     // All that decides what a run does: the stations, their settings and the pipes, but not where stations stand.
     private static string SetupOf(PipelineGraph graph)
     {
-        IEnumerable<string> stations = graph.Nodes.Select(node =>
-            $"{node.Id} {node.TypeKey} {string.Join(',', node.Config.OrderBy(setting => setting.Key, StringComparer.Ordinal).Select(setting => $"{setting.Key}={setting.Value.GetRawText()}"))}");
+        IEnumerable<string> stations = graph.Nodes.Select(node => $"{node.Id} {node.TypeKey} {SettingText.Of(node.Config)}");
         return string.Join('\n', stations.Concat(graph.Connections.Select(pipe => $"{pipe.FromNode} {pipe.ToNode}")));
     }
 
@@ -338,6 +399,7 @@ public partial class MainWindowViewModel : ViewModelBase
         PipelineGraph graph = await PipelineSerializer.LoadAsync(path, CancellationToken.None);
         LayOutStackedNodes(graph);
         int droppedConnections = Editor.LoadGraph(graph, _registry);
+        ShowReplacedPipeline();
         CurrentFilePath = path;
         SetTitle($"FlowForge - {Path.GetFileNameWithoutExtension(path)}");
         Editor.UndoRedo.MarkSavePoint();
@@ -410,8 +472,7 @@ public partial class MainWindowViewModel : ViewModelBase
         CurrentFilePath = null;
         SetTitle("FlowForge - Untitled");
         Editor.UndoRedo.MarkSavePoint();
-        _previewedSetup = null;
-        ExecutionLog.Clear();
+        ShowReplacedPipeline();
     }
 
     [RelayCommand]
@@ -537,6 +598,11 @@ public partial class MainWindowViewModel : ViewModelBase
         }
 
         _previewedSetup = null;
+        if (RefuseUnreadySettings())
+        {
+            return;
+        }
+
         ExecutionLog.BeginRun();
 
         _cts = new CancellationTokenSource();
@@ -592,6 +658,36 @@ public partial class MainWindowViewModel : ViewModelBase
         }
     }
 
+    // The one check before a run, whichever button or key asked for it. Shows every reason, and leads to the first:
+    // the question it is about, or its station when the page is closed or asks for nothing of the kind.
+    private bool RefuseUnreadySettings()
+    {
+        IReadOnlyList<GraphIssue> refusals = Editor.SettingRefusals();
+        IReadOnlyList<string> unread = IsPageOpen ? JobPage.UnreadAnswers() : [];
+        if (refusals.Count + unread.Count == 0)
+        {
+            return false;
+        }
+
+        ExecutionLog.ShowRefusals([.. unread, .. refusals.Select(refusal => refusal.Message)]);
+        if (IsPageOpen)
+        {
+            if (JobPage.ShowRefusals(refusals))
+            {
+                return true;
+            }
+
+            EditSteps();
+        }
+
+        foreach (PipelineNodeViewModel node in Editor.Nodes)
+        {
+            node.IsSelected = node.Id == refusals[0].NodeId;
+        }
+
+        return true;
+    }
+
     [RelayCommand(CanExecute = nameof(CanCancel))]
     private void Cancel()
     {
@@ -638,6 +734,7 @@ public partial class MainWindowViewModel : ViewModelBase
 
             LayOutStackedNodes(graph);
             Editor.LoadGraph(graph, _registry);
+            ShowReplacedPipeline();
             CurrentFilePath = null;
             SetTitle($"FlowForge - {graph.Name ?? "Untitled"}");
         }

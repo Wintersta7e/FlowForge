@@ -121,6 +121,7 @@ public sealed class InspectionFrameTests
         await PipelineSerializer.SaveAsync(PipelineTemplateLibrary.CreateFromTemplate(VisualSession.WebExportTemplate), path);
 
         await vm.OpenRecentCommand.ExecuteAsync(path);
+        vm.IsPageOpen = false;
         session.RenderUntil(() => session.Stations().Count == vm.Editor.Nodes.Count, "opened pipeline's stations laid out");
         using WriteableBitmap frame = session.Capture(VisualFrames.EyesLongTitle);
 

@@ -20,6 +20,9 @@ namespace FlowForge.Tests.Visual;
 [Collection(VisualCollection.Name)]
 public sealed class TemplateCardTests
 {
+    // With a page the way back to it stands where the hint does.
+    private const string WithoutPage = "bulk-image-compress";
+
     private readonly ITestOutputHelper _output;
 
     public TemplateCardTests(ITestOutputHelper output) => _output = output;
@@ -78,7 +81,7 @@ public sealed class TemplateCardTests
         _output.WriteLine($"empty: hint visible={hint.IsEffectivelyVisible}");
         hint.IsEffectivelyVisible.Should().BeFalse("the hint does not show through the empty state");
 
-        session.LoadTemplate(VisualSession.WebExportTemplate);
+        session.LoadTemplate(WithoutPage);
         PixelRect pane = session.BoundsInWindow(session.Window.GetVisualDescendants().OfType<CanvasView>().Single());
         _output.WriteLine($"loaded: nodes={session.ViewModel.Editor.Nodes.Count} hint visible={hint.IsEffectivelyVisible} hint={session.BoundsInWindow(hint)} pane={pane}");
         hint.IsEffectivelyVisible.Should().BeTrue("the hint shows once the canvas has stations");
@@ -91,7 +94,7 @@ public sealed class TemplateCardTests
     public void Canvas_hint_shows_every_word_inside_the_canvas_pane(int width, int height, bool oneLine)
     {
         using var session = VisualSession.Open(_output, new Size(width, height));
-        session.LoadTemplate(VisualSession.WebExportTemplate);
+        session.LoadTemplate(WithoutPage);
         TextBlock hint = session.ById<TextBlock>("CanvasHint");
         session.RenderUntil(() => hint.IsEffectivelyVisible, "the hint shows with stations");
         PixelRect pane = session.BoundsInWindow(session.Window.GetVisualDescendants().OfType<CanvasView>().Single());

@@ -103,6 +103,16 @@ internal static class VisualFrames
 
     public const string SkippedReasons = "skipped-reasons";
 
+    public const string JobPage = "job-page";
+
+    public const string JobPageResults = "job-page-results";
+
+    public const string JobPageRefused = "job-page-refused";
+
+    public const string JobPageSteps = "job-page-steps";
+
+    public const string MinJobPage = "w-min-job-page";
+
     public const string ReadmeEditor = "readme-editor";
 
     public const string ReadmeRun = "readme-run";

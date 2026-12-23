@@ -55,17 +55,9 @@ public partial class ConfigFieldViewModel : ViewModelBase
         DefaultValue = field.DefaultValue;
         Tooltip = field.Description;
 
-        // Bool must be the capitalized "True"/"False" form BoolStringConverter round-trips;
-        // GetRawText yields lowercase, which would re-fire OnValueChanged and loop.
         if (_configDictionary.TryGetValue(Key, out JsonElement element))
         {
-            _value = element.ValueKind switch
-            {
-                JsonValueKind.String => element.GetString(),
-                JsonValueKind.True => "True",
-                JsonValueKind.False => "False",
-                _ => element.GetRawText(),
-            };
+            _value = SettingText.Show(element);
         }
         else if (FieldType == ConfigFieldType.Bool && DefaultValue is not null
                  && bool.TryParse(DefaultValue, out bool defaultBool))
@@ -94,64 +86,33 @@ public partial class ConfigFieldViewModel : ViewModelBase
 
     partial void OnValueChanged(string? value)
     {
-        // An emptied Int box clears the setting; there is no other way to unset a number.
-        bool clears = value is null || (FieldType == ConfigFieldType.Int && string.IsNullOrWhiteSpace(value));
-        if (!clears)
+        if (!SettingText.TryRead(FieldType, value, out JsonElement? setting))
         {
-            // Reject unparseable input so we never serialise a raw string into a Bool/Int slot
-            // (GetBoolean/GetInt32 on reload would throw).
-            if (FieldType == ConfigFieldType.Int && !TryParseInt(value, out _))
+            if (FieldType == ConfigFieldType.Int)
             {
-                ErrorText = _configDictionary.TryGetValue(Key, out JsonElement kept)
-                    ? $"Whole numbers only. The pipeline keeps {kept.GetRawText()}."
-                    : "Whole numbers only. The pipeline keeps no value.";
-                HasError = true;
-                return;
+                ErrorText = SettingText.NotANumber(_configDictionary, Key);
             }
 
-            if (FieldType == ConfigFieldType.Bool && !bool.TryParse(value, out _))
-            {
-                HasError = true;
-                return;
-            }
+            HasError = true;
+            return;
+        }
 
-            HasError = false;
-            ErrorText = null;
-            bool keyExisted = _configDictionary.TryGetValue(Key, out JsonElement oldElement);
-
-            JsonElement newElement = FieldType switch
-            {
-                ConfigFieldType.Bool when bool.TryParse(value, out bool b) =>
-                    JsonSerializer.SerializeToElement(b),
-                ConfigFieldType.Int when TryParseInt(value, out int i) =>
-                    JsonSerializer.SerializeToElement(i),
-                _ => JsonSerializer.SerializeToElement(value)
-            };
-
+        HasError = false;
+        ErrorText = null;
+        bool keyExisted = _configDictionary.TryGetValue(Key, out JsonElement oldElement);
+        if (setting is { } newElement)
+        {
             _configDictionary[Key] = newElement;
             _onConfigChanged?.Invoke(new ChangeConfigCommand(
                 _configDictionary, Key, oldElement, newElement, keyExisted,
                 $"Change {Label}"));
         }
-        else
+        else if (keyExisted)
         {
-            HasError = false;
-            ErrorText = null;
-            bool keyExisted = _configDictionary.TryGetValue(Key, out JsonElement oldElement);
-            if (!keyExisted)
-            {
-                return;
-            }
-
             _configDictionary.Remove(Key);
             _onConfigChanged?.Invoke(new ChangeConfigCommand(
                 _configDictionary, Key, oldElement, default, keyExisted,
                 $"Clear {Label}"));
         }
     }
-
-    // Reads a number the way the user writes it: with their culture's thousands separators, so every
-    // keystroke of "1,920" parses and the pipeline never keeps a prefix of it.
-    private static bool TryParseInt(string? value, out int number) =>
-        int.TryParse(value, System.Globalization.NumberStyles.Integer | System.Globalization.NumberStyles.AllowThousands, System.Globalization.CultureInfo.CurrentCulture, out number);
 }

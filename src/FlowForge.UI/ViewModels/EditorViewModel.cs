@@ -27,6 +27,9 @@ public partial class EditorViewModel : ViewModelBase
     private string _graphName = "Untitled Pipeline";
     private bool _validitySuspended;
 
+    // What each station's node said about its settings, and the settings it was asked about.
+    private Dictionary<PipelineNodeViewModel, (string Settings, GraphIssue? Refusal)> _settingsChecked = new();
+
     // The page as opened: a deleted station's targets come back from here with the station.
     private PipelinePage? _openedPage;
 
@@ -83,6 +86,27 @@ public partial class EditorViewModel : ViewModelBase
         {
             node.RefreshConfigPreview();
         }
+
+        ShowValidity();
+    }
+
+    /// <summary>
+    /// The stations whose node refuses its settings, in the order of the pipeline and in the node's own words. Only a
+    /// station whose settings changed since the last call is asked again.
+    /// </summary>
+    public IReadOnlyList<GraphIssue> SettingRefusals()
+    {
+        var current = new Dictionary<PipelineNodeViewModel, (string Settings, GraphIssue? Refusal)>();
+        foreach (PipelineNodeViewModel node in Nodes)
+        {
+            string settings = SettingText.Of(node.Config);
+            current[node] = _settingsChecked.TryGetValue(node, out (string Settings, GraphIssue? Refusal) last) && string.Equals(last.Settings, settings, StringComparison.Ordinal)
+                ? last
+                : (settings, NodeConfigCheck.Check(new PipelineGraph { Nodes = [DefinitionOf(node)] }, _registry).SingleOrDefault());
+        }
+
+        _settingsChecked = current;
+        return Nodes.Select(node => current[node].Refusal).OfType<GraphIssue>().ToList();
     }
 
     // A card takes the colour of its template's first station that is not a source.
@@ -163,7 +187,7 @@ public partial class EditorViewModel : ViewModelBase
         GraphChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    // Puts what the graph check reports on the nodes and connections it names. Issues naming a
+    // Puts what the graph check and the stations' own settings check report on the nodes and connections they name. Issues naming a
     // connection go to every pipe between its two nodes; issues naming the whole graph are not shown.
     private void ShowValidity()
     {
@@ -172,7 +196,7 @@ public partial class EditorViewModel : ViewModelBase
             return;
         }
 
-        IReadOnlyList<GraphIssue> issues = PipelineGraphValidator.Validate(BuildGraph(), _registry).Issues;
+        List<GraphIssue> issues = [.. PipelineGraphValidator.Validate(BuildGraph(), _registry).Issues, .. SettingRefusals()];
         foreach (PipelineNodeViewModel node in Nodes)
         {
             node.ValidationMessage = JoinMessages(issues.Where(i => i.FromNode is null && i.NodeId == node.Id));
@@ -358,16 +382,7 @@ public partial class EditorViewModel : ViewModelBase
 
         foreach (PipelineNodeViewModel nodeVm in Nodes)
         {
-            NodeDefinition nodeDef = new()
-            {
-                Id = nodeVm.Id,
-                TypeKey = nodeVm.TypeKey,
-                Position = new CanvasPosition(nodeVm.Location.X, nodeVm.Location.Y),
-                // A copy: the run configures nodes off the UI thread while the inspector can
-                // still edit the node's own dictionary.
-                Config = new Dictionary<string, JsonElement>(nodeVm.Config, StringComparer.Ordinal)
-            };
-            graph.Nodes.Add(nodeDef);
+            graph.Nodes.Add(DefinitionOf(nodeVm));
         }
 
         foreach (PipelineConnectionViewModel connVm in Connections)
@@ -384,6 +399,16 @@ public partial class EditorViewModel : ViewModelBase
 
         return graph;
     }
+
+    private static NodeDefinition DefinitionOf(PipelineNodeViewModel node) => new()
+    {
+        Id = node.Id,
+        TypeKey = node.TypeKey,
+        Position = new CanvasPosition(node.Location.X, node.Location.Y),
+        // A copy: the run configures nodes off the UI thread while the inspector can
+        // still edit the node's own dictionary.
+        Config = new Dictionary<string, JsonElement>(node.Config, StringComparer.Ordinal),
+    };
 
     public void Undo() => UndoRedo.Undo();
     public void Redo() => UndoRedo.Redo();

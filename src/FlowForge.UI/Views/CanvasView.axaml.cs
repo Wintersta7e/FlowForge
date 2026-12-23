@@ -37,7 +37,13 @@ public partial class CanvasView : UserControl
         if (DataContext is EditorViewModel editor)
         {
             _fitToScreenHandler = (_, _) =>
-                Nodify.Avalonia.EditorCommands.FitToScreen.Execute(parameter: null!, Editor);
+            {
+                // Without a size the editor has no view to fit into, and throws.
+                if (Editor.IsEffectivelyVisible && Editor.Bounds is { Width: > 0, Height: > 0 })
+                {
+                    Nodify.Avalonia.EditorCommands.FitToScreen.Execute(parameter: null!, Editor);
+                }
+            };
             editor.FitToScreenRequested += _fitToScreenHandler;
             _subscribedEditor = editor;
         }
