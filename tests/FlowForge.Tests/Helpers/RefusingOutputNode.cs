@@ -17,6 +17,8 @@ public sealed class RefusingOutputNode : IOutputNode
 
     public bool MovesOriginals => false;
 
+    public string? ReplacesFilesIn => null;
+
     public int ConsumeCalls => Volatile.Read(ref _consumeCalls);
 
     public void Configure(IDictionary<string, JsonElement> config)

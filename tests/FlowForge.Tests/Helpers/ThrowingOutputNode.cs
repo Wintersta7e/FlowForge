@@ -15,6 +15,8 @@ public sealed class ThrowingOutputNode : IOutputNode
 
     public bool MovesOriginals => false;
 
+    public string? ReplacesFilesIn => null;
+
     public void Configure(IDictionary<string, JsonElement> config)
     {
     }

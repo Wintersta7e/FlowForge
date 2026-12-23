@@ -1,18 +1,21 @@
+using FlowForge.Core.Execution;
 using FlowForge.Core.Pipeline;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FlowForge.Tests.Helpers;
 
 /// <summary>
 /// A small pipeline and the files it meets, drawn from a seed. Names and contents come from short lists, so clashes,
-/// files already there and pictures that do not open are common.
+/// files already there and pictures that do not open are common; so are names that differ only in case, a file where a
+/// subfolder has to be, and an earlier run that left some originals behind.
 /// </summary>
 internal static class RandomMovePipeline
 {
-    private static readonly string[] Names = ["a.txt", "b.txt", "1.txt", "2.txt", "a.png", "b.png", "1.png", "a.txt.bak"];
+    private static readonly string[] Names = ["a.txt", "b.txt", "1.txt", "2.txt", "a.png", "b.png", "1.png", "a.txt.bak", "A.txt", "a_1.txt", "sub"];
 
     private static readonly string[] Texts = ["one", "two", "three"];
 
-    public static async Task<PipelineGraph> CreateAsync(string root, int seed)
+    public static async Task<PipelineGraph> CreateAsync(string root, int seed, string stagingRoot)
     {
 #pragma warning disable CA5394 // A fixed seed is the point: a failure must come back.
         var random = new Random(seed);
@@ -22,8 +25,13 @@ internal static class RandomMovePipeline
             await FillAsync(folder, index < 2 ? 5 : 2, random);
         }
 
+        if (random.Next(3) == 0 && !File.Exists(Path.Combine(folders[0], "sub")))
+        {
+            await FillAsync(Directory.CreateDirectory(Path.Combine(folders[0], "sub")).FullName, 2, random);
+        }
+
         var graph = new PipelineGraph();
-        var open = new List<NodeDefinition> { Add(graph, "FolderInput", new { path = folders[0] }) };
+        var open = new List<NodeDefinition> { Add(graph, "FolderInput", new { path = folders[0], recursive = true }) };
         if (random.Next(2) == 0)
         {
             open.Add(Add(graph, "FolderInput", new { path = folders[1] }));
@@ -52,6 +60,8 @@ internal static class RandomMovePipeline
             mode = index == 0 || random.Next(2) == 0 ? "move" : "copy",
             overwrite = random.Next(2) == 0,
             enableBackup = random.Next(3) == 0,
+            preserveStructure = random.Next(2) == 0,
+            sourceBasePath = folders[0],
         }))];
         foreach (NodeDefinition output in outputs)
         {
@@ -63,7 +73,26 @@ internal static class RandomMovePipeline
             Wire(graph, [feed], outputs[random.Next(outputs.Length)], 1, random);
         }
 
+        if (random.Next(3) == 0)
+        {
+            await RunBeforeAsync(graph, folders[..2], stagingRoot, random);
+        }
+
         return graph;
+    }
+
+    /// <summary>Runs the pipeline for real and puts some of the inputs it took away or changed back.</summary>
+    private static async Task RunBeforeAsync(PipelineGraph graph, string[] inputs, string stagingRoot, Random random)
+    {
+        var before = inputs.SelectMany(folder => Directory.GetFiles(folder, "*", SearchOption.AllDirectories)).Order(StringComparer.Ordinal).ToDictionary(path => path, File.ReadAllBytes, StringComparer.Ordinal);
+        await new PipelineRunner(NodeRegistry.CreateDefault(NullLoggerFactory.Instance), NullLogger<PipelineRunner>.Instance, stagingRoot: stagingRoot).RunAsync(graph);
+        foreach ((string path, byte[] content) in before)
+        {
+            if (random.Next(2) == 0)
+            {
+                await File.WriteAllBytesAsync(path, content);
+            }
+        }
     }
 
     private static async Task FillAsync(string folder, int count, Random random)
@@ -71,6 +100,11 @@ internal static class RandomMovePipeline
         for (int i = 0; i < count; i++)
         {
             string path = Path.Combine(folder, Names[random.Next(Names.Length)]);
+            if (Directory.Exists(path))
+            {
+                continue;
+            }
+
             if (path.EndsWith(".png", StringComparison.Ordinal) && random.Next(3) > 0)
             {
                 TestFileFactory.CreateTestPng(path, 40, 40);

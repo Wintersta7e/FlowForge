@@ -327,6 +327,8 @@ public class MovedOriginalTests
 
         public bool MovesOriginals => _inner.MovesOriginals;
 
+        public string? ReplacesFilesIn => _inner.ReplacesFilesIn;
+
         public void Configure(IDictionary<string, JsonElement> config)
         {
             _copies = string.Equals(config["mode"].GetString(), "copy", StringComparison.Ordinal);

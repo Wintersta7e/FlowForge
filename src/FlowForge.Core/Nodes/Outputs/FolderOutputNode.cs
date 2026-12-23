@@ -44,6 +44,8 @@ public class FolderOutputNode : IOutputNode
 
     public bool MovesOriginals => string.Equals(_mode, "move", StringComparison.Ordinal);
 
+    public string? ReplacesFilesIn => _overwrite ? _path : null;
+
     public void Configure(IDictionary<string, JsonElement> config)
     {
         if (!config.TryGetValue("path", out JsonElement pathElement) ||

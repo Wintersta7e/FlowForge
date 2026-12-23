@@ -37,7 +37,7 @@ Versions 1.0.0–2.0.0 were tagged and released at the time; those tags and rele
 
 ### Added
 
-- **A dry run says which originals a `move` deletes** — each original's log says that it would be deleted, that it would be kept and why, or that this depends on files a dry run does not open. The CLI summary and its JSON count them (`originalsToDelete`, `originalsUndecided`).
+- **A dry run says which originals a `move` deletes** — each original's log says that it would be deleted, that it would be kept and why, that the run replaces it with another file, or that this depends on files a dry run does not open. The CLI summary and its JSON count them (`originalsToDelete`, `originalsUndecided`).
 - **A sample pipeline with branches** — `samples/photo-versions.ffpipe` turns one folder of photos into full-size copies, a web size and thumbnails.
 - **Screenshots of the running app** — the pictures in `screenshots/` are rendered from the app itself, and `scripts/update-screenshots.sh` renders them again. The 2.0.0 entry "Screenshots refreshed" below was about design renders, not pictures of the app.
 
@@ -48,6 +48,7 @@ Versions 1.0.0–2.0.0 were tagged and released at the time; those tags and rele
 
 ### Fixed
 
+- **A file where a folder has to be is refused up front** — when Preserve Folder Structure needs a subfolder and a plain file has its name, the dry run reports the same failure as the real run; it used to promise a delivery.
 - **A dry run marks more of the names it cannot be sure of** — a name or number that depends on an earlier picture the real run may refuse was shown as certain.
 - **Two outputs that reach one folder by different paths no longer overwrite each other** — when one path ran through a link, both outputs could deliver the same name, and the second replaced the first, with `overwrite` off too; with `move` both originals were then deleted.
 - **A file that appears at the last moment is not replaced** — on Linux and macOS a delivery to a new name could replace a file another program had put there an instant before, with `overwrite` off too. On a file system without hard links, a very short moment remains.

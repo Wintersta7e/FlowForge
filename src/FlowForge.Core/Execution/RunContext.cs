@@ -53,6 +53,12 @@ public sealed class RunContext : IDisposable
     /// <summary>The run's one count of open branches.</summary>
     internal LineageCounter Lineages { get; }
 
+    /// <summary>
+    /// Dry run only: files that ended before every destination was claimed, and with them their originals. What becomes
+    /// of those depends on the claims still to come. Null once all are made.
+    /// </summary>
+    internal List<(FileJob Job, BranchEnd End)>? AwaitingClaims { get; set; } = [];
+
     /// <summary>Null when the user has no folder of their own to stage in.</summary>
     internal string? StagingRoot { get; }
 

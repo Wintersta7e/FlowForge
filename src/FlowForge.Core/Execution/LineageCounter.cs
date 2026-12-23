@@ -136,7 +136,7 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
             if (dryRun)
             {
                 return original.MoveAhead && original.Discoveries.TrueForAll(d => d.Live == 0)
-                    ? BranchEnd.Complete with { Forecast = Foresee(original) }
+                    ? BranchEnd.Complete with { Forecast = () => Foresee(original) }
                     : BranchEnd.Complete;
             }
 
@@ -240,17 +240,33 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
         original.Undecided |= terminal.PreviewMarker is not null || terminal.MayFailAtRun;
     }
 
-    /// <summary>What nobody can change comes first, then what the real run has yet to find out.</summary>
+    /// <summary>
+    /// What replaces the file comes first, whatever becomes of its branches; then what nobody can change, then what the
+    /// real run has yet to find out. Asked only once every claim is made.
+    /// </summary>
     private OriginalForecast Foresee(Original original)
     {
-        KeepReason keep = original.ForeseenKeep != KeepReason.None ? original.ForeseenKeep
-            : original.Keep ? KeepReason.LeftOut
-            : !original.Moved ? KeepReason.NotMoved
-            : original.MayBeTwoFiles ? KeepReason.MayBeAnotherFile
-            : original.Discoveries.Select(d => destinations.WhyKept(d.Path, d.Resolved)).FirstOrDefault(reason => reason != KeepReason.None);
-        bool undecided = keep == KeepReason.None
-            && (original.Undecided || original.Discoveries.Exists(d => destinations.MayBeClaimedAtRun(d.Resolved!)));
-        return new OriginalForecast(FilesOf(original), keep, undecided);
+        lock (_lock)
+        {
+            Replacement replacement = original.Discoveries
+                .Where(d => d.Resolved is not null)
+                .Select(d => destinations.ReplacementOf(d.Path, d.Resolved!))
+                .DefaultIfEmpty(Replacement.None)
+                .Max();
+            if (original.MayBeTwoFiles && replacement == Replacement.Certain)
+            {
+                replacement = Replacement.Possible;
+            }
+
+            KeepReason keep = original.ForeseenKeep != KeepReason.None ? original.ForeseenKeep
+                : original.Keep ? KeepReason.LeftOut
+                : !original.Moved ? KeepReason.NotMoved
+                : original.MayBeTwoFiles ? KeepReason.MayBeAnotherFile
+                : original.Discoveries.Select(d => destinations.WhyKept(d.Path, d.Resolved)).FirstOrDefault(reason => reason != KeepReason.None);
+            bool undecided = keep == KeepReason.None
+                && (original.Undecided || replacement == Replacement.Possible || original.Discoveries.Exists(d => destinations.MayBeClaimedAtRun(d.Resolved!)));
+            return new OriginalForecast(FilesOf(original), keep, undecided, replacement);
+        }
     }
 
     /// <summary>Several paths to one file are one delete, whatever their spelling.</summary>

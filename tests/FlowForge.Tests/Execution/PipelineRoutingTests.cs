@@ -449,6 +449,8 @@ public class PipelineRoutingTests
 
         public bool MovesOriginals => false;
 
+        public string? ReplacesFilesIn => null;
+
         public int Peak
         {
             get

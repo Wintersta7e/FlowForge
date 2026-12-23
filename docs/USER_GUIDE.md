@@ -273,8 +273,9 @@ Click **Dry Run** to simulate the pipeline; a dry run writes, moves and deletes 
 When an output is set to `move`, the dry run also says what the real run does with each original. Hover a file's row to read it; if a file has several results, the line is in the log of one of them:
 
 - **It would be deleted** — once every copy of it is in place, unless it changes before then or another program is still writing to it.
-- **It would be kept** — with the reason, for example that one of its results fails or that the run saves another file under its name.
-- **It may be deleted or kept** — that depends on files a dry run does not open: a picture the real run may not be able to read, or an existing file it has to compare first.
+- **It would be replaced** — the run saves a file with other content under its name. This happens only when `overwrite` is on and the output folder is the input folder or inside it.
+- **It would be kept** — with the reason, for example that one of its results fails.
+- **It may be deleted, replaced or kept** — the line names what is possible; that depends on files a dry run does not open: a picture the real run may not be able to read, or an existing file it has to compare first.
 
 ### Ignite (Run)
 
