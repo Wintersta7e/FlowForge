@@ -18,10 +18,10 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
     private readonly Dictionary<Guid, Discovery> _discoveryOf = [];
 
     /// <summary>
-    /// Keyed by the path resolved through links, so two paths to one file share an original, and ignoring case, so
-    /// two originals differing only in case share one too: a doubtful delete is skipped rather than made.
+    /// Keyed by the path resolved through links, so two paths to one file share an original. Paths that differ only in
+    /// case share a key, not an original: the disk tells whether they are one file.
     /// </summary>
-    private readonly Dictionary<string, Original> _originals = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, List<Original>> _originals = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Starts the count of one discovered file. Its path is resolved and its size and write time are noted now, so a
@@ -36,17 +36,7 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
         FileStamp? stamp = TryStamp(path);
         lock (_lock)
         {
-            // A path that cannot be resolved matches no other and is never deleted.
-            Original? original = null;
-            if (resolved is null || !_originals.TryGetValue(resolved, out original))
-            {
-                original = new Original();
-                if (resolved is not null)
-                {
-                    _originals[resolved] = original;
-                }
-            }
-
+            Original original = OriginalAt(resolved);
             var discovery = new Discovery(original, path, resolved, stamp) { Live = 1 };
             original.Discoveries.Add(discovery);
             original.MoveAhead |= moveAhead;
@@ -157,6 +147,57 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
     }
 
     /// <summary>
+    /// The original a resolved path leads to, new when no discovery led to it yet. Two spellings the disk cannot tell
+    /// apart share one that is never deleted, since the results of one say nothing about the other.
+    /// </summary>
+    private Original OriginalAt(string? resolved)
+    {
+        // A path that cannot be resolved matches no other and is never deleted.
+        if (resolved is null)
+        {
+            return new Original();
+        }
+
+        if (!_originals.TryGetValue(resolved, out List<Original>? variants))
+        {
+            variants = [];
+            _originals[resolved] = variants;
+        }
+
+        Original? known = variants.Find(o => o.Discoveries.Exists(d => string.Equals(d.Resolved, resolved, StringComparison.Ordinal)));
+        if (known is null)
+        {
+            foreach (Original variant in variants)
+            {
+                bool? same = TryIsSameFile(variant.Discoveries[0].Resolved!, resolved);
+                if (same is not false)
+                {
+                    variant.MayBeTwoFiles |= same is null;
+                    return variant;
+                }
+            }
+
+            known = new Original();
+            variants.Add(known);
+        }
+
+        return known;
+    }
+
+    /// <summary>Null when the disk does not tell.</summary>
+    private static bool? TryIsSameFile(string path, string other)
+    {
+        try
+        {
+            return PathGuard.IsSameFile(path, other);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// A branch that was already there keeps the original, whatever the others delivered. Otherwise every path that led
     /// to it must still allow the delete. One that no longer resolves as it did, or that a claim of this run names, keeps
     /// it silently; a changed size or write time keeps it and is reported, since another program was still writing it
@@ -166,9 +207,9 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
     {
         List<Discovery> discoveries = original.Discoveries;
         List<string> files = FilesOf(original);
-        if (original.AlreadyThere)
+        if (original.AlreadyThere || original.MayBeTwoFiles)
         {
-            return new BranchEnd(CompletesDiscovery: true, files, KeepReason.AlreadyThere);
+            return new BranchEnd(CompletesDiscovery: true, files, original.AlreadyThere ? KeepReason.AlreadyThere : KeepReason.MayBeAnotherFile);
         }
 
         if (!discoveries.TrueForAll(d => destinations.WhyKept(d.Path, d.Resolved) == KeepReason.None))
@@ -205,15 +246,17 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
         KeepReason keep = original.ForeseenKeep != KeepReason.None ? original.ForeseenKeep
             : original.Keep ? KeepReason.LeftOut
             : !original.Moved ? KeepReason.NotMoved
+            : original.MayBeTwoFiles ? KeepReason.MayBeAnotherFile
             : original.Discoveries.Select(d => destinations.WhyKept(d.Path, d.Resolved)).FirstOrDefault(reason => reason != KeepReason.None);
         bool undecided = keep == KeepReason.None
             && (original.Undecided || original.Discoveries.Exists(d => destinations.MayBeClaimedAtRun(d.Resolved!)));
         return new OriginalForecast(FilesOf(original), keep, undecided);
     }
 
-    /// <summary>Several paths to one file are one delete.</summary>
-    private static List<string> FilesOf(Original original) =>
-        [.. original.Discoveries.DistinctBy(d => d.Resolved, StringComparer.Ordinal).Select(d => d.Path)];
+    /// <summary>Several paths to one file are one delete, whatever their spelling.</summary>
+    private static List<string> FilesOf(Original original) => original.MayBeTwoFiles
+        ? [.. original.Discoveries.DistinctBy(d => d.Resolved, StringComparer.Ordinal).Select(d => d.Path)]
+        : [original.Discoveries[0].Path];
 
     /// <summary>The file's size and write time, or null when it is missing or cannot be read.</summary>
     private static FileStamp? TryStamp(string path)
@@ -237,13 +280,16 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
         public int Live { get; set; }
     }
 
-    /// <summary>One file on disk, whatever paths led to it.</summary>
+    /// <summary>One file on disk, whatever paths led to it; two only when <see cref="MayBeTwoFiles"/>.</summary>
     private sealed class Original
     {
         public List<Discovery> Discoveries { get; } = [];
 
         /// <summary>Set once by any branch that failed or was left out, and never cleared.</summary>
         public bool Keep { get; set; }
+
+        /// <summary>True when two spellings of a path led to it and nothing told whether they name one file.</summary>
+        public bool MayBeTwoFiles { get; set; }
 
         /// <summary>Set once by any branch whose destination already held its bytes, and never cleared.</summary>
         public bool AlreadyThere { get; set; }
