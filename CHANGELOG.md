@@ -51,6 +51,7 @@ Versions 1.0.0–2.0.0 were tagged and released at the time; those tags and rele
 - **A dry run marks more of the names it cannot be sure of** — a name or number that depends on an earlier picture the real run may refuse was shown as certain.
 - **Two outputs that reach one folder by different paths no longer overwrite each other** — when one path ran through a link, both outputs could deliver the same name; with `overwrite` and `move` on, the second replaced the first and both originals were deleted.
 - **A file that appears at the last moment is not replaced** — on Linux and macOS a delivery to a new name could replace a file another program had put there an instant before, with `overwrite` off too. On a file system without hard links, a very short moment remains.
+- **`move` tells `A.txt` from `a.txt`** — where a disk holds both as two files, delivering one of them deleted the other too, even when a filter had dropped it. Now each stays until its own results are saved; when the disk does not tell whether they are two files, both stay.
 - **`move` waits for both ways to a file** — a file that two Folder Inputs reach by two paths, one of them a link, was deleted before both had delivered it.
 - **Image Resize `dpi` means dots per inch for every source** — a picture that stored its resolution in another unit came out with a wrong value.
 - **CLI errors are one line** — a broken pipeline file or an unexpected error exits with 2, not 1, and a refused file prints its reason without a stack trace; `--verbose` shows the details.

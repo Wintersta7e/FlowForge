@@ -38,7 +38,16 @@ internal sealed partial record OriginalsForecast(
             said.TryAdd(original, verdict).Should().BeTrue("a dry run speaks once about '{0}'", original);
         }
 
-        string[] originals = [.. dry.Jobs.Select(j => PathGuard.ResolvePath(j.OriginalPath)).Distinct(StringComparer.Ordinal)];
+        // Two spellings of one path are one original, named the way the dry run named it.
+        var originals = new List<string>(said.Keys);
+        foreach (string path in dry.Jobs.Select(j => PathGuard.ResolvePath(j.OriginalPath)))
+        {
+            if (!originals.Exists(o => PathGuard.IsSameFile(o, path)))
+            {
+                originals.Add(path);
+            }
+        }
+
         ExecutionResult live = await runner.RunAsync(graph);
         return new OriginalsForecast(dry, live, said, originals.Where(o => !File.Exists(o)).ToHashSet(StringComparer.Ordinal));
     }

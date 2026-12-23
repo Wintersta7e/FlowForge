@@ -21,6 +21,8 @@ public class PipelineRunner
     // A transform step reports its progress at its start, after every this many jobs and at its end.
     private const int StageReportInterval = 25;
 
+    private const string MayBeOneFile = "another file's name differs only in letter case, and the disk does not tell whether they are one file";
+
     private readonly NodeRegistry _registry;
     private readonly ILogger<PipelineRunner> _logger;
     private readonly int _maxConcurrency;
@@ -706,6 +708,10 @@ public class PipelineRunner
                     _logger.LogInformation("Move: kept original {Path}: one of its results was already there", original);
                     job.NodeLog.Add($"Move: kept original '{Path.GetFileName(original)}': one of its results was already there");
                     break;
+                case KeepReason.MayBeAnotherFile:
+                    _logger.LogWarning("Move: kept original {Path}: another file's name differs from it only in letter case, and they may be one file", original);
+                    job.NodeLog.Add($"Move: kept original '{Path.GetFileName(original)}': {MayBeOneFile}");
+                    break;
                 default:
                     throw new UnreachableException($"No rule for {end.Keep}.");
             }
@@ -750,6 +756,7 @@ public class PipelineRunner
         string? kept = forecast.Keep switch
         {
             KeepReason.None => null,
+            KeepReason.MayBeAnotherFile => MayBeOneFile,
             KeepReason.Failed => "one of its results fails",
             KeepReason.AlreadyThere => "one of its results is already there",
             KeepReason.NotReplaced => "a file with the name of one of its results is already there and is not replaced",

@@ -1,8 +1,8 @@
 namespace FlowForge.Core.Execution;
 
 /// <summary>
-/// Why an original stays. A real run reports <see cref="Changed"/> and <see cref="AlreadyThere"/>; a dry run foresees
-/// every other one too.
+/// Why an original stays. A real run reports <see cref="Changed"/>, <see cref="AlreadyThere"/> and <see cref="MayBeAnotherFile"/>;
+/// a dry run foresees every other one but the first.
 /// </summary>
 internal enum KeepReason
 {
@@ -14,6 +14,9 @@ internal enum KeepReason
 
     /// <summary>A branch found its file already there; nothing is deleted on the strength of a comparison.</summary>
     AlreadyThere,
+
+    /// <summary>Another original differs from it only in letter case, and nothing tells whether they are one file.</summary>
+    MayBeAnotherFile,
 
     /// <summary>A branch of it fails.</summary>
     Failed,
