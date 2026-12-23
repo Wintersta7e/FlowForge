@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -101,6 +102,21 @@ public sealed class ReadingsTests
     }
 
     [AvaloniaFact]
+    public void IdleConsole_SeparatesThePidFromTheCaption()
+    {
+        using var session = VisualSession.Open(_output);
+        Border separator = session.ById<Border>("ConsoleSeparator");
+
+        PixelRect pid = session.BoundsInWindow(session.ById<TextBlock>("ConsolePid"));
+        PixelRect line = session.BoundsInWindow(separator);
+        PixelRect caption = session.BoundsInWindow(session.ById<TextBlock>("ConsoleIdleCaption"));
+
+        _output.WriteLine($"[idle] pid={pid} separator={line} caption={caption}");
+        separator.IsEffectivelyVisible.Should().BeTrue();
+        line.X.Should().BeInRange(pid.Right + 10, caption.X - 10, "the line stands between them with room on both sides");
+    }
+
+    [AvaloniaFact]
     public void DemoConsole_ShowsDemoStateWithoutReadings()
     {
         using var session = VisualSession.Open(_output);
@@ -124,6 +140,7 @@ public sealed class ReadingsTests
             caption.IsEffectivelyVisible.Should().BeTrue();
             caption.Text.Should().Be("// demo — no files touched");
             idleCaption.IsEffectivelyVisible.Should().BeFalse("the idle caption gives way to the demo caption");
+            session.ById<Border>("ConsoleSeparator").IsEffectivelyVisible.Should().BeFalse("there is no pid to set apart");
             readings.Should().OnlyContain(r => !r.Value, "a demo touches no files, so it has no process, count or throughput to show");
         }
         finally

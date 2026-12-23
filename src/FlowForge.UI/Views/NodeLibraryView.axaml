@@ -11,7 +11,7 @@
     <UserControl.DataTemplates>
         <!-- Operation row -->
         <DataTemplate x:DataType="vm:NodeLibraryItemViewModel">
-            <Border Margin="10,0,10,3"
+            <Border Margin="19,0,4,3"
                     Padding="7,7"
                     CornerRadius="2"
                     Cursor="Hand"
@@ -55,7 +55,7 @@
                     <StackPanel Grid.Column="1"
                                 Orientation="Vertical"
                                 VerticalAlignment="Center"
-                                Margin="10,0,0,0">
+                                Margin="8,0,0,0">
                         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Bottom">
                             <TextBlock Text="{Binding DisplayName}"
                                        FontFamily="{DynamicResource MwSerif}"
@@ -133,6 +133,12 @@
                       Padding="0,0,0,16"
                       Background="Transparent"
                       BorderThickness="0">
+                <TreeView.Styles>
+                    <!-- A row opens nothing: without the room kept for its arrow it fits the library's width. -->
+                    <Style Selector="TreeViewItem:empty /template/ Panel#PART_ExpandCollapseChevronContainer">
+                        <Setter Property="IsVisible" Value="False" />
+                    </Style>
+                </TreeView.Styles>
                 <TreeView.ItemTemplate>
                     <TreeDataTemplate x:DataType="vm:NodeLibraryGroupViewModel"
                                       ItemsSource="{Binding Items}">

@@ -71,8 +71,31 @@ public sealed class JobPageViewModelTests
         resize.Config["width"].GetInt32().Should().Be(1600);
         resize.Config["height"].GetInt32().Should().Be(1600);
         web.Text.Should().Be("1600x");
-        web.Problem.Should().Be("Whole numbers only. The pipeline keeps 1600.");
+        web.Problem.Should().Be("Whole numbers only. It stays 1600.");
         vm.JobPage.WrittenFolders[1].What.Should().Be("at most 1600 px, quality 80");
+
+        web.Text = string.Empty;
+        web.Text = "x";
+
+        web.Problem.Should().Be("Whole numbers only. It stays empty.");
+    }
+
+    [AvaloniaFact]
+    public async Task Text_refused_in_the_inspector_does_not_wait_behind_the_page()
+    {
+        using MainWindowFixture fixture = await OpenAsync(Versions);
+        MainWindowViewModel vm = fixture.ViewModel;
+        vm.EditStepsCommand.Execute(null);
+        vm.Editor.SelectedNode = vm.Editor.Nodes.First(IsType("ImageResize"));
+        ConfigFieldViewModel width = vm.Properties.Fields.Single(field => string.Equals(field.Key, "width", StringComparison.Ordinal));
+        width.Value = "12x";
+        vm.UndoCommand.CanExecute(null).Should().BeTrue();
+
+        vm.BackToPageCommand.Execute(null);
+
+        width.Value.Should().Be("2048");
+        width.HasError.Should().BeFalse();
+        vm.UndoCommand.CanExecute(null).Should().BeFalse("there is nothing on the page to undo");
     }
 
     [AvaloniaFact]

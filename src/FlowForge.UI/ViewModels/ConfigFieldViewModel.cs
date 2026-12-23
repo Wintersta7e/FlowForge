@@ -17,6 +17,9 @@ public partial class ConfigFieldViewModel : ViewModelBase
     private readonly IDialogService _dialogService;
     private readonly Action<IUndoableCommand>? _onConfigChanged;
 
+    // Set while the box is put back to what the pipeline holds, which is not an edit.
+    private bool _showing;
+
     [ObservableProperty]
     private string? _value;
 
@@ -55,19 +58,34 @@ public partial class ConfigFieldViewModel : ViewModelBase
         DefaultValue = field.DefaultValue;
         Tooltip = field.Description;
 
+        _value = HeldText();
+    }
+
+    /// <summary>Puts text the pipeline never took back to what the pipeline holds. The box stays, and so does its focus.</summary>
+    internal void DropRefusedText()
+    {
+        if (!HasError)
+        {
+            return;
+        }
+
+        _showing = true;
+        Value = HeldText();
+        _showing = false;
+        ErrorText = null;
+        HasError = false;
+    }
+
+    private string? HeldText()
+    {
         if (_configDictionary.TryGetValue(Key, out JsonElement element))
         {
-            _value = SettingText.Show(element);
+            return SettingText.Show(FieldType, element);
         }
-        else if (FieldType == ConfigFieldType.Bool && DefaultValue is not null
-                 && bool.TryParse(DefaultValue, out bool defaultBool))
-        {
-            _value = defaultBool ? "True" : "False";
-        }
-        else
-        {
-            _value = DefaultValue;
-        }
+
+        return FieldType == ConfigFieldType.Bool && bool.TryParse(DefaultValue, out bool standard)
+            ? standard ? "True" : "False"
+            : DefaultValue;
     }
 
     // The path fields' "..." button. A chosen path goes through Value, so it is one undoable
@@ -86,11 +104,16 @@ public partial class ConfigFieldViewModel : ViewModelBase
 
     partial void OnValueChanged(string? value)
     {
+        if (_showing)
+        {
+            return;
+        }
+
         if (!SettingText.TryRead(FieldType, value, out JsonElement? setting))
         {
-            if (FieldType == ConfigFieldType.Int)
+            if (FieldType is ConfigFieldType.Int or ConfigFieldType.JsonArray)
             {
-                ErrorText = SettingText.NotANumber(_configDictionary, Key);
+                ErrorText = SettingText.Refused(FieldType, _configDictionary, Key);
             }
 
             HasError = true;
@@ -102,6 +125,12 @@ public partial class ConfigFieldViewModel : ViewModelBase
         bool keyExisted = _configDictionary.TryGetValue(Key, out JsonElement oldElement);
         if (setting is { } newElement)
         {
+            // Refused text taken back again: the pipeline has held this value all along.
+            if (keyExisted && JsonElement.DeepEquals(oldElement, newElement))
+            {
+                return;
+            }
+
             _configDictionary[Key] = newElement;
             _onConfigChanged?.Invoke(new ChangeConfigCommand(
                 _configDictionary, Key, oldElement, newElement, keyExisted,

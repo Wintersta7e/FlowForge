@@ -186,11 +186,18 @@
                 </StackPanel>
 
                 <Border Grid.Column="3"
+                        AutomationProperties.AutomationId="ConsoleSeparator"
                         Width="1" Height="20"
                         Background="{DynamicResource MwIronDark}"
                         VerticalAlignment="Center"
-                        Margin="16,0"
-                        IsVisible="{Binding IsRunning}" />
+                        Margin="16,0">
+                    <Border.IsVisible>
+                        <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                            <Binding Path="!IsDemo" />
+                            <Binding Path="IsRunning" />
+                        </MultiBinding>
+                    </Border.IsVisible>
+                </Border>
 
                 <!-- Running: count + progress bar + throughput -->
                 <Grid Grid.Column="4"
@@ -251,7 +258,6 @@
                 <TextBlock Grid.Column="4"
                            AutomationProperties.AutomationId="ConsoleIdleCaption"
                            Text="{Binding IdleCaption}"
-                           Margin="16,0,0,0"
                            FontFamily="{DynamicResource MwMono}"
                            FontSize="11"
                            Foreground="{DynamicResource MwAsh}"

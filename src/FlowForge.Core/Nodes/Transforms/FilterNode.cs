@@ -41,7 +41,7 @@ public class FilterNode : ITransformNode
 
     public static IReadOnlyList<ConfigField> ConfigSchema { get; } = new[]
     {
-        new ConfigField("conditions", ConfigFieldType.MultiLine, Label: "Conditions (JSON)", Required: true,
+        new ConfigField("conditions", ConfigFieldType.JsonArray, Label: "Conditions (JSON)", Required: true,
             Placeholder: "[{\"field\":\"extension\",\"operator\":\"equals\",\"value\":\".jpg\"}]",
             Description: "JSON array of conditions; a file must meet all of them, the rest are skipped. Fields: extension, filename, size, createdAt, modifiedAt. Operators: equals, notequals, contains, startswith, endswith, greaterthan, lessthan, matches. With greaterthan and lessthan, a size is a number of bytes or a number with KB, MB or GB (10MB), and a date is written 2026-05-01 or 2026-05-01T14:30"),
     };
@@ -157,7 +157,7 @@ public class FilterNode : ITransformNode
         return Task.FromResult(Enumerable.Empty<FileJob>());
     }
 
-    /// <summary>The array itself, or the array a text value holds: the app saved its text box as text.</summary>
+    /// <summary>The array itself, or the array a text value holds: older builds of the app saved their text box as text.</summary>
     private static bool TryGetArray(JsonElement element, out JsonElement array)
     {
         array = element;

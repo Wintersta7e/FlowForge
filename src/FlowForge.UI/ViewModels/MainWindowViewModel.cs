@@ -97,7 +97,7 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>Whether the pipeline has a page to go back to.</summary>
     public bool HasPage => Editor.Page is not null;
 
-    public string UndoToolTip => Editor.UndoRedo.UndoDescription is { } step ? $"Undo {step} (Ctrl+Z)" : "Undo (Ctrl+Z)";
+    public string UndoToolTip => Properties.HasRefusedText ? "Undo typing (Ctrl+Z)" : Editor.UndoRedo.UndoDescription is { } step ? $"Undo {step} (Ctrl+Z)" : "Undo (Ctrl+Z)";
     public string RedoToolTip => Editor.UndoRedo.RedoDescription is { } step ? $"Redo {step} (Ctrl+Y)" : "Redo (Ctrl+Y)";
 
     /// <summary>True while the pipeline differs from what was last saved, as far as the undo history can tell.</summary>
@@ -144,6 +144,7 @@ public partial class MainWindowViewModel : ViewModelBase
         Editor = editor;
         NodeLibrary = new NodeLibraryViewModel();
         Properties = new PropertiesViewModel(dialogService);
+        Properties.PropertyChanged += OnPropertiesPropertyChanged;
         ExecutionLog = new ExecutionLogViewModel(_registry);
         JobPage = new JobPageViewModel(editor, _registry, dialogService);
 
@@ -248,12 +249,25 @@ public partial class MainWindowViewModel : ViewModelBase
         }
     }
 
-    // Text the pipeline never took cannot be seen from the canvas, so it does not wait on the page.
+    // Text the pipeline never took cannot be seen from the other side, so it waits neither on the page nor in the inspector.
     partial void OnIsPageOpenChanged(bool value)
     {
-        if (!value)
+        if (value)
+        {
+            Properties.DropRefusedText();
+        }
+        else
         {
             JobPage.DropUnreadAnswers();
+        }
+    }
+
+    private void OnPropertiesPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (string.Equals(args.PropertyName, nameof(PropertiesViewModel.HasRefusedText), StringComparison.Ordinal))
+        {
+            UndoCommand.NotifyCanExecuteChanged();
+            OnPropertyChanged(nameof(UndoToolTip));
         }
     }
 
@@ -286,9 +300,14 @@ public partial class MainWindowViewModel : ViewModelBase
     private void EditSteps()
     {
         IsPageOpen = false;
+        ShowWholePipelineOnce();
+    }
+
+    // Posted: the canvas has no size before the window has laid it out.
+    private void ShowWholePipelineOnce()
+    {
         if (!_canvasShown)
         {
-            // Posted: the canvas has no size before the window has laid it out.
             Dispatcher.UIThread.Post(FitFirstTime, DispatcherPriority.Background);
         }
     }
@@ -296,7 +315,7 @@ public partial class MainWindowViewModel : ViewModelBase
     // Back on the page before the canvas was laid out, there is nothing to fit yet; the next time counts as the first.
     private void FitFirstTime()
     {
-        if (!IsPageOpen && !_canvasShown)
+        if (!IsPageOpen && !_canvasShown && Editor.HasNodes)
         {
             _canvasShown = true;
             Editor.RequestFitToScreen();
@@ -311,9 +330,13 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         _previewedSetup = null;
         ExecutionLog.Clear();
-        _canvasShown = !HasPage;
+        _canvasShown = false;
         IsPageOpen = HasPage;
         SizePanel(forResults: false);
+        if (!HasPage)
+        {
+            ShowWholePipelineOnce();
+        }
     }
 
     private void OnUndoRedoStateChanged(object? sender, EventArgs e)
@@ -765,10 +788,14 @@ public partial class MainWindowViewModel : ViewModelBase
     [RelayCommand(CanExecute = nameof(CanUndo))]
     private void Undo()
     {
-        Editor.Undo();
+        // Text the pipeline never took is the last thing typed: it goes first, and the last good value is back.
+        if (!Properties.DropRefusedText())
+        {
+            Editor.Undo();
+        }
     }
 
-    private bool CanUndo() => Editor.UndoRedo.CanUndo;
+    private bool CanUndo() => Editor.UndoRedo.CanUndo || Properties.HasRefusedText;
 
     [RelayCommand(CanExecute = nameof(CanRedo))]
     private void Redo()
