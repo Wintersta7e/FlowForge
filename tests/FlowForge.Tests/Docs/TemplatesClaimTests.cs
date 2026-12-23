@@ -23,8 +23,7 @@ public class TemplatesClaimTests
         var expected = new List<string> { "| Template | Nodes |", "|---|---|" };
         foreach (PipelineTemplate template in PipelineTemplateLibrary.Templates)
         {
-            IEnumerable<string> chain = ClaimCheck.TopologicalTypeKeys(template.Graph).Select(registry.GetDisplayName);
-            expected.Add($"| {template.Name} | {string.Join(" → ", chain)} |");
+            expected.Add($"| {template.Name} | {string.Join("<br>", ClaimCheck.BranchChains(template.Graph, registry.GetDisplayName))} |");
         }
 
         string paste = string.Join(Environment.NewLine, [StartMarker, .. expected, EndMarker]);

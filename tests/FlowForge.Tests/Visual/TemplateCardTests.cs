@@ -14,7 +14,7 @@ using Xunit.Abstractions;
 namespace FlowForge.Tests.Visual;
 
 /// <summary>
-/// The empty canvas's template cards: one per library template, each showing that template's
+/// The empty canvas's template cards: one per library template that asks for a card, each showing that template's
 /// title, description and station count, inside the canvas pane, and loading it when clicked.
 /// </summary>
 [Collection(VisualCollection.Name)]
@@ -28,7 +28,7 @@ public sealed class TemplateCardTests
     public void TemplateCards_MatchLibraryAndLoadOnClick()
     {
         using var session = VisualSession.Open(_output);
-        IReadOnlyList<PipelineTemplate> templates = PipelineTemplateLibrary.Templates;
+        var templates = PipelineTemplateLibrary.Templates.Where(t => t.OnStartScreen).ToList();
         IReadOnlyList<TemplateCardViewModel> cards = session.ViewModel.Editor.TemplateCards;
         session.RenderUntil(() => session.TemplateCards().Count == templates.Count, "template cards laid out");
         List<Button> shown = session.TemplateCards();
@@ -60,7 +60,7 @@ public sealed class TemplateCardTests
     public void TemplateCards_FitCanvasPane(int width, int height, bool bringIntoView)
     {
         using var session = VisualSession.Open(_output, new Size(width, height));
-        int templates = PipelineTemplateLibrary.Templates.Count;
+        int templates = PipelineTemplateLibrary.Templates.Count(t => t.OnStartScreen);
         session.RenderUntil(() => session.TemplateCards().Count == templates, "template cards laid out");
 
         session.TemplateCardsOutsideCanvas(bringIntoView).Should().BeEmpty("every template card lies inside the canvas pane");
@@ -73,7 +73,7 @@ public sealed class TemplateCardTests
     public void Canvas_hint_shows_only_once_the_canvas_has_stations(int width, int height)
     {
         using var session = VisualSession.Open(_output, new Size(width, height));
-        session.RenderUntil(() => session.TemplateCards().Count == PipelineTemplateLibrary.Templates.Count, "template cards laid out");
+        session.RenderUntil(() => session.TemplateCards().Count == PipelineTemplateLibrary.Templates.Count(t => t.OnStartScreen), "template cards laid out");
         TextBlock hint = session.ById<TextBlock>("CanvasHint");
         _output.WriteLine($"empty: hint visible={hint.IsEffectivelyVisible}");
         hint.IsEffectivelyVisible.Should().BeFalse("the hint does not show through the empty state");

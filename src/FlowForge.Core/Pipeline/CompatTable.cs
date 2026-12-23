@@ -50,7 +50,7 @@ internal static class CompatTable
         + "that is not allowed, is now refused when the pipeline runs, naming it.";
 
     /// <summary>The built-in node types, for entries that apply to every node of a category.</summary>
-    private static readonly NodeRegistry BuiltInNodes = NodeRegistry.CreateDefault(NullLoggerFactory.Instance);
+    internal static readonly NodeRegistry BuiltInNodes = NodeRegistry.CreateDefault(NullLoggerFactory.Instance);
 
     internal static IReadOnlyList<CompatEntry> Entries { get; } =
     [

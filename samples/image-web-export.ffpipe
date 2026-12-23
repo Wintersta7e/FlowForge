@@ -9,37 +9,20 @@
       "id": "e888e291-bf34-41e1-b4d5-69d80c47331d",
       "typeKey": "FolderInput",
       "position": {
-        "x": 0,
-        "y": 0
+        "x": 100,
+        "y": 200
       },
       "config": {
         "path": "./input",
-        "filter": "*.jpg;*.png"
-      }
-    },
-    {
-      "id": "a5d49f76-bf3c-4a55-a5d8-1193f3caaff8",
-      "typeKey": "Filter",
-      "position": {
-        "x": 0,
-        "y": 0
-      },
-      "config": {
-        "conditions": [
-          {
-            "field": "extension",
-            "operator": "matches",
-            "value": "\\.(jpg|jpeg|png)$"
-          }
-        ]
+        "filter": "*.jpg;*.jpeg;*.png"
       }
     },
     {
       "id": "39f482d7-72dc-4749-b3d2-91926b411943",
       "typeKey": "ImageResize",
       "position": {
-        "x": 0,
-        "y": 0
+        "x": 350,
+        "y": 200
       },
       "config": {
         "width": 1920,
@@ -50,8 +33,8 @@
       "id": "be0d22b9-ee9f-43c1-8f2a-f71475cd324e",
       "typeKey": "ImageConvert",
       "position": {
-        "x": 0,
-        "y": 0
+        "x": 600,
+        "y": 200
       },
       "config": {
         "format": "webp"
@@ -61,8 +44,8 @@
       "id": "d2aa102c-ba8a-4e04-a520-124bfce03c90",
       "typeKey": "FolderOutput",
       "position": {
-        "x": 0,
-        "y": 0
+        "x": 850,
+        "y": 200
       },
       "config": {
         "path": "./output",
@@ -73,12 +56,6 @@
   "connections": [
     {
       "fromNode": "e888e291-bf34-41e1-b4d5-69d80c47331d",
-      "fromPin": "out",
-      "toNode": "a5d49f76-bf3c-4a55-a5d8-1193f3caaff8",
-      "toPin": "in"
-    },
-    {
-      "fromNode": "a5d49f76-bf3c-4a55-a5d8-1193f3caaff8",
       "fromPin": "out",
       "toNode": "39f482d7-72dc-4749-b3d2-91926b411943",
       "toPin": "in"

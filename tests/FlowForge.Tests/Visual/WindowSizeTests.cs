@@ -38,7 +38,7 @@ public sealed class WindowSizeTests
         TextBlock hudErrors = session.ById<TextBlock>("HudErrors");
         _output.WriteLine($"hud-errors visible={hudErrors.IsEffectivelyVisible}");
         hudErrors.IsEffectivelyVisible.Should().BeFalse("the run readouts do not show through the empty state's cards");
-        session.TemplateCards().Should().HaveCount(PipelineTemplateLibrary.Templates.Count);
+        session.TemplateCards().Should().HaveCount(PipelineTemplateLibrary.Templates.Count(t => t.OnStartScreen));
         session.TemplateCardsOutsideCanvas(bringIntoView: true).Should().BeEmpty("every template card scrolls fully into the canvas pane");
     }
 

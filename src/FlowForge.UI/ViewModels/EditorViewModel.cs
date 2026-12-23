@@ -27,13 +27,16 @@ public partial class EditorViewModel : ViewModelBase
     private string _graphName = "Untitled Pipeline";
     private bool _validitySuspended;
 
+    // The page as opened: a deleted station's targets come back from here with the station.
+    private PipelinePage? _openedPage;
+
     public ObservableCollection<PipelineNodeViewModel> Nodes { get; } = new();
     public bool HasNodes => Nodes.Count > 0;
     public ObservableCollection<PipelineConnectionViewModel> Connections { get; } = new();
     public PipelinePendingConnectionViewModel PendingConnection { get; }
     public UndoRedoManager UndoRedo { get; } = new();
 
-    /// <summary>One card per library template, shown on the empty canvas.</summary>
+    /// <summary>One card per library template that asks for one, shown on the empty canvas.</summary>
     public IReadOnlyList<TemplateCardViewModel> TemplateCards { get; }
 
     /// <summary>
@@ -47,6 +50,11 @@ public partial class EditorViewModel : ViewModelBase
     public event EventHandler? FitToScreenRequested;
 
     public void RequestFitToScreen() => FitToScreenRequested?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>
+    /// The pipeline's page, with only the targets whose station is still there; null when it has none, or no question is left.
+    /// </summary>
+    public PipelinePage? Page { get; private set; }
 
     private PipelineNodeViewModel? _selectedNode;
     public PipelineNodeViewModel? SelectedNode
@@ -81,7 +89,7 @@ public partial class EditorViewModel : ViewModelBase
     private static List<TemplateCardViewModel> BuildTemplateCards()
     {
         var cards = new List<TemplateCardViewModel>();
-        IReadOnlyList<PipelineTemplate> templates = PipelineTemplateLibrary.Templates;
+        var templates = PipelineTemplateLibrary.Templates.Where(template => template.OnStartScreen).ToList();
         for (int i = 0; i < templates.Count; i++)
         {
             PipelineTemplate template = templates[i];
@@ -108,8 +116,39 @@ public partial class EditorViewModel : ViewModelBase
 
     private void OnNodesGraphChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
+        RefreshPage();
         ShowValidity();
         GraphChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void RefreshPage()
+    {
+        if (_validitySuspended)
+        {
+            return;
+        }
+
+        PipelinePage? page = WithoutMissingTargets(_openedPage);
+        if (!ReferenceEquals(page, Page))
+        {
+            Page = page;
+            OnPropertyChanged(nameof(Page));
+        }
+    }
+
+    private PipelinePage? WithoutMissingTargets(PipelinePage? page)
+    {
+        var present = Nodes.Select(node => node.Id).ToHashSet();
+        if (page is null || page.Questions.All(q => q.Targets.All(t => present.Contains(t.Node))))
+        {
+            return page;
+        }
+
+        var questions = page.Questions
+            .Select(q => q with { Targets = q.Targets.Where(t => present.Contains(t.Node)).ToList() })
+            .Where(q => q.Targets.Count > 0)
+            .ToList();
+        return questions.Count > 0 ? page with { Questions = questions } : null;
     }
 
     private void OnConnectionsGraphChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -223,6 +262,7 @@ public partial class EditorViewModel : ViewModelBase
             Connections.Clear();
             SelectedNode = null;
             _graphName = "Untitled Pipeline";
+            _openedPage = null;
             UndoRedo.Clear();
         }
         finally
@@ -230,6 +270,7 @@ public partial class EditorViewModel : ViewModelBase
             _validitySuspended = false;
         }
 
+        RefreshPage();
         ShowValidity();
     }
 
@@ -247,6 +288,7 @@ public partial class EditorViewModel : ViewModelBase
             _validitySuspended = false;
         }
 
+        RefreshPage();
         ShowValidity();
         return droppedConnections;
     }
@@ -258,6 +300,7 @@ public partial class EditorViewModel : ViewModelBase
         Connections.Clear();
 
         _graphName = graph.Name;
+        _openedPage = graph.Page;
 
         int droppedConnections = 0;
 
@@ -309,7 +352,8 @@ public partial class EditorViewModel : ViewModelBase
         {
             Name = _graphName,
             Nodes = new List<NodeDefinition>(),
-            Connections = new List<Connection>()
+            Connections = new List<Connection>(),
+            Page = Page
         };
 
         foreach (PipelineNodeViewModel nodeVm in Nodes)

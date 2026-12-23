@@ -6,11 +6,13 @@ public static class PipelineTemplateLibrary
 {
     private static readonly string[] PhotoImportMetadataKeys = ["EXIF:DateTaken"];
 
+    /// <summary>Every template; those with a card come first, in the order of the cards.</summary>
     public static IReadOnlyList<PipelineTemplate> Templates { get; } = new[]
     {
+        PhotoVersions(),
+        ImageWebExport(),
         PhotoImportByDate(),
         BatchSequentialRename(),
-        ImageWebExport(),
         BulkImageCompress()
     };
 
@@ -60,10 +62,60 @@ public static class PipelineTemplateLibrary
         {
             Name = clone.Name,
             Nodes = newNodes,
-            Connections = newConnections
+            Connections = newConnections,
+            Page = template.Graph.Page is { } page ? PointedAt(page, idMap) : null
         };
 
         return clone;
+    }
+
+    // The same page, asking for settings of the copied nodes.
+    private static PipelinePage PointedAt(PipelinePage page, Dictionary<Guid, Guid> idMap) => page with
+    {
+        Questions = page.Questions
+            .Select(q => q with { Targets = q.Targets.Select(t => t with { Node = idMap[t.Node] }).ToList() })
+            .ToList(),
+    };
+
+    private static PipelineTemplate PhotoVersions()
+    {
+        // The image nodes write each of these back in its own format. HEIC is let in although they cannot open it:
+        // left out, such a photo would be missing without a word.
+        const string filter = "*.jpg;*.jpeg;*.png;*.webp;*.heic;*.heif";
+
+        // The source stands a little higher than the middle row, or the pipe to the first output would run behind a station.
+        NodeDefinition source = Node("FolderInput", new { path = "", filter }, 100, 190);
+        NodeDefinition full = Node("FolderOutput", new { path = "", mode = "copy" }, 1000, 100);
+        NodeDefinition webSize = Node("ImageResize", new { width = 2048, height = 2048, mode = "max" }, 400, 280);
+        NodeDefinition webQuality = Node("ImageCompress", new { quality = 80 }, 700, 280);
+        NodeDefinition web = Node("FolderOutput", new { path = "", mode = "copy" }, 1000, 280);
+        NodeDefinition thumbSize = Node("ImageResize", new { width = 400, height = 400, mode = "max" }, 400, 460);
+        NodeDefinition thumbs = Node("FolderOutput", new { path = "", mode = "copy" }, 1000, 460);
+
+        var graph = new PipelineGraph
+        {
+            Name = "Several versions",
+            Nodes = [source, full, webSize, webQuality, web, thumbSize, thumbs],
+            Page = new PipelinePage(
+                "Several versions",
+                "Copies every photo in one folder into three folders: full size, web size and thumbnails.",
+                [
+                    From(source),
+                    new PageQuestion("To", null, [new(full.Id, "path", "full"), new(web.Id, "path", "web"), new(thumbs.Id, "path", "thumbs")]),
+                    new PageQuestion("Web size", "px, longest side", [new(webSize.Id, "width"), new(webSize.Id, "height")]),
+                    new PageQuestion("Thumbnail size", "px, longest side", [new(thumbSize.Id, "width"), new(thumbSize.Id, "height")]),
+                ]),
+        };
+        Connect(graph, source, full);
+        Connect(graph, source, webSize, webQuality, web);
+        Connect(graph, source, thumbSize, thumbs);
+
+        return new PipelineTemplate(
+            "photo-versions",
+            "Several versions (full size, web size, thumbnails)",
+            "Several versions",
+            "One folder of photos into three: full size, web size, thumbnails.",
+            graph);
     }
 
     private static PipelineTemplate PhotoImportByDate()
@@ -75,6 +127,14 @@ public static class PipelineTemplateLibrary
             Node("RenamePattern", new { pattern = "{meta:EXIF:DateTaken}_{name}{ext}" }),
             Node("FolderOutput", new { path = "", mode = "copy" })
         );
+        graph.Page = new PipelinePage(
+            "Photo Import",
+            "Copies every photo and puts the date it was taken in front of its name.",
+            [
+                From(graph.Nodes[0]),
+                To(graph.Nodes[3]),
+                new PageQuestion("New name", "{meta:EXIF:DateTaken} is the date taken, {name} the old name, {ext} its ending", [new(graph.Nodes[2].Id, "pattern")]),
+            ]);
 
         return new PipelineTemplate(
             "photo-import-by-date",
@@ -92,6 +152,15 @@ public static class PipelineTemplateLibrary
             Node("RenamePattern", new { pattern = "{counter:000}{ext}", startIndex = 1 }),
             Node("FolderOutput", new { path = "", mode = "copy" })
         );
+        graph.Page = new PipelinePage(
+            "Batch Rename",
+            "Copies every file under a new, numbered name.",
+            [
+                From(graph.Nodes[0]),
+                To(graph.Nodes[2]),
+                new PageQuestion("New name", "{counter:000} is the number, {name} the old name, {ext} its ending", [new(graph.Nodes[1].Id, "pattern")]),
+                new PageQuestion("First number", null, [new(graph.Nodes[1].Id, "startIndex")]),
+            ]);
 
         return new PipelineTemplate(
             "batch-sequential-rename",
@@ -105,18 +174,19 @@ public static class PipelineTemplateLibrary
     {
         PipelineGraph graph = BuildLinearGraph(
             "Image Web Export (Resize + Convert to WebP)",
-            Node("FolderInput", new { path = "", filter = "*.jpg;*.png" }),
-            Node("Filter", new
-            {
-                conditions = new[]
-                {
-                    new { field = "extension", @operator = "equals", value = ".jpg" }
-                }
-            }),
+            Node("FolderInput", new { path = "", filter = "*.jpg;*.jpeg;*.png" }),
             Node("ImageResize", new { width = 1920, mode = "max" }),
             Node("ImageConvert", new { format = "webp" }),
             Node("FolderOutput", new { path = "", mode = "copy" })
         );
+        graph.Page = new PipelinePage(
+            "Web Export",
+            "Copies every JPEG and PNG photo as a WebP file in a size fit for a web page.",
+            [
+                From(graph.Nodes[0]),
+                To(graph.Nodes[3]),
+                new PageQuestion("Width", "px, at most", [new(graph.Nodes[1].Id, "width")]),
+            ]);
 
         return new PipelineTemplate(
             "image-web-export",
@@ -130,14 +200,7 @@ public static class PipelineTemplateLibrary
     {
         PipelineGraph graph = BuildLinearGraph(
             "Bulk Image Compress",
-            Node("FolderInput", new { path = "", filter = "*.jpg" }),
-            Node("Filter", new
-            {
-                conditions = new[]
-                {
-                    new { field = "extension", @operator = "equals", value = ".jpg" }
-                }
-            }),
+            Node("FolderInput", new { path = "", filter = "*.jpg;*.jpeg" }),
             Node("ImageCompress", new { quality = 80 }),
             Node("FolderOutput", new { path = "", mode = "copy" })
         );
@@ -147,10 +210,15 @@ public static class PipelineTemplateLibrary
             "Bulk Image Compress",
             "Compress",
             "Recompresses JPEGs at quality 80.",
-            graph);
+            graph,
+            OnStartScreen: false);
     }
 
-    private static NodeDefinition Node(string typeKey, object config)
+    private static PageQuestion From(NodeDefinition source) => new("From", null, [new(source.Id, "path")]);
+
+    private static PageQuestion To(NodeDefinition output) => new("To", null, [new(output.Id, "path")]);
+
+    private static NodeDefinition Node(string typeKey, object config, double x = 0, double y = 0)
     {
         string json = JsonSerializer.Serialize(config);
         using var doc = JsonDocument.Parse(json);
@@ -161,6 +229,7 @@ public static class PipelineTemplateLibrary
         return new NodeDefinition
         {
             TypeKey = typeKey,
+            Position = new CanvasPosition(x, y),
             Config = configDict
         };
     }
@@ -173,15 +242,20 @@ public static class PipelineTemplateLibrary
             graph.Nodes.Add(node);
         }
 
-        for (int i = 0; i < nodes.Length - 1; i++)
+        Connect(graph, nodes);
+        return graph;
+    }
+
+    // Connects each node to the next one.
+    private static void Connect(PipelineGraph graph, params NodeDefinition[] chain)
+    {
+        for (int i = 0; i < chain.Length - 1; i++)
         {
             graph.Connections.Add(new Connection
             {
-                FromNode = nodes[i].Id,
-                ToNode = nodes[i + 1].Id
+                FromNode = chain[i].Id,
+                ToNode = chain[i + 1].Id
             });
         }
-
-        return graph;
     }
 }

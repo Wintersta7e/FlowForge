@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using FlowForge.Core.Execution;
 using FlowForge.Core.Pipeline;
 using FlowForge.Core.Pipeline.Templates;
+using FlowForge.Tests.Docs;
 using FlowForge.Tests.Helpers;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -14,13 +15,13 @@ public partial class SamplePipelineTests
 {
     private const string SamplesReadme = "samples/README.md";
     private const string NodesPrefix = "- **Nodes:** ";
-    private const string ChainSeparator = " → ";
 
     private readonly ITestOutputHelper _output;
 
     public SamplePipelineTests(ITestOutputHelper output) => _output = output;
 
     [Theory]
+    [InlineData("photo-versions")]
     [InlineData("photo-import-by-date")]
     [InlineData("batch-sequential-rename")]
     [InlineData("image-web-export")]
@@ -102,7 +103,7 @@ public partial class SamplePipelineTests
 
             failures.AddRange(graph.LoadNotices.Select(n => $"{name}: notice {n.Code}"));
 
-            List<string> chains = BranchChains(graph, k => registry.IsRegistered(k) ? registry.GetDisplayName(k) : k);
+            List<string> chains = ClaimCheck.BranchChains(graph, k => registry.IsRegistered(k) ? registry.GetDisplayName(k) : k);
             if (!documented.TryGetValue(name, out (int Line, List<string> Chains) doc))
             {
                 failures.Add($"{SamplesReadme}: {name}: no heading");
@@ -146,6 +147,23 @@ public partial class SamplePipelineTests
 
         _output.WriteLine($"[claims] sample-chains scanned={documented.Count} mismatches={chainMismatches}");
         failures.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task No_two_stations_of_a_sample_share_a_place()
+    {
+        string[] files = Directory.GetFiles(RepoRoot.Combine("samples"), "*.ffpipe").Order(StringComparer.Ordinal).ToArray();
+        List<string> stacked = [];
+        foreach (string file in files)
+        {
+            PipelineGraph graph = await PipelineSerializer.LoadAsync(file);
+            stacked.AddRange(graph.Nodes.GroupBy(n => n.Position).Where(g => g.Count() > 1)
+                .Select(g => $"{Path.GetFileName(file)}: {g.Count()} stations at ({g.Key.X}, {g.Key.Y})"));
+        }
+
+        _output.WriteLine($"[samples] laid out scanned={files.Length} stacks={stacked.Count}");
+        files.Should().NotBeEmpty();
+        stacked.Should().BeEmpty();
     }
 
     [Fact]
@@ -217,41 +235,6 @@ public partial class SamplePipelineTests
         catch (Exception ex)
         {
             return ex.Message;
-        }
-    }
-
-    /// <summary>
-    /// Returns every path from a node without inputs to a node without outputs, as display names joined by
-    /// <see cref="ChainSeparator"/>: one chain per branch. A path that runs into a cycle is left out.
-    /// </summary>
-    private static List<string> BranchChains(PipelineGraph graph, Func<string, string> displayName)
-    {
-        List<string> chains = [];
-        foreach (NodeDefinition node in graph.Nodes.Where(n => graph.Connections.All(c => c.ToNode != n.Id)))
-        {
-            Walk(node, []);
-        }
-
-        return chains;
-
-        void Walk(NodeDefinition node, List<NodeDefinition> before)
-        {
-            if (before.Contains(node))
-            {
-                return;
-            }
-
-            List<NodeDefinition> path = [.. before, node];
-            var next = graph.Connections.Where(c => c.FromNode == node.Id).ToList();
-            if (next.Count == 0)
-            {
-                chains.Add(string.Join(ChainSeparator, path.Select(n => displayName(n.TypeKey))));
-            }
-
-            foreach (Connection connection in next)
-            {
-                Walk(graph.Nodes.Single(n => n.Id == connection.ToNode), path);
-            }
         }
     }
 

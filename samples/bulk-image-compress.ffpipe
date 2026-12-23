@@ -9,8 +9,8 @@
       "id": "26842d57-e462-4a40-a1c8-296b7825256f",
       "typeKey": "FolderInput",
       "position": {
-        "x": 0,
-        "y": 0
+        "x": 100,
+        "y": 200
       },
       "config": {
         "path": "./input",
@@ -21,8 +21,8 @@
       "id": "64144a7b-6b7d-46b7-8c0e-eb90fc64cf09",
       "typeKey": "Filter",
       "position": {
-        "x": 0,
-        "y": 0
+        "x": 350,
+        "y": 200
       },
       "config": {
         "conditions": [
@@ -38,8 +38,8 @@
       "id": "31b25377-661a-4262-9ed9-1fdeb9c4ec98",
       "typeKey": "ImageCompress",
       "position": {
-        "x": 0,
-        "y": 0
+        "x": 600,
+        "y": 200
       },
       "config": {
         "quality": 80
@@ -49,8 +49,8 @@
       "id": "1199db15-ff04-4292-bf62-9c68a25d340d",
       "typeKey": "FolderOutput",
       "position": {
-        "x": 0,
-        "y": 0
+        "x": 850,
+        "y": 200
       },
       "config": {
         "path": "./output",

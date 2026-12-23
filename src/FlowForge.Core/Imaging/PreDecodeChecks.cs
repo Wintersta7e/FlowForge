@@ -12,6 +12,8 @@ internal static class PreDecodeChecks
 {
     internal const long MaxFileSizeBytes = 500L * 1024 * 1024;
 
+    private static readonly string[] HeicExtensions = [".heic", ".heif"];
+
     /// <summary>Fails the job when <paramref name="targetFormat"/>, the format the node would write, is null.</summary>
     internal static bool FailIfTargetUnresolved(FileJob job, string typeKey, string? targetFormat, string detail, ILogger logger)
     {
@@ -34,6 +36,19 @@ internal static class PreDecodeChecks
         }
 
         Fail(job, typeKey, $"File too large ({length / (1024 * 1024)} MB, max 500 MB).", logger);
+        return true;
+    }
+
+    /// <summary>Fails the job when the file it reads is a HEIC photo by its name; no node here can decode one.</summary>
+    internal static bool FailIfHeic(FileJob job, string typeKey, ILogger logger)
+    {
+        string extension = Path.GetExtension(job.ContentPath);
+        if (!HeicExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        Fail(job, typeKey, "HEIC photos cannot be opened; export them as JPEG first.", logger);
         return true;
     }
 

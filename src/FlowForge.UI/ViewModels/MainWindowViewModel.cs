@@ -299,6 +299,38 @@ public partial class MainWindowViewModel : ViewModelBase
         await _settingsManager.SaveAsync(_appSettings);
     }
 
+    // Reads the file and puts it on the canvas; throws what reading it throws.
+    private async Task ShowFileAsync(string path)
+    {
+        PipelineGraph graph = await PipelineSerializer.LoadAsync(path, CancellationToken.None);
+        LayOutStackedNodes(graph);
+        int droppedConnections = Editor.LoadGraph(graph, _registry);
+        CurrentFilePath = path;
+        SetTitle($"FlowForge - {Path.GetFileNameWithoutExtension(path)}");
+        Editor.UndoRedo.MarkSavePoint();
+        await TrackRecentPipelineAsync(path);
+
+        if (droppedConnections > 0)
+        {
+            ExecutionLog.Summary = $"Loaded with {droppedConnections} dropped connection(s).";
+        }
+    }
+
+    // A pipeline written without places has every station on one spot: they get a row of their own.
+    // Any other arrangement is someone's, and stays.
+    private static void LayOutStackedNodes(PipelineGraph graph)
+    {
+        if (graph.Nodes.Select(node => node.Position).Distinct().Count() != 1 || graph.Nodes.Count < 2)
+        {
+            return;
+        }
+
+        for (int i = 0; i < graph.Nodes.Count; i++)
+        {
+            graph.Nodes[i].Position = new CanvasPosition(100 + (i * 250), 200);
+        }
+    }
+
     [RelayCommand]
     private async Task OpenRecentAsync(string path)
     {
@@ -309,17 +341,7 @@ public partial class MainWindowViewModel : ViewModelBase
 
         try
         {
-            PipelineGraph graph = await PipelineSerializer.LoadAsync(path, CancellationToken.None);
-            int droppedConnections = Editor.LoadGraph(graph, _registry);
-            CurrentFilePath = path;
-            SetTitle($"FlowForge - {Path.GetFileNameWithoutExtension(path)}");
-            Editor.UndoRedo.MarkSavePoint();
-            await TrackRecentPipelineAsync(path);
-
-            if (droppedConnections > 0)
-            {
-                ExecutionLog.Summary = $"Loaded with {droppedConnections} dropped connection(s).";
-            }
+            await ShowFileAsync(path);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -377,17 +399,7 @@ public partial class MainWindowViewModel : ViewModelBase
 
         try
         {
-            PipelineGraph graph = await PipelineSerializer.LoadAsync(path, CancellationToken.None);
-            int droppedConnections = Editor.LoadGraph(graph, _registry);
-            CurrentFilePath = path;
-            SetTitle($"FlowForge - {Path.GetFileNameWithoutExtension(path)}");
-            Editor.UndoRedo.MarkSavePoint();
-            await TrackRecentPipelineAsync(path);
-
-            if (droppedConnections > 0)
-            {
-                ExecutionLog.Summary = $"Loaded with {droppedConnections} dropped connection(s).";
-            }
+            await ShowFileAsync(path);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -579,12 +591,7 @@ public partial class MainWindowViewModel : ViewModelBase
         {
             PipelineGraph graph = PipelineTemplateLibrary.CreateFromTemplate(templateId);
 
-            // Spread nodes horizontally so they don't stack at (0,0)
-            for (int i = 0; i < graph.Nodes.Count; i++)
-            {
-                graph.Nodes[i].Position = new CanvasPosition(100 + (i * 250), 200);
-            }
-
+            LayOutStackedNodes(graph);
             Editor.LoadGraph(graph, _registry);
             CurrentFilePath = null;
             SetTitle($"FlowForge - {graph.Name ?? "Untitled"}");

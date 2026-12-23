@@ -10,7 +10,8 @@ namespace FlowForge.Tests.Helpers;
 /// Every shipped sample (<c>sample/&lt;stem&gt;</c>) and template (<c>template/&lt;id&gt;</c>), plus one chain
 /// through every node type (<see cref="AllNodeChain"/>), loaded against one fixture tree: inputs read
 /// <c>&lt;root&gt;/input</c>, outputs write <c>&lt;root&gt;/output</c>; a sample's output that writes a
-/// subfolder of <c>./output</c> keeps that subfolder, so the branches of a sample never share a folder.
+/// subfolder of <c>./output</c> keeps that subfolder, and a template's page gives each output its own, so the
+/// branches of a row never share a folder.
 /// </summary>
 public static class PreviewPipelineRows
 {
@@ -63,6 +64,13 @@ public static class PreviewPipelineRows
             return BuildAllNodeChain(root);
         }
 
+        if (row.StartsWith(TemplatePrefix, StringComparison.Ordinal) && PipelineTemplateLibrary.CreateFromTemplate(row[TemplatePrefix.Length..]) is { Page: not null } template)
+        {
+            Answer(template, "From", Path.Combine(root, "input"));
+            Answer(template, "To", Path.Combine(root, "output"));
+            return template;
+        }
+
         PipelineGraph graph = row.StartsWith(SamplePrefix, StringComparison.Ordinal)
             ? await PipelineSerializer.LoadAsync(RepoRoot.Combine("samples", row[SamplePrefix.Length..] + ".ffpipe"))
             : PipelineTemplateLibrary.CreateFromTemplate(row[TemplatePrefix.Length..]);
@@ -81,6 +89,16 @@ public static class PreviewPipelineRows
         }
 
         return graph;
+    }
+
+    /// <summary>Sets what the page's question <paramref name="label"/> asks for to a folder, as the page does.</summary>
+    public static void Answer(PipelineGraph graph, string label, string folder)
+    {
+        foreach (PageTarget target in graph.Page!.Questions.Single(q => string.Equals(q.Label, label, StringComparison.Ordinal)).Targets)
+        {
+            string path = target.Subfolder is { } subfolder ? Path.Combine(folder, subfolder) : folder;
+            graph.Nodes.Single(n => n.Id == target.Node).Config[target.Key] = JsonSerializer.SerializeToElement(path);
+        }
     }
 
     /// <summary>

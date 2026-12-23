@@ -80,7 +80,8 @@ public class ImageConvertNode : ITransformNode
         ct.ThrowIfCancellationRequested();
 
         // Configure refused every format without an encoder, so the target always resolves.
-        if (PreDecodeChecks.FailIfTooLarge(job, TypeKey, _logger))
+        if (PreDecodeChecks.FailIfHeic(job, TypeKey, _logger)
+            || PreDecodeChecks.FailIfTooLarge(job, TypeKey, _logger))
         {
             return new[] { job };
         }
