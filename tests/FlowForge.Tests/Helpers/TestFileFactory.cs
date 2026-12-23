@@ -1,3 +1,4 @@
+using System.Numerics;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 
@@ -42,6 +43,56 @@ public static class TestFileFactory
 
         using var image = new Image<Rgba32>(width, height, Color.CornflowerBlue);
         image.SaveAsBmp(filePath);
+    }
+
+    /// <summary>
+    /// Creates a JPEG landscape: a sky that fades towards the horizon, a sun and two ranges of hills.
+    /// <paramref name="seed"/>, 1 to 5, moves the sun and the hills and changes the light.
+    /// </summary>
+    public static void CreatePhoto(string filePath, int width, int height, int seed)
+    {
+        string? dir = Path.GetDirectoryName(filePath);
+        if (dir != null)
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        var skyTop = new Vector3(60, 110 + (10 * seed), 180);
+        var skyLow = new Vector3(250, 220 - (10 * seed), 150 + (10 * seed));
+        var farHill = new Vector3(90, 110, 120);
+        var nearHill = new Vector3(40, 70 + (5 * seed), 45);
+        float horizon = height * 0.62f;
+        var sun = new Vector2(width * (0.1f + (0.15f * seed)), height * 0.35f);
+        float sunRadius = Math.Min(width, height) * 0.06f;
+
+        using var image = new Image<Rgb24>(width, height);
+        image.ProcessPixelRows(accessor =>
+        {
+            for (int y = 0; y < accessor.Height; y++)
+            {
+                Span<Rgb24> row = accessor.GetRowSpan(y);
+                for (int x = 0; x < row.Length; x++)
+                {
+                    float turn = (float)x / width * MathF.Tau;
+                    float farEdge = horizon + (height * 0.06f * MathF.Sin((turn * 1.5f) + seed));
+                    float nearEdge = horizon + (height * (0.16f + (0.05f * MathF.Sin(turn + (seed * 2)))));
+                    var colour = Vector3.Lerp(skyTop, skyLow, Math.Min(1, y / horizon));
+                    float glow = sunRadius / Math.Max(sunRadius, Vector2.Distance(sun, new Vector2(x, y)));
+                    colour = Vector3.Lerp(colour, new Vector3(255, 244, 214), glow * glow);
+                    if (y > nearEdge)
+                    {
+                        colour = nearHill * (1 - (0.5f * (y - nearEdge) / height));
+                    }
+                    else if (y > farEdge)
+                    {
+                        colour = farHill;
+                    }
+
+                    row[x] = new Rgb24((byte)colour.X, (byte)colour.Y, (byte)colour.Z);
+                }
+            }
+        });
+        image.SaveAsJpeg(filePath);
     }
 
     /// <summary>Creates multiple test images in a directory.</summary>

@@ -407,6 +407,18 @@ internal sealed class VisualSession : IDisposable
         RenderUntil(() => Stations().Count == ViewModel.Editor.Nodes.Count, "template stations laid out");
     }
 
+    // Expands the library groups with these names, or every group when none is given.
+    public void ExpandLibraryGroups(params string[] names)
+    {
+        foreach (TreeViewItem item in Window.GetVisualDescendants().OfType<TreeViewItem>())
+        {
+            if (item.DataContext is NodeLibraryGroupViewModel group && (names.Length == 0 || names.Contains(group.Category, StringComparer.Ordinal)))
+            {
+                item.IsExpanded = true;
+            }
+        }
+    }
+
     // The empty canvas's template card buttons, in display order.
     public List<Button> TemplateCards() =>
         Window.GetVisualDescendants().OfType<Button>()

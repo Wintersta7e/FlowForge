@@ -91,6 +91,10 @@ internal static class VisualFrames
 
     public const string CanvasMultiSelect = "canvas-multiselect";
 
+    public const string ReadmeEditor = "readme-editor";
+
+    public const string ReadmeRun = "readme-run";
+
     internal const string InspectorPrefix = "inspector-";
 
     public static IReadOnlyList<string> Ids { get; } = typeof(VisualFrames)
@@ -101,8 +105,12 @@ internal static class VisualFrames
         .Order(StringComparer.Ordinal)
         .ToList();
 
-    // Frames another change copies into the repository's screenshots; none yet.
-    public static IReadOnlySet<string> Published { get; } = new HashSet<string>(StringComparer.Ordinal);
+    // Frames scripts/update-screenshots.sh copies into screenshots/, each with its file name there.
+    public static IReadOnlyDictionary<string, string> Published { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [ReadmeEditor] = "editor-overview.png",
+        [ReadmeRun] = "run-results.png",
+    };
 
     public static string Inspector(string typeKey) => InspectorPrefix + typeKey;
 

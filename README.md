@@ -16,8 +16,11 @@ resizing, converting, and filtering files. Run from a desktop GUI or the command
 
 <br>
 
-<img src="screenshots/editor-overview.png" alt="The FlowForge visual pipeline editor" width="900">
-<br><sub>Design concept render — not a screenshot of the app.</sub>
+<img src="screenshots/editor-overview.png" alt="The photo sample open in the editor, with the settings of one Image Resize step on the right" width="900">
+<br><sub>The sample <code>photo-versions.ffpipe</code> in the editor.</sub>
+
+<img src="screenshots/run-results.png" alt="The same pipeline after a run, with one result line per written file" width="900">
+<br><sub>The same sample after a run over four photos: three files written for each.</sub>
 
 </div>
 
