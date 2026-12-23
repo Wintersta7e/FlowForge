@@ -22,12 +22,12 @@ public class FolderOutputNode : IOutputNode
     {
         new ConfigField("path", ConfigFieldType.FolderPath, Label: "Output Folder", Required: true, Description: "Destination folder for processed files"),
         new ConfigField("mode", ConfigFieldType.Select, Label: "Mode", DefaultValue: "copy",
-            Options: new[] { "copy", "move" }, Description: "copy: leave the input files unchanged unless the output folder is the input folder or inside it with overwrite on, move: delete each input file once every delivery of it succeeded"),
+            Options: new[] { "copy", "move" }, Description: "copy: leave the input files unchanged unless the output folder is the input folder or inside it with overwrite on, move: delete each input file once every delivery of it succeeded; the output folder must already exist, and an input file that changes during the run or that another program is still writing is kept"),
         new ConfigField("overwrite", ConfigFieldType.Bool, Label: "Overwrite Existing", DefaultValue: "false", Description: "Replace existing files at destination"),
         new ConfigField("preserveStructure", ConfigFieldType.Bool, Label: "Preserve Folder Structure", DefaultValue: "false", Description: "Recreate source folder hierarchy in output"),
         new ConfigField("sourceBasePath", ConfigFieldType.FolderPath, Label: "Source Base Path", Description: "Root path for computing relative subdirectories"),
         new ConfigField("enableBackup", ConfigFieldType.Bool, Label: "Backup Before Overwrite", DefaultValue: "false",
-            Description: "Create a backup copy of existing destination files before overwriting"),
+            Description: "Create a backup copy of existing destination files before overwriting; an earlier backup is kept and the new one numbered"),
         new ConfigField("backupSuffix", ConfigFieldType.String, Label: "Backup Suffix", DefaultValue: ".bak",
             Description: "File extension appended to backup copies (e.g. .bak, .orig)"),
     };
@@ -39,6 +39,8 @@ public class FolderOutputNode : IOutputNode
     private string _sourceBasePath = string.Empty;
     private bool _enableBackup;
     private string _backupSuffix = ".bak";
+
+    private bool IsMove => string.Equals(_mode, "move", StringComparison.Ordinal);
 
     public void Configure(IDictionary<string, JsonElement> config)
     {
@@ -108,6 +110,7 @@ public class FolderOutputNode : IOutputNode
 
     public DestinationClaim? ClaimDestination(FileJob job, RunContext context)
     {
+        RefuseMoveToMissingFolder();
         string fileName = Path.GetFileName(job.CurrentPath);
         string destinationDir = _path;
 
@@ -175,14 +178,27 @@ public class FolderOutputNode : IOutputNode
             return;
         }
 
+        RefuseMoveToMissingFolder();
         string destinationDir = Path.GetDirectoryName(claim.Path) ?? _path;
         Directory.CreateDirectory(destinationDir);
         await DeliverAsync(job, claim, ct).ConfigureAwait(false);
 
         // The run deletes a moved original only once every delivery of it is in place.
-        context.Destinations.RecordDelivery(job.OriginalPath, byMove: string.Equals(_mode, "move", StringComparison.Ordinal));
+        context.Destinations.RecordDelivery(job.OriginalPath, byMove: IsMove);
         job.CurrentPath = claim.Path;
         job.NodeLog.Add($"FolderOutput: → '{claim.Path}' ({_mode})");
+    }
+
+    /// <summary>
+    /// A missing output folder may be a drive that is not connected. Creating it would deliver to the disk
+    /// under the mount point and then delete the originals.
+    /// </summary>
+    private void RefuseMoveToMissingFolder()
+    {
+        if (IsMove && !Directory.Exists(_path))
+        {
+            throw new DirectoryNotFoundException($"FolderOutput: output folder '{_path}' does not exist; 'move' never creates it. Create the folder or connect its drive.");
+        }
     }
 
     /// <summary>
@@ -202,6 +218,12 @@ public class FolderOutputNode : IOutputNode
                 await using (tempStream.ConfigureAwait(false))
                 {
                     await sourceStream.CopyToAsync(tempStream, ct).ConfigureAwait(false);
+                    if (IsMove)
+                    {
+                        // The original is deleted next, so a power cut must not leave the copy only in memory.
+                        await tempStream.FlushAsync(ct).ConfigureAwait(false);
+                        RandomAccess.FlushToDisk(tempStream.SafeFileHandle);
+                    }
                 }
             }
 
@@ -212,6 +234,11 @@ public class FolderOutputNode : IOutputNode
 
             if (claim.Kind == ClaimKind.ReplaceWithBackup)
             {
+                if (File.Exists(claim.BackupPath))
+                {
+                    throw new IOException($"FolderOutput: backup '{claim.BackupPath}' appeared during the run; refusing to replace it.");
+                }
+
                 File.Replace(tempPath, destinationPath, claim.BackupPath);
                 job.NodeLog.Add($"FolderOutput: Backed up '{destinationPath}' → '{claim.BackupPath}'");
             }

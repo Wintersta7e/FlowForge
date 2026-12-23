@@ -94,11 +94,12 @@ public sealed class DestinationRegistry
 
     /// <summary>
     /// Starts tracking one discovered original: one live branch, nothing delivered yet. The path is resolved
-    /// through links now, so a delete can later be refused when the path no longer names the file discovered.
+    /// through links and the file's size and write time are noted now, so a delete can later be refused when the
+    /// path no longer names the file discovered or the file changed.
     /// </summary>
     internal void RegisterOriginal(string originalPath)
     {
-        string? resolved = TryResolve(originalPath);
+        Discovery discovery = new(TryResolve(originalPath), TryStamp(originalPath));
         lock (_gate)
         {
             if (!_originals.TryGetValue(originalPath, out OriginalRecord? record))
@@ -107,7 +108,7 @@ public sealed class DestinationRegistry
                 _originals[originalPath] = record;
             }
 
-            record.Paths.TryAdd(originalPath, resolved);
+            record.Paths.TryAdd(originalPath, discovery);
             record.Live++;
         }
     }
@@ -137,11 +138,14 @@ public sealed class DestinationRegistry
 
     /// <summary>
     /// Ends one branch of the original. When it was the last, returns the originals to delete: only after
-    /// some delivery by a move output, with no branch failed, never one a claim of this run names, and never
-    /// one whose path now resolves elsewhere than when it was discovered.
+    /// some delivery by a move output, with no branch failed, never one a claim of this run names, never
+    /// one whose path now resolves elsewhere than when it was discovered, and never one whose size or write
+    /// time changed since: another program was still writing it, so the delivery may be incomplete. Those are
+    /// returned in <paramref name="changed"/>.
     /// </summary>
-    internal IReadOnlyList<string> CompleteBranch(string originalPath, bool failed)
+    internal IReadOnlyList<string> CompleteBranch(string originalPath, bool failed, out IReadOnlyList<string> changed)
     {
+        changed = [];
         lock (_gate)
         {
             if (!_originals.TryGetValue(originalPath, out OriginalRecord? record))
@@ -162,7 +166,11 @@ public sealed class DestinationRegistry
                 return [];
             }
 
-            return record.Paths.Where(entry => MayDelete(entry.Key, entry.Value)).Select(entry => entry.Key).ToList();
+            ILookup<bool, string> byUnchanged = record.Paths
+                .Where(entry => MayDelete(entry.Key, entry.Value.Resolved))
+                .ToLookup(entry => entry.Value.Stamp is { } stamp && stamp == TryStamp(entry.Key), entry => entry.Key);
+            changed = byUnchanged[false].ToList();
+            return byUnchanged[true].ToList();
         }
     }
 
@@ -209,7 +217,9 @@ public sealed class DestinationRegistry
     {
         if (IsClaimed(destinationPath))
         {
-            return new DestinationClaim(FirstFreeCandidate(destinationPath), ClaimKind.New, BackupPath: null);
+            string candidate = FirstFreeCandidate(destinationPath)
+                ?? throw new IOException($"'{destinationPath}' is already delivered in this run, and no free name was found after 10,000 tries.");
+            return new DestinationClaim(candidate, ClaimKind.New, BackupPath: null);
         }
 
         if (!IsAbsent(destinationPath))
@@ -230,6 +240,13 @@ public sealed class DestinationRegistry
                 throw new IOException($"'{destinationPath}' cannot be backed up to '{backupPath}': this run already delivers a file there.");
             }
 
+            // An earlier run's backup may hold the only copy of the user's file, so it is never replaced.
+            if (!IsAbsent(backupPath))
+            {
+                backupPath = FirstFreeCandidate(backupPath)
+                    ?? throw new IOException($"'{destinationPath}' cannot be backed up: no free backup name was found after 10,000 tries.");
+            }
+
             return new DestinationClaim(destinationPath, ClaimKind.ReplaceWithBackup, backupPath);
         }
 
@@ -242,6 +259,20 @@ public sealed class DestinationRegistry
         try
         {
             return PathGuard.ResolvePath(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The file's size and write time, or null when it is missing or cannot be read.</summary>
+    private static FileStamp? TryStamp(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            return info.Exists ? new FileStamp(info.Length, info.LastWriteTimeUtc) : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -280,7 +311,8 @@ public sealed class DestinationRegistry
         }
     }
 
-    private string FirstFreeCandidate(string destinationPath)
+    /// <summary>The first <c>_n</c> name beside the path that is neither claimed nor on disk, or null when none is free.</summary>
+    private string? FirstFreeCandidate(string destinationPath)
     {
         string directory = Path.GetDirectoryName(destinationPath) ?? string.Empty;
         string nameWithoutExtension = Path.GetFileNameWithoutExtension(destinationPath);
@@ -294,17 +326,22 @@ public sealed class DestinationRegistry
             }
         }
 
-        throw new IOException($"'{destinationPath}' is already delivered in this run, and no free name was found after 10,000 tries.");
+        return null;
     }
 
     private bool IsClaimed(string path) => _claimed.Contains(Path.GetFullPath(path));
 
     private void Add(string path) => _claimed.Add(Path.GetFullPath(path));
 
+    private readonly record struct FileStamp(long Length, DateTime LastWriteTimeUtc);
+
+    /// <summary>What a path was at discovery; each part is null when it could not be read.</summary>
+    private readonly record struct Discovery(string? Resolved, FileStamp? Stamp);
+
     private sealed class OriginalRecord
     {
-        /// <summary>Each spelling of the original, with its resolution at discovery (null when it could not be resolved).</summary>
-        public Dictionary<string, string?> Paths { get; } = new(StringComparer.Ordinal);
+        /// <summary>Each spelling of the original, with what it was at discovery.</summary>
+        public Dictionary<string, Discovery> Paths { get; } = new(StringComparer.Ordinal);
 
         public int Live { get; set; }
 

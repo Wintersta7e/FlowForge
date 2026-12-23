@@ -36,14 +36,15 @@ public class DestinationRegistryTests
             registry.RecordDelivery(original, byMove: true);
         }
 
-        // Other jobs' claims: one replaces an original and backs it up over a second, one names a third through a linked folder.
-        registry.Claim(input, replaced, overwrite: true, backupSuffix: ".bak").Kind.Should().Be(ClaimKind.ReplaceWithBackup);
+        // Other jobs' claims: one replaces an original, one names another through a linked folder. The backup takes
+        // a new name rather than the original already called .bak, so that one stays free to go.
+        registry.Claim(input, replaced, overwrite: true, backupSuffix: ".bak").BackupPath.Should().Be(Path.Combine(input, "replaced.txt_1.bak"));
         registry.Claim(alias, Path.Combine(alias, "aliased.txt"), overwrite: true, backupSuffix: null).Kind.Should().Be(ClaimKind.Replace);
 
-        var deleted = originals.SelectMany(original => registry.CompleteBranch(original, failed: false)).ToList();
+        var deleted = originals.SelectMany(original => registry.CompleteBranch(original, failed: false, out _)).ToList();
 
         _output.WriteLine($"[registry] deleted={string.Join(", ", deleted.Select(Path.GetFileName))}");
-        deleted.Should().Equal(free);
+        deleted.Should().Equal(backedUp, free);
     }
 
     [Fact]
@@ -58,7 +59,7 @@ public class DestinationRegistryTests
         registry.RecordDelivery(loop, byMove: true);
         registry.Claim(dir.OutputPath, Path.Combine(dir.OutputPath, "other.txt"), overwrite: false, backupSuffix: null);
 
-        IReadOnlyList<string> deleted = registry.CompleteBranch(loop, failed: false);
+        IReadOnlyList<string> deleted = registry.CompleteBranch(loop, failed: false, out _);
 
         _output.WriteLine($"[registry] deleted={deleted.Count}");
         deleted.Should().BeEmpty();
@@ -89,7 +90,7 @@ public class DestinationRegistryTests
             registry.RecordDelivery(original, byMove: true);
         }
 
-        int deleted = originals.Sum(original => registry.CompleteBranch(original, failed: false).Count);
+        int deleted = originals.Sum(original => registry.CompleteBranch(original, failed: false, out _).Count);
         stopwatch.Stop();
 
         _output.WriteLine($"[registry] originals={count} deleted={deleted} seconds={stopwatch.Elapsed.TotalSeconds:F2}");
