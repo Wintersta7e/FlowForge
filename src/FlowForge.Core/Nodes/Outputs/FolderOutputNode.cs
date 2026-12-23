@@ -146,7 +146,9 @@ public class FolderOutputNode : IOutputNode
 
         if (!string.Equals(claim.Path, destinationPath, StringComparison.Ordinal))
         {
-            job.NodeLog.Add($"FolderOutput: '{Path.GetFileName(destinationPath)}' is already delivered in this run; using '{Path.GetFileName(claim.Path)}'");
+            job.NodeLog.Add(claim.Kind == ClaimKind.AlreadyThere
+                ? $"FolderOutput: '{Path.GetFileName(destinationPath)}' belongs to another file; looked under '{Path.GetFileName(claim.Path)}'"
+                : $"FolderOutput: '{Path.GetFileName(destinationPath)}' is already delivered in this run; using '{Path.GetFileName(claim.Path)}'");
         }
 
         PathGuard.EnsureWithinDirectory(claim.Path, _path);

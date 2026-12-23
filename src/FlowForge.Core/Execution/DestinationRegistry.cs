@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Globalization;
 using FlowForge.Core.Models;
 using FlowForge.Core.Nodes.Base;
 
@@ -30,6 +32,17 @@ public sealed class DestinationRegistry
     /// whether the job that claims them gets that far.
     /// </summary>
     private readonly HashSet<string> _undecided = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The names found for jobs whose own name another file has, resolved. Another job may find its result there too.
+    /// </summary>
+    private readonly HashSet<string> _found = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// For each folder, the numbers of the <c>_n</c> names in it, by the name without the number. Read once: every claim
+    /// is made before the first delivery, so the run adds nothing to it.
+    /// </summary>
+    private readonly ConcurrentDictionary<string, ILookup<string, int>> _numbered = new(StringComparer.Ordinal);
 
     private readonly Lock _gate = new();
     private readonly bool _dryRun;
@@ -71,7 +84,9 @@ public sealed class DestinationRegistry
     /// <summary>
     /// Claims <paramref name="destinationPath"/>, or a <c>_n</c> name beside it when this run already claimed it: the
     /// first one that is free or already holds the job's bytes. A destination that holds them is claimed as
-    /// <see cref="ClaimKind.AlreadyThere"/>, whatever <paramref name="overwrite"/> says. Throws <see cref="IOException"/>
+    /// <see cref="ClaimKind.AlreadyThere"/>, whatever <paramref name="overwrite"/> says. When it holds something else and
+    /// a <c>_n</c> name beside it holds them, that one is claimed: an earlier run saved them there, and what is at the
+    /// destination may be all that is left of the file they clashed with. Throws <see cref="IOException"/>
     /// when the destination holds something else and <paramref name="overwrite"/> is off, or when it cannot be
     /// compared, and <see cref="InvalidOperationException"/> when the path runs through a link below
     /// <paramref name="outputRoot"/>. No lock is held while files are read.
@@ -189,6 +204,12 @@ public sealed class DestinationRegistry
     private async Task<Decision> DecideAsync(FileJob job, string destinationPath, bool overwrite, string? backupSuffix, CancellationToken ct)
     {
         NameState state = StateOf(destinationPath);
+        if (state == NameState.Claimed && IsFound(destinationPath)
+            && await CompareAsync(job, destinationPath, ct).ConfigureAwait(false) == Existing.SameBytes)
+        {
+            return new Decision(new DestinationClaim(destinationPath, ClaimKind.AlreadyThere, BackupPath: null)) { Shared = true };
+        }
+
         if (state != NameState.Free)
         {
             Decision beside = await FindNameBesideAsync(job, destinationPath, ct).ConfigureAwait(false)
@@ -214,11 +235,22 @@ public sealed class DestinationRegistry
             return new Decision(new DestinationClaim(destinationPath, ClaimKind.AlreadyThere, BackupPath: null));
         }
 
-        NameState backupState = overwrite && backupSuffix is not null ? StateOf(destinationPath + backupSuffix) : NameState.Free;
-        if (existing == Existing.Unknown && (!overwrite || backupState == NameState.Claimed))
+        (string? found, IReadOnlyList<string> possible) = await FindEarlierResultAsync(job, destinationPath, ct).ConfigureAwait(false);
+        if (found is not null)
         {
-            // A real run claims the name only when the bytes are the same, so a later job may still get it.
-            return new Decision(new DestinationClaim(destinationPath, ClaimKind.ComparedAtRun, BackupPath: null)) { NeverReplaces = true, Undecided = [destinationPath] };
+            return new Decision(new DestinationClaim(found, ClaimKind.AlreadyThere, BackupPath: null)) { Found = true };
+        }
+
+        bool comparedAtRun = existing == Existing.Unknown || possible.Count > 0;
+        NameState backupState = overwrite && backupSuffix is not null ? StateOf(destinationPath + backupSuffix) : NameState.Free;
+        if (comparedAtRun && (!overwrite || backupState == NameState.Claimed))
+        {
+            // A real run claims a name only when its bytes are the same, so a later job may still get it.
+            return new Decision(new DestinationClaim(destinationPath, ClaimKind.ComparedAtRun, BackupPath: null))
+            {
+                NeverReplaces = true,
+                Undecided = existing == Existing.Unknown ? [destinationPath, .. possible] : possible,
+            };
         }
 
         if (!overwrite)
@@ -227,7 +259,16 @@ public sealed class DestinationRegistry
         }
 
         string? backupPath = backupSuffix is null ? null : NameBackup(destinationPath, backupSuffix);
-        Decision decision = existing == Existing.Unknown
+        if (possible.Count > 0)
+        {
+            return new Decision(new DestinationClaim(destinationPath, ClaimKind.ComparedAtRun, BackupPath: null))
+            {
+                DependsOnOthers = true,
+                Undecided = [destinationPath, .. backupPath is null ? [] : new[] { backupPath }, .. possible],
+            };
+        }
+
+        Decision decision = comparedAtRun
             ? new Decision(new DestinationClaim(destinationPath, ClaimKind.ComparedAtRun, BackupPath: null)) { Undecided = backupPath is null ? [] : [backupPath] }
             : new Decision(new DestinationClaim(destinationPath, backupPath is null ? ClaimKind.Replace : ClaimKind.ReplaceWithBackup, backupPath));
 
@@ -304,6 +345,73 @@ public sealed class DestinationRegistry
     }
 
     /// <summary>
+    /// The lowest <c>_n</c> name beside an existing destination that already holds the job's bytes; numbers may be
+    /// missing, since the user may have taken files away. In a dry run, every name a comparison may find instead. Names
+    /// this run claimed belong to other files. The job's own original is no result of it, and where it is the
+    /// destination itself no other file took the name.
+    /// </summary>
+    private async Task<(string? Found, IReadOnlyList<string> Possible)> FindEarlierResultAsync(FileJob job, string destinationPath, CancellationToken ct)
+    {
+        var possible = new List<string>();
+        if (PathGuard.MayBeSameFile(job.OriginalPath, destinationPath))
+        {
+            return (null, possible);
+        }
+
+        string folder = Path.GetDirectoryName(destinationPath) ?? string.Empty;
+        ILookup<string, int> numbered = _numbered.GetOrAdd(folder, ListNumbered);
+        foreach (string name in numbered[Path.GetFileName(destinationPath)].Distinct().Order().Select(number => NameBeside(destinationPath, number)))
+        {
+            if (StateOf(name) == NameState.Claimed || !File.Exists(name) || PathGuard.IsLink(new FileInfo(name))
+                || PathGuard.MayBeSameFile(job.OriginalPath, name))
+            {
+                continue;
+            }
+
+            Existing existing = await CompareAsync(job, name, ct).ConfigureAwait(false);
+            if (existing == Existing.Different)
+            {
+                continue;
+            }
+
+            if (!_dryRun)
+            {
+                return (name, possible);
+            }
+
+            possible.Add(name);
+        }
+
+        return (null, possible);
+    }
+
+    /// <summary>The numbers of the names in a folder that a clash could have given, by the name that clashed.</summary>
+    private static ILookup<string, int> ListNumbered(string folder)
+    {
+        var numbered = new List<(string Name, int Number)>();
+        try
+        {
+            foreach (string path in Directory.EnumerateFiles(folder))
+            {
+                string stem = Path.GetFileNameWithoutExtension(path);
+                int underscore = stem.LastIndexOf('_');
+                string digits = stem[(underscore + 1)..];
+                if (underscore >= 0 && int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out int number)
+                    && number is > 0 and <= MaxSuffix && digits[0] != '0')
+                {
+                    numbered.Add((stem[..underscore] + Path.GetExtension(path), number));
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException($"'{folder}' could not be searched for files an earlier run saved there: {ex.Message}", ex);
+        }
+
+        return numbered.ToLookup(entry => entry.Name, entry => entry.Number, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// Whether the file at <paramref name="path"/> holds what this run would put there. Name and date prove nothing; a
     /// different size proves the opposite without reading.
     /// </summary>
@@ -345,6 +453,11 @@ public sealed class DestinationRegistry
     /// </summary>
     private bool TryRecord(Decision decision, bool mayNotArrive)
     {
+        if (decision.Shared)
+        {
+            return true;
+        }
+
         DestinationClaim claim = decision.Claim;
         string[] paths = claim.BackupPath is null ? [claim.Path] : [claim.Path, claim.BackupPath];
 
@@ -359,6 +472,11 @@ public sealed class DestinationRegistry
             }
 
             _undecided.UnionWith(undecided);
+            if (decision.Found)
+            {
+                _found.Add(targets[0]);
+            }
+
             for (int i = 0; i < paths.Length; i++)
             {
                 if (!undecided.Contains(targets[i], StringComparer.OrdinalIgnoreCase))
@@ -431,12 +549,30 @@ public sealed class DestinationRegistry
         }
     }
 
-    private static IEnumerable<string> NamesBeside(string path)
+    private static IEnumerable<string> NamesBeside(string path) =>
+        Enumerable.Range(1, MaxSuffix).Select(suffix => NameBeside(path, suffix));
+
+    private static string NameBeside(string path, int suffix) => Path.Combine(
+        Path.GetDirectoryName(path) ?? string.Empty,
+        string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileNameWithoutExtension(path)}_{suffix}{Path.GetExtension(path)}"));
+
+    /// <summary>Whether the claim on the name was made by a job that only found its result there.</summary>
+    private bool IsFound(string path)
     {
-        string directory = Path.GetDirectoryName(path) ?? string.Empty;
-        string nameWithoutExtension = Path.GetFileNameWithoutExtension(path);
-        string extension = Path.GetExtension(path);
-        return Enumerable.Range(1, MaxSuffix).Select(suffix => Path.Combine(directory, $"{nameWithoutExtension}_{suffix}{extension}"));
+        lock (_gate)
+        {
+            // The common answer when many files share one name, and it needs no walk through the path's links.
+            if (_found.Count == 0)
+            {
+                return false;
+            }
+        }
+
+        string target = PathGuard.ResolvePath(path);
+        lock (_gate)
+        {
+            return _found.Contains(target);
+        }
     }
 
     /// <summary>Whether this run claimed the name, under this path or under any other that leads to the same place.</summary>
@@ -473,6 +609,12 @@ public sealed class DestinationRegistry
         /// an earlier job gets as far as its claim.
         /// </summary>
         public bool DependsOnOthers { get; init; }
+
+        /// <summary>The job's own name holds another file, and its result was found under this one.</summary>
+        public bool Found { get; init; }
+
+        /// <summary>Another job found its result here, and this one's is the same: there is nothing left to record.</summary>
+        public bool Shared { get; init; }
 
         /// <summary>Dry run only: the file there is not replaced, whether it holds the same bytes or not.</summary>
         public bool NeverReplaces { get; init; }

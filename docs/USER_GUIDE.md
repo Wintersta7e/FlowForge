@@ -307,7 +307,7 @@ Files already there are left alone. When a file with the same name is in the out
 - **Different content, `overwrite` off** — the new file fails with a line that names the existing one, and the existing file stays.
 - **Different content, `overwrite` on** — the existing file is replaced, with a backup if you asked for one.
 
-Name, size and date alone never count as the same content. Two input files that got the names `x.jpg` and `x_1.jpg` the first time find both again.
+Name, size and date alone never count as the same content. Two input files that got the names `x.jpg` and `x_1.jpg` the first time find both again. This also holds when only the second one is left in the input folder: its result is found under `x_1.jpg`, and `x.jpg` is not touched, with `overwrite` on or off.
 
 With `move`, an original is kept when any of its results was already there. FlowForge deletes only originals whose results this run saved itself, so after a run that was stopped you may have to delete some originals yourself.
 
