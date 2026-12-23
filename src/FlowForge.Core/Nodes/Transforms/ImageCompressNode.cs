@@ -88,7 +88,8 @@ public class ImageCompressNode : ITransformNode
             return new[] { job };
         }
 
-        if (await BigTiffGuard.RejectIfBigTiffAsync(job, TypeKey, _logger, ct).ConfigureAwait(false))
+        if (await BigTiffGuard.RejectIfBigTiffAsync(job, TypeKey, _logger, ct).ConfigureAwait(false)
+            || await TiledFaxGuard.RejectIfTiledFaxAsync(job, TypeKey, _logger, ct).ConfigureAwait(false))
         {
             return new[] { job };
         }
