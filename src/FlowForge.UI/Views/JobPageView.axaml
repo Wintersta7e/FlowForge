@@ -13,10 +13,28 @@
         <Style Selector="Grid.jobPage">
             <Setter Property="Margin" Value="24,44,24,0" />
         </Style>
+        <Style Selector="Grid.pageHead">
+            <Setter Property="Margin" Value="0,0,0,22" />
+        </Style>
+        <Style Selector="Grid.pageRun">
+            <Setter Property="Margin" Value="24,26,24,14" />
+        </Style>
         <!-- Closer to the toolbar when the results panel or a small window leaves less height. -->
         <ContainerQuery Name="page" Query="max-height:540">
             <Style Selector="Grid.jobPage">
                 <Setter Property="Margin" Value="24,14,24,0" />
+            </Style>
+        </ContainerQuery>
+        <!-- With results below it in the smallest window: From and To stay in sight without scrolling. -->
+        <ContainerQuery Name="page" Query="max-height:330">
+            <Style Selector="Grid.jobPage">
+                <Setter Property="Margin" Value="24,6,24,0" />
+            </Style>
+            <Style Selector="Grid.pageHead">
+                <Setter Property="Margin" Value="0,0,0,10" />
+            </Style>
+            <Style Selector="Grid.pageRun">
+                <Setter Property="Margin" Value="24,10,24,8" />
             </Style>
         </ContainerQuery>
 
@@ -116,9 +134,9 @@
 
                     <!-- Title, sentence, and the way to the canvas -->
                     <Grid Grid.ColumnSpan="2"
+                          Classes="pageHead"
                           ColumnDefinitions="*,Auto"
-                          ColumnSpacing="24"
-                          Margin="0,0,0,22">
+                          ColumnSpacing="24">
                         <StackPanel Spacing="4">
                             <TextBlock Text="{Binding JobPage.Title}"
                                        AutomationProperties.HeadingLevel="1"
@@ -297,10 +315,10 @@
 
             <!-- Run: below the questions, and in sight however far they scroll -->
             <Grid Grid.Row="1"
+                  Classes="pageRun"
                   MaxWidth="1080"
                   ColumnDefinitions="Auto,Auto,*"
-                  ColumnSpacing="14"
-                  Margin="24,26,24,14">
+                  ColumnSpacing="14">
                 <Button Classes="ghost big"
                         AutomationProperties.AutomationId="PageDryRun"
                         Command="{Binding DryRunCommand}"

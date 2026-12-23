@@ -98,13 +98,13 @@
                     Margin="16,0" />
 
             <!-- 3. Open file: its folder, then its name, trimmed to the space the
-                 other groups leave; the full path on hover. -->
+                 other groups leave; the full path or name on hover. -->
             <Grid Grid.Column="3"
                   ColumnDefinitions="Auto,*"
                   VerticalAlignment="Center"
                   Background="Transparent"
                   AutomationProperties.AutomationId="ToolbarDocumentPath"
-                  ToolTip.Tip="{Binding CurrentFilePath}">
+                  ToolTip.Tip="{Binding DocumentToolTip}">
                 <TextBlock Grid.Column="0"
                            Text="{Binding DocumentFolder, StringFormat='/{0}/'}"
                            IsVisible="{Binding DocumentFolder, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"

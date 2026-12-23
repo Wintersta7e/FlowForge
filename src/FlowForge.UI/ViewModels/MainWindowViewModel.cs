@@ -25,9 +25,12 @@ public partial class MainWindowViewModel : ViewModelBase
     private const string DirtyMarker = " *";
     private const string UnnamedFile = "untitled.ffpipe";
 
-    // With the 6 px of the splitter above it the panel takes 164 of the window while idle, 278 with results to read.
-    private static readonly GridLength IdlePanel = new(158);
-    private static readonly GridLength ResultsPanel = new(272);
+    // Together with the splitter above it the panel takes 164 of the window while idle. With results to read it takes
+    // 278, but at most 34 % of the window's height, so that a low window still shows what the results are about.
+    private const double SplitterHeight = 6;
+    private const double IdlePanel = 164;
+    private const double ResultsPanel = 278;
+    private const double ResultsPanelShare = 0.34;
 
     private readonly NodeRegistry _registry;
     private readonly IDialogService _dialogService;
@@ -50,6 +53,8 @@ public partial class MainWindowViewModel : ViewModelBase
     // Set while the app changes the panel's height itself; any other change is the user's.
     private bool _sizingPanel;
     private bool _panelSizedByUser;
+    private bool _panelShowsResults;
+    private double _windowHeight = double.PositiveInfinity;
 
     public NodeRegistry Registry => _registry;
     private CancellationTokenSource? _cts;
@@ -57,6 +62,7 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DocumentName))]
     [NotifyPropertyChangedFor(nameof(DocumentFolder))]
+    [NotifyPropertyChangedFor(nameof(DocumentToolTip))]
     private string? _currentFilePath;
 
     /// <summary>
@@ -73,11 +79,12 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>What a pipeline without a file is called: a template has the name of its job.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DocumentName))]
+    [NotifyPropertyChangedFor(nameof(DocumentToolTip))]
     private string _unsavedFileName = UnnamedFile;
 
     /// <summary>The height of the results panel. The splitter writes it too, and a height set there stays.</summary>
     [ObservableProperty]
-    private GridLength _panelHeight = IdlePanel;
+    private GridLength _panelHeight = new(IdlePanel - SplitterHeight);
 
     public IReadOnlyList<RecentPipelineItem> RecentPipelineItems { get; private set; } = new List<RecentPipelineItem>();
 
@@ -103,6 +110,9 @@ public partial class MainWindowViewModel : ViewModelBase
     public string DocumentName => IsDirty ? PipelineName + DirtyMarker : PipelineName;
 
     private string PipelineName => CurrentFilePath is { } path ? Path.GetFileName(path) : UnsavedFileName;
+
+    /// <summary>What the toolbar may have to trim: the open file's full path, or the whole name of a pipeline never saved.</summary>
+    public string DocumentToolTip => CurrentFilePath ?? PipelineName;
 
     /// <summary>The name of the folder holding the open file; empty for a pipeline never saved.</summary>
     public string DocumentFolder => Path.GetFileName(Path.GetDirectoryName(CurrentFilePath)) ?? string.Empty;
@@ -249,15 +259,26 @@ public partial class MainWindowViewModel : ViewModelBase
 
     partial void OnPanelHeightChanged(GridLength value) => _panelSizedByUser |= !_sizingPanel;
 
-    private void SizePanel(GridLength height)
+    /// <summary>Tells how high the window is; a panel the user has not sized keeps its share of it.</summary>
+    internal void FitPanelTo(double windowHeight)
     {
+        _windowHeight = windowHeight;
+        SizePanel(_panelShowsResults);
+    }
+
+    private void SizePanel(bool forResults)
+    {
+        _panelShowsResults = forResults;
         if (_panelSizedByUser)
         {
             return;
         }
 
+        double height = forResults
+            ? Math.Max(IdlePanel, Math.Min(ResultsPanel, Math.Floor(_windowHeight * ResultsPanelShare)))
+            : IdlePanel;
         _sizingPanel = true;
-        PanelHeight = height;
+        PanelHeight = new GridLength(height - SplitterHeight);
         _sizingPanel = false;
     }
 
@@ -292,7 +313,7 @@ public partial class MainWindowViewModel : ViewModelBase
         ExecutionLog.Clear();
         _canvasShown = !HasPage;
         IsPageOpen = HasPage;
-        SizePanel(IdlePanel);
+        SizePanel(forResults: false);
     }
 
     private void OnUndoRedoStateChanged(object? sender, EventArgs e)
@@ -694,7 +715,7 @@ public partial class MainWindowViewModel : ViewModelBase
                 ExecutionLog.IsRunning = false;
                 if (IsPageOpen)
                 {
-                    SizePanel(ResultsPanel);
+                    SizePanel(forResults: true);
                 }
             });
             Interlocked.Exchange(ref _cts, null)?.Dispose();

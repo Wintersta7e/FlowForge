@@ -104,6 +104,10 @@ public sealed class ToolbarTests
         PrintSlot("untitled", session, slot);
         session.ShownText(slot).Should().Equal(["untitled.ffpipe"], "an untitled pipeline shows the default name and no folder");
         vm.DocumentFolder.Should().BeEmpty();
+        ToolTip.GetTip(slot).Should().Be("untitled.ffpipe", "a narrow toolbar trims this name too");
+        vm.UnsavedFileName = "several-versions.ffpipe";
+        ToolTip.GetTip(slot).Should().Be("several-versions.ffpipe");
+        vm.UnsavedFileName = "untitled.ffpipe";
 
         string name = string.Concat(Enumerable.Repeat("long-file-name-", 8))[..113] + ".ffpipe";
         string path = Path.Combine(session.Temp.Path, name);

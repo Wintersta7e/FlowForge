@@ -68,7 +68,7 @@ public sealed partial class JobPageViewModel : ViewModelBase
     {
         foreach (PageQuestionViewModel question in Questions)
         {
-            question.Refusal = question.CanAnswer ? ReasonFor(question, refusals) : null;
+            question.Refusal = question.CanAnswer ? question.ReasonIn(refusals) : null;
         }
 
         if (FirstProblem is null)
@@ -132,7 +132,7 @@ public sealed partial class JobPageViewModel : ViewModelBase
             // A mark set by a refused run goes once its reason has gone; no mark comes before a run was tried.
             if (question.Refusal is not null)
             {
-                question.Refusal = ReasonFor(question, refusals);
+                question.Refusal = question.ReasonIn(refusals);
             }
         }
 
@@ -145,9 +145,6 @@ public sealed partial class JobPageViewModel : ViewModelBase
 
         Note = $"{AboutDryRun} {OutputForecast.FateOfOriginals(graph)}";
     }
-
-    private static string? ReasonFor(PageQuestionViewModel question, IReadOnlyList<GraphIssue> refusals) =>
-        refusals.FirstOrDefault(question.IsAbout)?.Message;
 
     private static List<PageRowViewModel> InRows(IReadOnlyList<PageQuestionViewModel> questions)
     {

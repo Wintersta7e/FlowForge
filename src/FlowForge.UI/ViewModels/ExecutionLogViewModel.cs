@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FlowForge.Core.Execution;
@@ -172,11 +173,11 @@ public partial class ExecutionLogViewModel : ViewModelBase
         IsRunning = true;
     }
 
-    /// <summary>Empties the log and shows why the pipeline cannot run, one row per reason, on the Errors tab.</summary>
+    /// <summary>Empties the log and shows why the pipeline cannot run, one row per reason, on the Errors tab. Stations that wait for the same thing give one reason.</summary>
     public void ShowRefusals(IReadOnlyList<string> reasons)
     {
         StartOver();
-        string all = string.Join(Environment.NewLine, reasons);
+        string all = string.Join(Environment.NewLine, reasons.Distinct(StringComparer.Ordinal));
         Summary = $"Execution failed: {all}";
         RecordRunError(all);
         ShowErrors();

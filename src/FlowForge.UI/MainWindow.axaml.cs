@@ -16,6 +16,12 @@ public partial class MainWindow : Window
         Closing += OnClosing;
     }
 
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    {
+        base.OnSizeChanged(e);
+        (DataContext as MainWindowViewModel)?.FitPanelTo(e.NewSize.Height);
+    }
+
     // Every close waits for the view model's answer; a close while it is asking is ignored.
     private async void OnClosing(object? sender, WindowClosingEventArgs e)
     {
