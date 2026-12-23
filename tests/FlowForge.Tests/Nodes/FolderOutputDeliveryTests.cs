@@ -40,13 +40,19 @@ public class FolderOutputDeliveryTests
             source = $@"\\.\pipe\{name}";
         }
 
-        string destination = Path.Combine(output, Path.GetFileName(source));
+        string original = Path.Combine(dir.Path, "endless.bin");
+        await File.WriteAllTextAsync(original, "NEW");
+        string destination = Path.Combine(output, Path.GetFileName(original));
         await File.WriteAllBytesAsync(destination, PreviousBytes);
         FolderOutputNode node = CreateNode(new { path = output, overwrite = true });
-        var job = new FileJob { OriginalPath = source, CurrentPath = source, ContentPath = source };
+        var job = new FileJob { OriginalPath = original, CurrentPath = original, ContentPath = original };
+        RunContext context = TestRunContext.Live();
+        DestinationClaim? claim = await node.ClaimDestinationAsync(job, context);
 
+        // Only now: the claim asks for the size, and on Windows that question uses up the pipe's one connection.
+        job.ContentPath = source;
         cts.CancelAfter(TimeSpan.FromMilliseconds(300));
-        Exception? thrown = await Record.ExceptionAsync(() => ClaimAndConsumeAsync(node, job, TestRunContext.Live(), cts.Token));
+        Exception? thrown = await Record.ExceptionAsync(() => node.ConsumeAsync(job, claim, context, cts.Token));
         await writer;
         pipe?.Dispose();
 
