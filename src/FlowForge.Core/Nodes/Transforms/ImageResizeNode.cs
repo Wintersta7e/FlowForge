@@ -8,6 +8,7 @@ using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats;
 using SixLabors.ImageSharp.Formats.Tiff;
 using SixLabors.ImageSharp.Formats.Tiff.Constants;
+using SixLabors.ImageSharp.Metadata;
 using SixLabors.ImageSharp.Processing;
 
 namespace FlowForge.Core.Nodes.Transforms;
@@ -147,6 +148,8 @@ public class ImageResizeNode : ITransformNode
 
             if (_dpi.HasValue)
             {
+                // PNG and some JPEG files count per metre or centimetre; the number alone would keep that unit.
+                image.Metadata.ResolutionUnits = PixelResolutionUnit.PixelsPerInch;
                 image.Metadata.HorizontalResolution = _dpi.Value;
                 image.Metadata.VerticalResolution = _dpi.Value;
             }

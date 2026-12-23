@@ -155,6 +155,22 @@ public class PipelineCompatTests
         }
         """;
 
+    private const string ResizeWithDpiVersion1 = $$"""
+        {
+          "name": "Resize for print",
+          "version": "1.0",
+          "nodes": [
+            { "id": "{{InputId}}", "typeKey": "FolderInput", "config": { "path": "in" } },
+            { "id": "{{ResizeId}}", "typeKey": "ImageResize", "config": { "width": 640, "dpi": 300 } },
+            { "id": "{{OutputId}}", "typeKey": "FolderOutput", "config": { "path": "out" } }
+          ],
+          "connections": [
+            { "fromNode": "{{InputId}}", "toNode": "{{ResizeId}}" },
+            { "fromNode": "{{ResizeId}}", "toNode": "{{OutputId}}" }
+          ]
+        }
+        """;
+
     private const string FilterBySizeWithUnitVersion1 = $$"""
         {
           "name": "Large files",
@@ -186,6 +202,7 @@ public class PipelineCompatTests
         ["move-after-all-deliveries|FolderOutput"] = MoveVersion1,
         ["compress-override-renames|ImageCompress"] = CompressToWebpVersion1,
         ["resize-max-never-enlarges|ImageResize"] = ResizeVersion1,
+        ["resize-dpi-per-inch|ImageResize"] = ResizeWithDpiVersion1,
         ["filter-reads-sizes-and-dates|Filter"] = FilterBySizeWithUnitVersion1,
         ["graph-runs-along-connections|graph"] = UnconnectedRenameVersion1,
     };
