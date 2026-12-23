@@ -1,0 +1,118 @@
+using Avalonia.Headless.XUnit;
+using FlowForge.Tests.Helpers;
+using FlowForge.Tests.Visual;
+using FlowForge.UI.ViewModels;
+using FluentAssertions;
+using Xunit.Abstractions;
+
+namespace FlowForge.Tests.ViewModels;
+
+/// <summary>What the dry run says about files already at the destination, held against what the run after it does to them.</summary>
+[Collection(VisualCollection.Name)]
+public sealed class DryRunAgainstRunTests
+{
+    private const string AtTheRun = "checked at the run";
+    private const string Replaces = "replaces a file";
+    private const string ReplacesWithBackup = "replaces a file, keeps a backup";
+
+    private readonly ITestOutputHelper _output;
+
+    public DryRunAgainstRunTests(ITestOutputHelper output) => _output = output;
+
+    // The new file holds "one". A file of another size is known to differ; one of the same size has to be read.
+    [AvaloniaTheory]
+    [InlineData(null, false, false, "1 file would be written", null, "1 OK, 0 failed, 0 skipped")]
+    [InlineData("one", false, false, "up to 1 file would be written, 1 checked at the run", AtTheRun, "0 OK, 0 failed, 1 skipped, 1 of them already there")]
+    [InlineData("one", true, false, "up to 1 file would be written, 1 checked at the run", AtTheRun, "0 OK, 0 failed, 1 skipped, 1 of them already there")]
+    [InlineData("two", false, false, "up to 1 file would be written, 1 checked at the run", AtTheRun, "0 OK, 1 failed, 0 skipped")]
+    [InlineData("two", true, false, "up to 1 file would be written, 1 checked at the run", AtTheRun, "1 OK, 0 failed, 0 skipped")]
+    [InlineData("longer", true, false, "1 file would be written, 1 replaces a file", Replaces, "1 OK, 0 failed, 0 skipped")]
+    [InlineData("longer", true, true, "1 file would be written, 1 replaces a file, 1 with a backup", ReplacesWithBackup, "1 OK, 0 failed, 0 skipped")]
+    public async Task A_file_at_the_destination(string? there, bool overwrite, bool backup, string said, string? marker, string ran)
+    {
+        using MainWindowFixture fixture = await MainWindowFixture.CreateAsync();
+        ExecutionLogViewModel log = fixture.ViewModel.ExecutionLog;
+        string input = Path.Combine(fixture.Temp.Path, "in");
+        string destination = Path.Combine(fixture.Temp.OutputPath, "a.txt");
+        Directory.CreateDirectory(input);
+        await File.WriteAllTextAsync(Path.Combine(input, "a.txt"), "one");
+        if (there is not null)
+        {
+            await File.WriteAllTextAsync(destination, there);
+        }
+
+        Load(fixture, PipelineBuilder.New()
+            .AddSource("FolderInput", new { path = input })
+            .AddOutput("FolderOutput", new { path = fixture.Temp.OutputPath, overwrite, enableBackup = backup }));
+
+        await fixture.ViewModel.DryRunCommand.ExecuteAsync(null);
+        _output.WriteLine($"{log.Summary} | {log.Entries.Single().Marker}");
+        log.Summary.Should().Be($"Dry run: 1 file, {said}");
+        log.Entries.Single().Marker.Should().Be(marker);
+
+        await fixture.ViewModel.RunCommand.ExecuteAsync(null);
+        _output.WriteLine(log.Summary);
+        log.Summary.Should().StartWith($"Run complete: 1 files, {ran} (");
+        log.Entries.Concat(log.ErrorEntries).Concat(log.WarningEntries).Should().OnlyContain(row => row.Marker == null, "a run has nothing left to foretell");
+        bool replaced = there is not null && log.Succeeded == 1;
+        (await File.ReadAllTextAsync(destination)).Should().Be(replaced || there is null ? "one" : there);
+        File.Exists(destination + ".bak").Should().Be(backup);
+    }
+
+    [AvaloniaFact]
+    public async Task Pictures_opened_at_the_run_are_no_reason_for_doubt_about_the_count()
+    {
+        using MainWindowFixture fixture = await MainWindowFixture.CreateAsync();
+        ExecutionLogViewModel log = fixture.ViewModel.ExecutionLog;
+        string input = Path.Combine(fixture.Temp.Path, "in");
+        TestFileFactory.CreateTestImages(input, "a.jpg", "b.jpg");
+        PipelineBuilder resized = PipelineBuilder.New()
+            .AddSource("FolderInput", new { path = input })
+            .AddTransform("ImageResize", new { width = 16 })
+            .AddOutput("FolderOutput", new { path = fixture.Temp.OutputPath });
+        Load(fixture, resized);
+
+        await fixture.ViewModel.DryRunCommand.ExecuteAsync(null);
+        log.Summary.Should().Be("Dry run: 2 photos, 2 files would be written, 2 checked at the run");
+
+        await fixture.ViewModel.RunCommand.ExecuteAsync(null);
+        log.Succeeded.Should().Be(2);
+
+        // The same pictures again: now each of them meets a file it has to be compared with.
+        await fixture.ViewModel.DryRunCommand.ExecuteAsync(null);
+        log.Summary.Should().Be("Dry run: 2 photos, up to 2 files would be written, 2 checked at the run");
+
+        await fixture.ViewModel.RunCommand.ExecuteAsync(null);
+        log.Succeeded.Should().Be(0);
+    }
+
+    [AvaloniaFact]
+    public async Task An_edited_copy_beside_the_original_is_named_before_it_is_replaced()
+    {
+        using MainWindowFixture fixture = await MainWindowFixture.CreateAsync();
+        ExecutionLogViewModel log = fixture.ViewModel.ExecutionLog;
+        string photos = Path.Combine(fixture.Temp.Path, "photos");
+        Directory.CreateDirectory(photos);
+        await File.WriteAllTextAsync(Path.Combine(photos, "a.txt"), "original");
+        await File.WriteAllTextAsync(Path.Combine(photos, "a-edited.txt"), "hours of work");
+        Load(fixture, PipelineBuilder.New()
+            .AddSource("FolderInput", new { path = photos })
+            .AddTransform("Filter", new { conditions = new[] { new { field = "filename", @operator = "equals", value = "a.txt" } } })
+            .AddTransform("RenameAddAffix", new { suffix = "-edited" })
+            .AddOutput("FolderOutput", new { path = photos, overwrite = true }));
+
+        await fixture.ViewModel.DryRunCommand.ExecuteAsync(null);
+
+        FileJobLogEntryViewModel row = log.Entries.Should().ContainSingle().Subject;
+        row.DestinationText.Should().Be(Path.Combine("photos", "a-edited.txt"));
+        row.Marker.Should().Be(Replaces);
+        log.Summary.Should().Be("Dry run: 2 files, 1 file would be written, 1 replaces a file, 1 skipped");
+        (await File.ReadAllTextAsync(Path.Combine(photos, "a-edited.txt"))).Should().Be("hours of work");
+
+        await fixture.ViewModel.RunCommand.ExecuteAsync(null);
+        (await File.ReadAllTextAsync(Path.Combine(photos, "a-edited.txt"))).Should().Be("original");
+    }
+
+    private static void Load(MainWindowFixture fixture, PipelineBuilder pipeline) =>
+        fixture.ViewModel.Editor.LoadGraph(pipeline.Build(), fixture.ViewModel.Registry).Should().Be(0);
+}

@@ -1,4 +1,5 @@
 using FluentAssertions;
+using FlowForge.Core.Execution;
 using FlowForge.Core.Models;
 using FlowForge.Core.Pipeline;
 using FlowForge.Tests.Helpers;
@@ -49,13 +50,18 @@ public class FileJobLogEntryViewModelTests
     }
 
     [Theory]
-    [InlineData(null, null)]
-    [InlineData(PreviewMarker.CheckedAtRun, "checked at the run")]
-    [InlineData(PreviewMarker.Unresolved, "name decided at the run")]
-    public void A_marker_says_what_only_the_run_can_tell(PreviewMarker? marker, string? expected)
+    [InlineData(null, null, null)]
+    [InlineData(null, ClaimKind.New, null)]
+    [InlineData(PreviewMarker.CheckedAtRun, ClaimKind.ComparedAtRun, "checked at the run")]
+    [InlineData(PreviewMarker.Unresolved, null, "name decided at the run")]
+    [InlineData(null, ClaimKind.Replace, "replaces a file")]
+    [InlineData(null, ClaimKind.ReplaceWithBackup, "replaces a file, keeps a backup")]
+    [InlineData(PreviewMarker.Unresolved, ClaimKind.Replace, "replaces a file, name decided at the run")]
+    public void A_marker_says_what_the_run_replaces_and_what_only_it_can_tell(PreviewMarker? marker, ClaimKind? claim, string? expected)
     {
         FileJob job = Job(At("in", "a.jpg"), At("out", "a.jpg"), FileJobStatus.Succeeded);
         job.PreviewMarker = marker;
+        job.PreviewClaim = claim;
 
         new FileJobLogEntryViewModel(job, Folders(["in"], ["out"]), DateTime.Now).Marker.Should().Be(expected);
     }

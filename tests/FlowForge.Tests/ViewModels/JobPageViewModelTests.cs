@@ -144,7 +144,7 @@ public sealed class JobPageViewModelTests
 
         EditOnCanvas(vm, vm.Editor.Nodes.Last(IsType("FolderOutput")), "mode", "move");
 
-        vm.JobPage.Note.Should().Contain("IGNITE deletes each original").And.NotContain("not changed");
+        vm.JobPage.Note.Should().Contain("IGNITE deletes an original").And.NotContain("not changed");
     }
 
     [AvaloniaFact]
@@ -199,7 +199,31 @@ public sealed class JobPageViewModelTests
         fixture.RunnersAskedFor.Should().Be(0);
         vm.IsPageOpen.Should().BeFalse();
         vm.Editor.SelectedNode.Should().BeSameAs(compress);
+        vm.ExecutionLog.ErrorEntries.Should().ContainSingle().Which.Reason.Should().StartWith("Image Compress: 'quality' must be between 1 and 100");
         compress.ValidationMessage.Should().Contain("'quality' must be between 1 and 100");
+    }
+
+    [AvaloniaFact]
+    public async Task Refusals_read_as_the_page_asks_and_the_rest_as_their_station_says()
+    {
+        using MainWindowFixture fixture = await OpenAsync(Versions);
+        MainWindowViewModel vm = fixture.ViewModel;
+        Question(vm, "Thumbnail size").Text = "0";
+        EditOnCanvas(vm, vm.Editor.Nodes.Single(IsType("ImageCompress")), "quality", 500);
+
+        await vm.DryRunCommand.ExecuteAsync(null);
+
+        vm.IsPageOpen.Should().BeTrue("a question of the page can be answered first");
+        string?[] rows = vm.ExecutionLog.ErrorEntries.Select(row => row.Reason).ToArray();
+        rows.Should().HaveCount(4).And.Contain(["From: Choose the folder to read from.", "To: Choose the folder to save to.", "Thumbnail size: Write a size in pixels, from 1 to 32768."]);
+        rows.Should().ContainSingle(row => row!.StartsWith("Image Compress: 'quality'", StringComparison.Ordinal));
+        vm.ExecutionLog.ErrorCount.Should().Be(4);
+        vm.ExecutionLog.Summary.Should().Be($"Execution failed: {string.Join(Environment.NewLine, rows)}");
+
+        vm.EditStepsCommand.Execute(null);
+        await vm.DryRunCommand.ExecuteAsync(null);
+
+        vm.ExecutionLog.ErrorEntries.Select(row => row.Reason).Should().OnlyContain(reason => reason!.StartsWith("Folder ", StringComparison.Ordinal) || reason.StartsWith("Image ", StringComparison.Ordinal), "the canvas shows stations");
     }
 
     [AvaloniaFact]

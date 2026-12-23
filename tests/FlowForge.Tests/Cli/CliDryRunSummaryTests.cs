@@ -80,6 +80,43 @@ public class CliDryRunSummaryTests
         }
     }
 
+    /// <summary>What the run would replace is named beside the file and counted; a real run foretells nothing.</summary>
+    [Theory]
+    [InlineData(false, "(replaces a file)", ": 1 (0 with a backup)", "replace")]
+    [InlineData(true, "(replaces a file, keeps a backup)", ": 1 (1 with a backup)", "replaceWithBackup")]
+    public async Task Dry_run_names_the_files_it_would_replace(bool backup, string note, string count, string claim)
+    {
+        using var dir = new TempDirectory();
+        string input = Directory.CreateDirectory(Path.Combine(dir.Path, "in")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(input, "a.txt"), "new");
+        await File.WriteAllTextAsync(Path.Combine(input, "b.txt"), "new");
+        await File.WriteAllTextAsync(Path.Combine(dir.OutputPath, "a.txt"), "older and longer");
+        string pipeline = Path.Combine(dir.Path, "copy.ffpipe");
+        PipelineGraph graph = PipelineBuilder.New("Copy")
+            .AddSource("FolderInput", new { path = input })
+            .AddOutput("FolderOutput", new { path = dir.OutputPath, overwrite = true, enableBackup = backup })
+            .Build();
+        await PipelineSerializer.SaveAsync(graph, pipeline, CancellationToken.None);
+
+        CliRun dry = await CliProcess.RunAsync(["run", pipeline, "--dry-run", "--format", "json"], dir.Path, CancellationToken.None);
+        CliRun live = await CliProcess.RunAsync(["run", pipeline, "--format", "json"], dir.Path, CancellationToken.None);
+
+        _output.WriteLine(dry.StdErr);
+        dry.StdErr.Should().Contain($"[OK] a.txt {note}").And.Contain(Program.ReplacedLabel + count).And.NotContain("b.txt (");
+        live.StdErr.Should().Contain("[OK] a.txt").And.NotContain("a file").And.NotContain(Program.ReplacedLabel);
+        Claims(dry).Should().Equal(("a.txt", claim), ("b.txt", "new"));
+        Claims(live).Should().Equal(("a.txt", null), ("b.txt", null));
+    }
+
+    private static List<(string Name, string? Claim)> Claims(CliRun run)
+    {
+        using var doc = JsonDocument.Parse(run.StdOut);
+        return doc.RootElement.GetProperty("jobs").EnumerateArray()
+            .Select(job => (job.GetProperty("fileName").GetString()!, job.GetProperty("previewClaim").GetString()))
+            .OrderBy(job => job.Item1, StringComparer.Ordinal)
+            .ToList();
+    }
+
     [Fact]
     public async Task Missing_settings_are_named_together()
     {

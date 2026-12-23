@@ -113,7 +113,7 @@ public sealed class ResultRowsTests
             new Row("OK", b, Path.Combine("web", "b_web.jpg"), null, AtTheRun),
             new Row("SKIP", notes, null, Dropped, null),
         ]);
-        vm.ExecutionLog.Summary.Should().Be("Dry run: 3 files, 8 files would be written, 1 skipped, 3 checked at the run");
+        vm.ExecutionLog.Summary.Should().Be("Dry run: 3 files, up to 8 files would be written, 1 skipped, 3 checked at the run");
 
         vm.RunCommand.Execute(null);
         session.RenderUntil(() => !vm.ExecutionLog.IsRunning, RunDeadline, "the run ended");

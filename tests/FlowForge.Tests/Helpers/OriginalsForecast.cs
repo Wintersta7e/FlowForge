@@ -72,7 +72,7 @@ internal sealed partial record OriginalsForecast(
             said,
             gone,
             originals.Where(o => !gone.Contains(o) && !File.ReadAllBytes(o).SequenceEqual(before[o])).ToHashSet(StringComparer.Ordinal),
-            [.. LostResults(graph, live, before, gone, spelling), .. ReplacedInsteadOfFound(live, before)]);
+            [.. LostResults(graph, live, before, gone, spelling), .. ReplacedInsteadOfFound(live, before), .. WrongAboutDestinations(dry, live, before)]);
     }
 
     /// <summary>Every way in which the dry run and the real run contradict each other.</summary>
@@ -186,6 +186,40 @@ internal sealed partial record OriginalsForecast(
                     yield return $"'{target}' was replaced although '{beside}' already held the same";
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// A file the dry run left no doubt about must be saved where it said, over another file only when it said so. The
+    /// number of files written is the one it gave, or less where it said that some are compared first.
+    /// </summary>
+    private static IEnumerable<string> WrongAboutDestinations(ExecutionResult dry, ExecutionResult live, Dictionary<string, byte[]> before)
+    {
+        foreach (FileJob job in dry.Jobs.Where(j => j is { Status: FileJobStatus.Succeeded, PreviewMarker: null, MayFailAtRun: false }))
+        {
+            bool replaces = job.PreviewClaim is ClaimKind.Replace or ClaimKind.ReplaceWithBackup;
+            if (replaces != before.ContainsKey(PathGuard.ResolvePath(job.CurrentPath)))
+            {
+                yield return $"'{job.CurrentPath}' was announced as {job.PreviewClaim} and {(replaces ? "nothing was" : "a file was already")} there";
+            }
+
+            if (!live.Jobs.Any(j => j.Status == FileJobStatus.Succeeded && string.Equals(j.OriginalPath, job.OriginalPath, StringComparison.Ordinal)
+                && string.Equals(j.CurrentPath, job.CurrentPath, StringComparison.Ordinal)))
+            {
+                yield return $"'{job.CurrentPath}' was announced as {job.PreviewClaim} and not saved";
+            }
+        }
+
+        if (dry.Jobs.Any(j => j.PreviewMarker == PreviewMarker.Unresolved || j.MayFailAtRun))
+        {
+            yield break;
+        }
+
+        bool fewer = dry.Jobs.Any(j => j.PreviewClaim == ClaimKind.ComparedAtRun);
+        bool mayNotOpen = dry.Jobs.Any(j => j.ContentRewrittenAtRun);
+        if (live.Succeeded > dry.Succeeded || (live.Succeeded < dry.Succeeded && !fewer && !mayNotOpen))
+        {
+            yield return $"the dry run counts {dry.Succeeded} files to write and the real run wrote {live.Succeeded}";
         }
     }
 

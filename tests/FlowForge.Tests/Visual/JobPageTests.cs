@@ -33,7 +33,7 @@ public sealed class JobPageTests
     {
         { Versions, [Path.Combine("full", "holiday.jpg"), Path.Combine("full", "scan.png"), Path.Combine("thumbs", "holiday.jpg"), Path.Combine("thumbs", "scan.png"), Path.Combine("web", "holiday.jpg"), Path.Combine("web", "scan.png")] },
         { "image-web-export", ["holiday.webp", "scan.webp"] },
-        { "photo-import-by-date", ["dated.jpg"] },
+        { "photo-import-by-date", [Path.GetInvalidFileNameChars().Contains(':') ? "2026_05_01 10_20_30_dated.jpg" : "2026:05:01 10:20:30_dated.jpg"] },
         { "batch-sequential-rename", ["001.jpg", "002.txt", "003.png"] },
     };
 
@@ -72,8 +72,7 @@ public sealed class JobPageTests
 
         string[] written = Directory.GetFiles(output, "*", SearchOption.AllDirectories).Select(file => Path.GetRelativePath(output, file)).Order(StringComparer.Ordinal).ToArray();
         _output.WriteLine($"[page] {templateId}: previewed={previewed} written={string.Join(" | ", written)} summary={vm.ExecutionLog.Summary}");
-        written.Should().HaveCount(expected.Length).And.HaveCount(previewed);
-        written.Zip(expected).Should().OnlyContain(pair => pair.First.EndsWith(pair.Second, StringComparison.Ordinal));
+        written.Should().Equal(expected).And.HaveCount(previewed);
         canvasOpened.Should().BeEmpty("the canvas never opens on the way");
     }
 

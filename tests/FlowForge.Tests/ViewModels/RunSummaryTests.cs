@@ -53,6 +53,19 @@ public class RunSummaryTests
     }
 
     [Fact]
+    public void Dry_run_counts_what_it_replaces_and_doubts_only_what_is_compared()
+    {
+        ExecutionResult result = Result(files: 4, succeeded: 4, names: ["a.jpg", "b.jpg", "c.jpg", "d.jpg"]);
+        result.Jobs[0].PreviewClaim = ClaimKind.Replace;
+        result.Jobs[1].PreviewClaim = ClaimKind.ReplaceWithBackup;
+        result.Jobs[2].PreviewClaim = ClaimKind.New;
+        RunSummary.OfDryRun(result).Should().Be("Dry run: 4 photos, 4 files would be written, 2 replace files, 1 with a backup");
+
+        result.Jobs[3].PreviewClaim = ClaimKind.ComparedAtRun;
+        RunSummary.OfDryRun(result).Should().Be("Dry run: 4 photos, up to 4 files would be written, 2 replace files, 1 with a backup");
+    }
+
+    [Fact]
     public void Dry_run_without_files_says_so()
     {
         RunSummary.OfDryRun(new ExecutionResult { IsDryRun = true }).Should().Be("Dry run: no files found");

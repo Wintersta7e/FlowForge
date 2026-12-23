@@ -6,6 +6,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using FlowForge.Core.Execution;
 using FlowForge.Core.Models;
@@ -285,6 +286,40 @@ public sealed class ExecutionLogVisualTests
         return new FileJob { OriginalPath = path, CurrentPath = path, Status = status, ErrorMessage = error };
     }
 
+    [AvaloniaFact]
+    public void A_tab_that_leaves_rows_out_says_how_many_it_shows()
+    {
+        using var session = VisualSession.Open(_output);
+        ExecutionLogViewModel log = session.ViewModel.ExecutionLog;
+        log.BeginRun();
+        for (int i = 0; i < 5001; i++)
+        {
+            if (i == 5000)
+            {
+                log.CutRowsText.Should().BeNull("every row is there");
+            }
+
+            log.ReportProgressEvent(new FileProcessed(Job(session, $"{i:0000}.jpg", FileJobStatus.Succeeded)));
+        }
+
+        log.ReportProgressEvent(new FileProcessed(Job(session, "bad.jpg", FileJobStatus.Failed, "unreadable")));
+        Task ended = log.EndRunAsync();
+        session.RenderUntil(() => ended.IsCompleted, "the run ended");
+        session.RenderUntil(() => session.ShownText(session.Window).Contains("Showing 5,000 of 5,001 rows"), "the line about rows left out");
+        using (WriteableBitmap frame = session.Capture(VisualFrames.ResultsCut))
+        {
+            frame.PixelSize.Width.Should().Be(1400);
+        }
+
+        session.InsideClient("rows left out", session.ById<TextBlock>("CutRows")).Should().BeTrue();
+        log.SelectTabCommand.Execute("1");
+        log.CutRowsText.Should().BeNull("the one failure is shown");
+        log.SelectTabCommand.Execute("0");
+        log.CutRowsText.Should().Be("Showing 5,000 of 5,001 rows");
+        log.Clear();
+        log.CutRowsText.Should().BeNull();
+    }
+
     // The worst case the list can hold: every row moves while the user reads in the middle.
     [AvaloniaFact]
     public void Ordering_a_full_list_keeps_the_place_the_user_scrolled_to()
@@ -311,14 +346,20 @@ public sealed class ExecutionLogVisualTests
         (Vector offset, double extent) = (scroller.Offset, scroller.Extent.Height);
         offset.Y.Should().BeGreaterThan(1000);
 
+        // The list is changed where the window lives, and the run counts as going until then.
+        var changes = new List<(bool OnUiThread, bool Running)>();
+        log.Entries.CollectionChanged += (_, _) => changes.Add((Dispatcher.UIThread.CheckAccess(), log.IsRunning));
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        log.EndRun();
+        Task ended = log.EndRunAsync();
+        session.RenderUntil(() => ended.IsCompleted, "the run ended");
         double ordered = clock.Elapsed.TotalMilliseconds;
         session.Window.UpdateLayout();
         double laidOut = clock.Elapsed.TotalMilliseconds;
 
         string[] shown = RowGrids(rows).Select(row => ((FileJobLogEntryViewModel)row.DataContext!).SourceText).ToArray();
         _output.WriteLine($"[order] rows={log.Entries.Count} ordered={ordered:F1}ms with layout={laidOut:F1}ms offset={offset.Y}->{scroller.Offset.Y} extent={extent}->{scroller.Extent.Height} on screen={string.Join(",", shown)}");
+        changes.Should().Equal((true, true));
+        log.IsRunning.Should().BeFalse();
         log.Entries.Should().HaveCount(5000);
         scroller.Offset.Should().Be(offset, "the list stays where the user was reading");
         shown.Should().NotBeEmpty("the rows are back in the same pass").And.HaveCountLessThan(100, "only the rows in sight are built");

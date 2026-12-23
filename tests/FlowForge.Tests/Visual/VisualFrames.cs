@@ -103,6 +103,8 @@ internal static class VisualFrames
 
     public const string SkippedReasons = "skipped-reasons";
 
+    public const string ResultsCut = "results-cut";
+
     public const string JobPage = "job-page";
 
     public const string JobPageResults = "job-page-results";

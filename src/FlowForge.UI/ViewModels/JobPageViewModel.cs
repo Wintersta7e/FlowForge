@@ -63,6 +63,12 @@ public sealed partial class JobPageViewModel : ViewModelBase
         .Select(question => $"{question.Label}: {question.UnreadText}")
         .ToList();
 
+    /// <summary>One line per refusal: the question it belongs to and what to answer, or the station's own words when no question can be answered for it.</summary>
+    public IEnumerable<string> InItsWords(IReadOnlyList<GraphIssue> refusals) => refusals.Select(refusal => Questions
+        .Where(question => question.CanAnswer)
+        .Select(question => question.ReasonIn([refusal]) is { } reason ? $"{question.Label}: {reason}" : null)
+        .FirstOrDefault(line => line is not null) ?? refusal.Message);
+
     /// <summary>Marks the questions a refused run is about; false when none of them can be answered here.</summary>
     public bool ShowRefusals(IReadOnlyList<GraphIssue> refusals)
     {

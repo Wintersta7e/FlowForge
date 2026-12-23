@@ -1,4 +1,6 @@
 using Avalonia.Headless.XUnit;
+using FlowForge.Core.Execution;
+using FlowForge.Core.Models;
 using FlowForge.Core.Pipeline;
 using FlowForge.Tests.Helpers;
 using FlowForge.Tests.Visual;
@@ -24,9 +26,13 @@ public sealed class PipelineReplacedTests
 
         await ReplaceAsync(vm, command, other);
 
-        vm.ExecutionLog.Summary.Should().BeNull();
-        vm.ExecutionLog.IsPreviewShown.Should().BeFalse();
-        vm.ExecutionLog.ErrorEntries.Should().BeEmpty();
+        ExecutionLogViewModel log = vm.ExecutionLog;
+        log.Summary.Should().BeNull();
+        log.IsPreviewShown.Should().BeFalse();
+        log.Entries.Should().BeEmpty();
+        log.ErrorEntries.Should().BeEmpty();
+        log.WarningEntries.Should().BeEmpty();
+        new[] { log.TotalFiles, log.Succeeded, log.Failed, log.ErrorCount, log.Skipped }.Should().OnlyContain(count => count == 0);
     }
 
     [AvaloniaFact]
@@ -41,7 +47,7 @@ public sealed class PipelineReplacedTests
         await vm.OpenCommand.ExecuteAsync(null);
 
         vm.ExecutionLog.Summary.Should().StartWith("Failed to open");
-        vm.ExecutionLog.ErrorEntries.Should().ContainSingle();
+        ShouldHoldResults(vm);
     }
 
     [AvaloniaFact]
@@ -55,13 +61,29 @@ public sealed class PipelineReplacedTests
         vm.UndoCommand.Execute(null);
 
         vm.ExecutionLog.Summary.Should().Be("results");
-        vm.ExecutionLog.ErrorEntries.Should().ContainSingle();
+        ShouldHoldResults(vm);
     }
 
     private static void ShowResults(MainWindowViewModel vm)
     {
+        vm.ExecutionLog.ReportProgressEvent(new FilesDiscovered(3));
+        vm.ExecutionLog.ReportProgressEvent(new PhaseChanged(ExecutionPhase.Processing));
+        foreach (FileJobStatus status in new[] { FileJobStatus.Succeeded, FileJobStatus.Failed, FileJobStatus.Skipped })
+        {
+            string path = Path.Combine(Path.GetTempPath(), $"{status}.txt");
+            vm.ExecutionLog.ReportProgressEvent(new FileProcessed(new FileJob { OriginalPath = path, CurrentPath = path, Status = status }));
+        }
+
         vm.ExecutionLog.RecordRunError("a line of the job before");
         vm.ExecutionLog.FinishPreview("results");
+        ShouldHoldResults(vm);
+    }
+
+    private static void ShouldHoldResults(MainWindowViewModel vm)
+    {
+        ExecutionLogViewModel log = vm.ExecutionLog;
+        (log.Entries.Count, log.ErrorEntries.Count, log.WarningEntries.Count).Should().Be((1, 2, 1));
+        (log.TotalFiles, log.Succeeded, log.Failed, log.ErrorCount, log.Skipped).Should().Be((3, 1, 1, 2, 1));
     }
 
     private static async Task<string> SaveOtherAsync(MainWindowFixture fixture)
