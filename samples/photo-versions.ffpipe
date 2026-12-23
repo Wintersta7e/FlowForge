@@ -1,0 +1,132 @@
+{
+  "id": "b08ce43e-60b0-42d0-adc3-ff1c1fd73f4d",
+  "name": "Photo Versions (Full + Web + Thumbnails)",
+  "version": "2.0",
+  "createdAt": "2026-12-23T12:00:00Z",
+  "updatedAt": "2026-12-23T12:00:00Z",
+  "nodes": [
+    {
+      "id": "5fafe74a-76a0-45c3-8564-3323f0a60542",
+      "typeKey": "FolderInput",
+      "position": {
+        "x": 0,
+        "y": 180
+      },
+      "config": {
+        "path": "./input",
+        "filter": "*.jpg;*.jpeg;*.png;*.webp"
+      }
+    },
+    {
+      "id": "fe636273-d32f-4463-a4bf-c0c033edac22",
+      "typeKey": "FolderOutput",
+      "position": {
+        "x": 780,
+        "y": 0
+      },
+      "config": {
+        "path": "./output/full",
+        "mode": "copy"
+      }
+    },
+    {
+      "id": "8210773b-732b-4277-9b7a-ee9c1f7a58d1",
+      "typeKey": "ImageResize",
+      "position": {
+        "x": 260,
+        "y": 180
+      },
+      "config": {
+        "width": 2048,
+        "height": 2048,
+        "mode": "max"
+      }
+    },
+    {
+      "id": "e6ad7b07-ee85-46ed-b23e-a487c698b2da",
+      "typeKey": "ImageCompress",
+      "position": {
+        "x": 520,
+        "y": 180
+      },
+      "config": {
+        "quality": 80
+      }
+    },
+    {
+      "id": "27ac363f-2117-4c2b-b2a3-00b4dbb625cf",
+      "typeKey": "FolderOutput",
+      "position": {
+        "x": 780,
+        "y": 180
+      },
+      "config": {
+        "path": "./output/web",
+        "mode": "copy"
+      }
+    },
+    {
+      "id": "ece30e06-2c5c-4c83-afab-79b3222be216",
+      "typeKey": "ImageResize",
+      "position": {
+        "x": 260,
+        "y": 360
+      },
+      "config": {
+        "width": 400,
+        "height": 400,
+        "mode": "max"
+      }
+    },
+    {
+      "id": "014c90f9-6e16-41a3-850b-ab71bbcfc76d",
+      "typeKey": "FolderOutput",
+      "position": {
+        "x": 780,
+        "y": 360
+      },
+      "config": {
+        "path": "./output/thumbs",
+        "mode": "copy"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "fromNode": "5fafe74a-76a0-45c3-8564-3323f0a60542",
+      "fromPin": "out",
+      "toNode": "fe636273-d32f-4463-a4bf-c0c033edac22",
+      "toPin": "in"
+    },
+    {
+      "fromNode": "5fafe74a-76a0-45c3-8564-3323f0a60542",
+      "fromPin": "out",
+      "toNode": "8210773b-732b-4277-9b7a-ee9c1f7a58d1",
+      "toPin": "in"
+    },
+    {
+      "fromNode": "8210773b-732b-4277-9b7a-ee9c1f7a58d1",
+      "fromPin": "out",
+      "toNode": "e6ad7b07-ee85-46ed-b23e-a487c698b2da",
+      "toPin": "in"
+    },
+    {
+      "fromNode": "e6ad7b07-ee85-46ed-b23e-a487c698b2da",
+      "fromPin": "out",
+      "toNode": "27ac363f-2117-4c2b-b2a3-00b4dbb625cf",
+      "toPin": "in"
+    },
+    {
+      "fromNode": "5fafe74a-76a0-45c3-8564-3323f0a60542",
+      "fromPin": "out",
+      "toNode": "ece30e06-2c5c-4c83-afab-79b3222be216",
+      "toPin": "in"
+    },
+    {
+      "fromNode": "ece30e06-2c5c-4c83-afab-79b3222be216",
+      "fromPin": "out",
+      "toNode": "014c90f9-6e16-41a3-850b-ab71bbcfc76d",
+      "toPin": "in"
+    }
+  ]
+}

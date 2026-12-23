@@ -9,7 +9,8 @@ namespace FlowForge.Tests.Helpers;
 /// <summary>
 /// Every shipped sample (<c>sample/&lt;stem&gt;</c>) and template (<c>template/&lt;id&gt;</c>), plus one chain
 /// through every node type (<see cref="AllNodeChain"/>), loaded against one fixture tree: inputs read
-/// <c>&lt;root&gt;/input</c>, outputs write <c>&lt;root&gt;/output</c>.
+/// <c>&lt;root&gt;/input</c>, outputs write <c>&lt;root&gt;/output</c>; a sample's output that writes a
+/// subfolder of <c>./output</c> keeps that subfolder, so the branches of a sample never share a folder.
 /// </summary>
 public static class PreviewPipelineRows
 {
@@ -73,7 +74,9 @@ public static class PreviewPipelineRows
             }
             else if (string.Equals(node.TypeKey, "FolderOutput", StringComparison.Ordinal))
             {
-                node.Config["path"] = JsonSerializer.SerializeToElement(Path.Combine(root, "output"));
+                string? shipped = node.Config.TryGetValue("path", out JsonElement path) ? path.GetString() : null;
+                string subfolder = string.IsNullOrEmpty(shipped) ? "." : Path.GetRelativePath("output", shipped);
+                node.Config["path"] = JsonSerializer.SerializeToElement(Path.GetFullPath(Path.Combine(root, "output", subfolder)));
             }
         }
 
