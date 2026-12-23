@@ -103,7 +103,7 @@ The bottom panel shows pipeline execution results:
 
 A node is one step of a pipeline. The canvas draws it as a box called a station.
 
-Rename and image nodes never change the input folder — rename nodes copy nothing and change only the delivered name, and image nodes write their results into a private run folder. Only Folder Output writes to your folders. With `copy` the input files stay as they were, unless the output folder is the input folder or inside it and `overwrite` is on: then a delivered file may replace an input, and every input is still read as it was when the run started. `move` deletes each input file only after every delivery of it succeeded.
+Rename and image nodes never change the input folder — rename nodes copy nothing and change only the delivered name, and image nodes write their results into a private run folder. Only Folder Output writes to your folders. With `copy` the input files stay as they were, unless the output folder is the input folder or inside it and `overwrite` is on: then a delivered file may replace an input, and every input is still read as it was when the run started. `move` deletes each input file only after every delivery of it succeeded. A file that two Folder Inputs find is still one input file, also when one of them reads the folder through a link: it is deleted only after both have delivered it everywhere, and kept when any of those deliveries fails.
 
 A file whose new name or path would leave the folder it belongs in fails with an error instead of being written elsewhere.
 

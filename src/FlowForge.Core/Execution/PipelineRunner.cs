@@ -67,12 +67,11 @@ public class PipelineRunner
             }
 
             IReadOnlyList<Connection> connections = validation.Connections;
-            var lineages = new LineageCounter();
-            var router = new JobRouter(connections, lineages, context);
+            var router = new JobRouter(connections, context);
 
             // Reported only once the pipeline is accepted, so a refused one never shows a scan.
             progress?.Report(new PhaseChanged(ExecutionPhase.Enumerating));
-            result.TotalFiles = await DiscoverJobsAsync(sources, router, lineages, context, progress, ct).ConfigureAwait(false);
+            result.TotalFiles = await DiscoverJobsAsync(sources, router, context, progress, ct).ConfigureAwait(false);
 
             progress?.Report(new PhaseChanged(ExecutionPhase.Processing));
 
@@ -80,10 +79,10 @@ public class PipelineRunner
             foreach ((Guid id, ITransformNode transform) in transforms)
             {
                 stage++;
-                await ApplyTransformAsync(id, transform, stage, transforms.Count, router, context, result, lineages, progress, ct).ConfigureAwait(false);
+                await ApplyTransformAsync(id, transform, stage, transforms.Count, router, context, result, progress, ct).ConfigureAwait(false);
             }
 
-            await DispatchOutputJobsAsync(connections, outputs, router, context, result, lineages, progress, ct).ConfigureAwait(false);
+            await DispatchOutputJobsAsync(connections, outputs, router, context, result, progress, ct).ConfigureAwait(false);
 
             succeeded = true;
         }
@@ -132,7 +131,6 @@ public class PipelineRunner
     private static async Task<int> DiscoverJobsAsync(
         List<(Guid Id, ISourceNode Node)> sources,
         JobRouter router,
-        LineageCounter lineages,
         RunContext context,
         IProgress<PipelineProgressEvent>? progress,
         CancellationToken ct)
@@ -147,12 +145,7 @@ public class PipelineRunner
                 ct.ThrowIfCancellationRequested();
                 discovered++;
                 job.ContentPath = job.OriginalPath;
-                if (!context.DryRun)
-                {
-                    context.Destinations.RegisterOriginal(job.OriginalPath);
-                }
-
-                lineages.AddOriginal(job);
+                context.Lineages.AddOriginal(job);
                 router.Emit(job, id);
 
                 if (discovered == 1 || discovered - lastReportedCount >= 100)
@@ -183,7 +176,6 @@ public class PipelineRunner
         JobRouter router,
         RunContext context,
         ExecutionResult result,
-        LineageCounter lineages,
         IProgress<PipelineProgressEvent>? progress,
         CancellationToken ct)
     {
@@ -194,14 +186,14 @@ public class PipelineRunner
             foreach (FileJob job in router.CarriedOn(connection))
             {
                 ct.ThrowIfCancellationRequested();
-                if (TryClaimDestination(job, output, context, result, lineages, progress, out DestinationClaim? claim))
+                if (TryClaimDestination(job, output, context, result, progress, out DestinationClaim? claim))
                 {
                     deliveries.Add(new Delivery(job, output, claim));
                 }
             }
         }
 
-        deliveries = await CopyAsideReplacedInputsAsync(deliveries, context, result, lineages, progress, ct).ConfigureAwait(false);
+        deliveries = await CopyAsideReplacedInputsAsync(deliveries, context, result, progress, ct).ConfigureAwait(false);
 
         var semaphore = new SemaphoreSlim(_maxConcurrency);
         var outputTasks = new List<Task>();
@@ -211,7 +203,7 @@ public class PipelineRunner
             foreach (Delivery delivery in deliveries)
             {
                 await semaphore.WaitAsync(ct).ConfigureAwait(false);
-                outputTasks.Add(ConsumeJobAsync(delivery.Job, delivery.Output, delivery.Claim, context, result, lineages, progress, semaphore, ct));
+                outputTasks.Add(ConsumeJobAsync(delivery.Job, delivery.Output, delivery.Claim, context, result, progress, semaphore, ct));
             }
 
             await Task.WhenAll(outputTasks).ConfigureAwait(false);
@@ -252,7 +244,6 @@ public class PipelineRunner
         List<Delivery> deliveries,
         RunContext context,
         ExecutionResult result,
-        LineageCounter lineages,
         IProgress<PipelineProgressEvent>? progress,
         CancellationToken ct)
     {
@@ -286,7 +277,7 @@ public class PipelineRunner
                     FailOutput(delivery.Job, delivery.Output, new IOException(
                         $"'{target}' is an input this run still reads, and it could not be copied aside before '{delivery.Job.OriginalPath}' overwrites it: {ex.Message}",
                         ex));
-                    RecordTerminal(delivery.Job, context, lineages, result, progress);
+                    RecordTerminal(delivery.Job, context, result, progress);
                     refused.Add(delivery.Job);
                     break;
                 }
@@ -395,7 +386,6 @@ public class PipelineRunner
         JobRouter router,
         RunContext context,
         ExecutionResult result,
-        LineageCounter lineages,
         IProgress<PipelineProgressEvent>? progress,
         CancellationToken ct)
     {
@@ -425,10 +415,12 @@ public class PipelineRunner
                 job.Status = FileJobStatus.Failed;
                 job.ErrorMessage = ex.Message;
                 _logger.LogError(ex, "Transform {NodeType} failed for {File}", transform.TypeKey, job.OriginalPath);
-                RecordTerminal(job, context, lineages, result, progress);
+                context.LeaveOutUntakenBranches();
+                RecordTerminal(job, context, result, progress);
                 continue;
             }
 
+            SettleReturnedJobs(transform.TypeKey, nodeId, job, transformedList, context);
             if (transformedList.Count == 0)
             {
                 // Buffered nodes intentionally return empty from TransformAsync;
@@ -439,14 +431,12 @@ public class PipelineRunner
                 }
                 else
                 {
-                    HandleEmptyTransformResult(transform, job, context, result, lineages, progress);
+                    HandleEmptyTransformResult(transform, job, context, result, progress);
                 }
             }
             else
             {
-                EnsureExtrasAreBranches(transform.TypeKey, nodeId, job, transformedList, context);
-                lineages.Join(job, transformedList);
-                RouteEmitted(transform.TypeKey, nodeId, transformedList, router, context, result, lineages, progress);
+                RouteEmitted(transform.TypeKey, nodeId, transformedList, router, context, result, progress);
             }
         }
 
@@ -454,15 +444,16 @@ public class PipelineRunner
         {
             var flushed = (await buffered.FlushAsync(context, ct).ConfigureAwait(false)).ToList();
             EnsureFlushReturnsWhatItWasGiven(transform.TypeKey, nodeId, given, flushed);
-            RouteEmitted(transform.TypeKey, nodeId, flushed, router, context, result, lineages, progress);
+            context.LeaveOutUntakenBranches();
+            RouteEmitted(transform.TypeKey, nodeId, flushed, router, context, result, progress);
         }
 
         ReportStage();
     }
 
     /// <summary>
-    /// The lineage count and each original's branch count know only the jobs a buffered node was given, so its
-    /// flush must return exactly those, each once. Anything else stops the run before any of them is delivered.
+    /// The count of open branches knows only the jobs a buffered node was given, so its flush must return exactly
+    /// those, each once. Anything else stops the run before any of them is delivered.
     /// </summary>
     private static void EnsureFlushReturnsWhatItWasGiven(string typeKey, Guid nodeId, IReadOnlySet<Guid> given, IReadOnlyList<FileJob> flushed)
     {
@@ -485,25 +476,41 @@ public class PipelineRunner
     }
 
     /// <summary>
-    /// The content count and each original's branch count know an extra job only when
-    /// <see cref="RunContext.Branch"/> made it from the job the transform was given, so every job returned after
-    /// the first must be such a branch, each once. Anything else stops the run before any file is delivered.
+    /// Brings the count of open branches in line with what a transform returned for one job. The count and the
+    /// content count know an extra job only when <see cref="RunContext.Branch"/> made it from that job, so every job
+    /// returned after the first must be such a branch, each once; anything else stops the run before any file is
+    /// delivered. A branch it made and did not return, and the job itself when a branch came back in its place, end
+    /// here undelivered, which keeps the original.
     /// </summary>
-    private static void EnsureExtrasAreBranches(string typeKey, Guid nodeId, FileJob given, IReadOnlyList<FileJob> transformed, RunContext context)
+    private void SettleReturnedJobs(string typeKey, Guid nodeId, FileJob given, IReadOnlyList<FileJob> transformed, RunContext context)
     {
-        int foreign = 0;
-        foreach (FileJob extra in transformed.Skip(1))
-        {
-            if (!context.TakeBranch(extra, given))
-            {
-                foreign++;
-            }
-        }
-
+        int foreign = transformed.Skip(1).Count(extra => !context.TakeBranch(extra, given));
         if (foreign > 0)
         {
             throw new InvalidOperationException(
                 $"Transform '{typeKey}' ({nodeId}) must make every extra file it returns with RunContext.Branch; it returned {foreign} made some other way.");
+        }
+
+        int leftOut = 0;
+        if (transformed.Count > 0 && transformed[0].Id != given.Id)
+        {
+            if (context.TakeBranch(transformed[0], given))
+            {
+                context.Lineages.LeaveOut(given);
+                leftOut++;
+            }
+            else
+            {
+                context.Lineages.Replace(given, transformed[0]);
+            }
+        }
+
+        leftOut += context.LeaveOutUntakenBranches();
+        if (leftOut > 0)
+        {
+            _logger.LogWarning(
+                "Transform {NodeType} left {Count} files made from {File} out of what it returned; a move will keep the original",
+                typeKey, leftOut, given.OriginalPath);
         }
     }
 
@@ -512,7 +519,6 @@ public class PipelineRunner
         FileJob job,
         RunContext context,
         ExecutionResult result,
-        LineageCounter lineages,
         IProgress<PipelineProgressEvent>? progress)
     {
         if (job.Status == FileJobStatus.Failed)
@@ -528,7 +534,7 @@ public class PipelineRunner
                 transform.TypeKey, job.OriginalPath);
         }
 
-        RecordTerminal(job, context, lineages, result, progress);
+        RecordTerminal(job, context, result, progress);
     }
 
     /// <summary>A failed or skipped job ends at the node that emitted it; every other job travels on.</summary>
@@ -539,7 +545,6 @@ public class PipelineRunner
         JobRouter router,
         RunContext context,
         ExecutionResult result,
-        LineageCounter lineages,
         IProgress<PipelineProgressEvent>? progress)
     {
         foreach (FileJob job in emitted)
@@ -547,11 +552,11 @@ public class PipelineRunner
             if (job.Status == FileJobStatus.Failed)
             {
                 _logger.LogError("Transform {NodeType} set Failed for {File}: {ErrorMessage}", typeKey, job.OriginalPath, job.ErrorMessage);
-                RecordTerminal(job, context, lineages, result, progress);
+                RecordTerminal(job, context, result, progress);
             }
             else if (job.Status == FileJobStatus.Skipped)
             {
-                RecordTerminal(job, context, lineages, result, progress);
+                RecordTerminal(job, context, result, progress);
             }
             else
             {
@@ -566,7 +571,6 @@ public class PipelineRunner
         IOutputNode output,
         RunContext context,
         ExecutionResult result,
-        LineageCounter lineages,
         IProgress<PipelineProgressEvent>? progress,
         out DestinationClaim? claim)
     {
@@ -584,7 +588,7 @@ public class PipelineRunner
         {
             claim = null;
             FailOutput(job, output, ex);
-            RecordTerminal(job, context, lineages, result, progress);
+            RecordTerminal(job, context, result, progress);
             return false;
         }
     }
@@ -595,7 +599,6 @@ public class PipelineRunner
         DestinationClaim? claim,
         RunContext context,
         ExecutionResult result,
-        LineageCounter lineages,
         IProgress<PipelineProgressEvent>? progress,
         SemaphoreSlim semaphore,
         CancellationToken ct)
@@ -612,7 +615,7 @@ public class PipelineRunner
                 FailOutput(job, output, ex);
             }
 
-            RecordTerminal(job, context, lineages, result, progress);
+            RecordTerminal(job, context, result, progress);
         }
         finally
         {
@@ -637,27 +640,23 @@ public class PipelineRunner
     private void RecordTerminal(
         FileJob job,
         RunContext context,
-        LineageCounter lineages,
         ExecutionResult result,
         IProgress<PipelineProgressEvent>? progress)
     {
         context.ReleaseContent(job);
-        if (!context.DryRun)
+        BranchEnd end = context.Lineages.Complete(job);
+        foreach (string original in end.MovedOriginals)
         {
-            IReadOnlyList<string> unchanged =
-                context.Destinations.CompleteBranch(job.OriginalPath, job.Status == FileJobStatus.Failed, out IReadOnlyList<string> changed);
-            foreach (string original in unchanged)
-            {
-                DeleteMovedOriginal(job, original);
-            }
-
-            foreach (string original in changed)
+            if (end.Changed)
             {
                 KeepMovedOriginal(job, original, "it changed during the run");
             }
+            else
+            {
+                DeleteMovedOriginal(job, original);
+            }
         }
 
-        bool completes;
         lock (result)
         {
             switch (job.Status)
@@ -676,10 +675,9 @@ public class PipelineRunner
             }
 
             result.Jobs.Add(job);
-            completes = lineages.Complete(job);
         }
 
-        progress?.Report(new FileProcessed(job) { CompletesOriginal = completes });
+        progress?.Report(new FileProcessed(job) { CompletesOriginal = end.CompletesDiscovery });
     }
 
     /// <summary>The delivery may hold only part of the file, so the original stays; the delivery still counts as succeeded.</summary>

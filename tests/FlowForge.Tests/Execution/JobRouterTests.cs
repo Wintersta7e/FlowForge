@@ -15,9 +15,9 @@ public class JobRouterTests
         var b = Guid.NewGuid();
         var c = Guid.NewGuid();
         var d = Guid.NewGuid();
-        var lineages = new LineageCounter();
         using RunContext context = TestRunContext.Dry();
-        var router = new JobRouter(new[] { Wire(a, b), Wire(a, c), Wire(a, d) }, lineages, context);
+        LineageCounter lineages = context.Lineages;
+        var router = new JobRouter(new[] { Wire(a, b), Wire(a, c), Wire(a, d) }, context);
         var job = new FileJob
         {
             OriginalPath = Path.Combine(Path.GetTempPath(), "original.txt"),
@@ -41,9 +41,9 @@ public class JobRouterTests
             clone.Status.Should().Be(job.Status);
         }
 
-        lineages.Complete(toC).Should().BeFalse();
-        lineages.Complete(toD).Should().BeFalse();
-        lineages.Complete(job).Should().BeTrue();
+        lineages.Complete(toC).CompletesDiscovery.Should().BeFalse();
+        lineages.Complete(toD).CompletesDiscovery.Should().BeFalse();
+        lineages.Complete(job).CompletesDiscovery.Should().BeTrue();
     }
 
     [Fact]
@@ -52,9 +52,9 @@ public class JobRouterTests
         var s1 = Guid.NewGuid();
         var s2 = Guid.NewGuid();
         var t = Guid.NewGuid();
-        var lineages = new LineageCounter();
         using RunContext context = TestRunContext.Dry();
-        var router = new JobRouter(new[] { Wire(s2, t), Wire(s1, t) }, lineages, context);
+        LineageCounter lineages = context.Lineages;
+        var router = new JobRouter(new[] { Wire(s2, t), Wire(s1, t) }, context);
         var j1 = new FileJob();
         var j2 = new FileJob();
         lineages.AddOriginal(j1);

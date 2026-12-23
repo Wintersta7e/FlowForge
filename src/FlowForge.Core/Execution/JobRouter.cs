@@ -10,15 +10,13 @@ namespace FlowForge.Core.Execution;
 /// </summary>
 internal sealed class JobRouter
 {
-    private readonly LineageCounter _lineages;
     private readonly RunContext _context;
     private readonly Dictionary<Guid, List<Connection>> _outgoing = new();
     private readonly Dictionary<Guid, List<Connection>> _incoming = new();
     private readonly Dictionary<Connection, List<FileJob>> _carried = new();
 
-    public JobRouter(IReadOnlyList<Connection> connections, LineageCounter lineages, RunContext context)
+    public JobRouter(IReadOnlyList<Connection> connections, RunContext context)
     {
-        _lineages = lineages;
         _context = context;
         foreach (Connection connection in connections)
         {
@@ -34,9 +32,7 @@ internal sealed class JobRouter
         _carried[outgoing[0]].Add(job);
         foreach (Connection connection in outgoing.Skip(1))
         {
-            FileJob clone = _context.Branch(job);
-            _lineages.Branch(job, clone);
-            _carried[connection].Add(clone);
+            _carried[connection].Add(_context.BranchForConnection(job));
         }
     }
 

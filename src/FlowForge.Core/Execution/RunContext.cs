@@ -17,7 +17,7 @@ public sealed class RunContext : IDisposable
     private readonly Dictionary<string, int> _references = new(StringComparer.Ordinal);
 
     /// <summary>Each job <see cref="Branch"/> made and no check has taken yet, with the id of the job it was made from.</summary>
-    private readonly Dictionary<Guid, Guid> _branchSources = [];
+    private readonly Dictionary<Guid, (FileJob Branch, Guid Source)> _untaken = [];
 
     private string? _runDirectory;
     private FileStream? _lock;
@@ -32,6 +32,7 @@ public sealed class RunContext : IDisposable
         DryRun = dryRun;
         StagingRoot = stagingRoot;
         RunId = Guid.NewGuid().ToString("N");
+        Lineages = new LineageCounter(dryRun ? null : Destinations);
     }
 
     public bool DryRun { get; }
@@ -41,6 +42,9 @@ public sealed class RunContext : IDisposable
 
     /// <summary>Every destination this run has claimed, across all its outputs.</summary>
     public DestinationRegistry Destinations { get; } = new();
+
+    /// <summary>The run's one count of open branches.</summary>
+    internal LineageCounter Lineages { get; }
 
     /// <summary>Null when the user has no folder of their own to stage in.</summary>
     internal string? StagingRoot { get; }
@@ -166,23 +170,27 @@ public sealed class RunContext : IDisposable
 
     /// <summary>
     /// A copy of <paramref name="job"/> for one more path through the pipeline, counted as a live branch from
-    /// now on: it reads the job's content until it is given its own and, in a live run, must end before a moved
-    /// original is deleted. Every extra job a transform returns must come from here.
+    /// now on: it reads the job's content until it is given its own and must end before a moved original is
+    /// deleted. Every extra job a transform returns must come from here; one it makes and does not return keeps
+    /// the original.
     /// </summary>
     internal FileJob Branch(FileJob job)
     {
-        FileJob branch = job.CloneForBranch();
-        RetainContent(branch);
-        if (!DryRun)
-        {
-            Destinations.RegisterBranch(branch.OriginalPath);
-        }
-
+        FileJob branch = BranchForConnection(job);
         lock (_gate)
         {
-            _branchSources[branch.Id] = job.Id;
+            _untaken[branch.Id] = (branch, job.Id);
         }
 
+        return branch;
+    }
+
+    /// <summary>The run's own <see cref="Branch"/>, for one more outgoing connection: no node has to return it.</summary>
+    internal FileJob BranchForConnection(FileJob job)
+    {
+        FileJob branch = job.CloneForBranch();
+        RetainContent(branch);
+        Lineages.Branch(job, branch);
         return branch;
     }
 
@@ -193,7 +201,25 @@ public sealed class RunContext : IDisposable
     {
         lock (_gate)
         {
-            return _branchSources.Remove(extra.Id, out Guid source) && source == job.Id;
+            return _untaken.Remove(extra.Id, out (FileJob Branch, Guid Source) made) && made.Source == job.Id;
+        }
+    }
+
+    /// <summary>
+    /// Ends every branch a node made and did not return, which keeps their originals; returns how many there were.
+    /// </summary>
+    internal int LeaveOutUntakenBranches()
+    {
+        lock (_gate)
+        {
+            int count = _untaken.Count;
+            foreach ((FileJob branch, _) in _untaken.Values)
+            {
+                Lineages.LeaveOut(branch);
+            }
+
+            _untaken.Clear();
+            return count;
         }
     }
 
