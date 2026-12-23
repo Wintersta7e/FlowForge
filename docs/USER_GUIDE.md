@@ -195,14 +195,14 @@ Reorders files in the pipeline.
 
 ### Image Resize (Process)
 
-Resizes image files. None of the image nodes can open HEIC photos: such a file fails with an error, and the other files go on.
+Resizes image files. With `max`, the default mode, a picture that already fits the given width and height keeps its size: 800×600 into 2048×2048 stays 800×600. It is still written again, so `dpi` and the output format apply to it. With only one of the two set, that side alone is the limit. `crop`, `pad` and `stretch` do enlarge smaller pictures. None of the image nodes can open HEIC photos: such a file fails with an error, and the other files go on.
 
 <!-- node-fields:ImageResize -->
 | Field | Label | Required | Default | Options | Example | Description |
 |---|---|---|---|---|---|---|
 | `width` | Width (px) | no | — | — | — | Target width in pixels (leave blank to auto-calculate from height) |
 | `height` | Height (px) | no | — | — | — | Target height in pixels (leave blank to auto-calculate from width) |
-| `mode` | Resize Mode | no | `max` | `max`, `min`, `crop`, `pad`, `stretch` | — | max: fit within bounds, crop: fill and trim, pad: fit with margins, stretch: distort to exact size |
+| `mode` | Resize Mode | no | `max` | `max`, `min`, `crop`, `pad`, `stretch` | — | max: shrink to fit within bounds and never enlarge, crop: fill and trim, pad: fit with margins, stretch: distort to exact size |
 | `maintainAspect` | Maintain Aspect Ratio | no | `true` | — | — | Preserve original width-to-height ratio |
 | `dpi` | DPI | no | — | — | — | Output resolution in dots per inch (leave blank to keep original) |
 <!-- /node-fields -->

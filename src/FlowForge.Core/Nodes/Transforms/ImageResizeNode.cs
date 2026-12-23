@@ -34,7 +34,7 @@ public class ImageResizeNode : ITransformNode
         new ConfigField("width", ConfigFieldType.Int, Label: "Width (px)", Description: "Target width in pixels (leave blank to auto-calculate from height)"),
         new ConfigField("height", ConfigFieldType.Int, Label: "Height (px)", Description: "Target height in pixels (leave blank to auto-calculate from width)"),
         new ConfigField("mode", ConfigFieldType.Select, Label: "Resize Mode", DefaultValue: "max",
-            Options: new[] { "max", "min", "crop", "pad", "stretch" }, Description: "max: fit within bounds, crop: fill and trim, pad: fit with margins, stretch: distort to exact size"),
+            Options: new[] { "max", "min", "crop", "pad", "stretch" }, Description: "max: shrink to fit within bounds and never enlarge, crop: fill and trim, pad: fit with margins, stretch: distort to exact size"),
         new ConfigField("maintainAspect", ConfigFieldType.Bool, Label: "Maintain Aspect Ratio", DefaultValue: "true", Description: "Preserve original width-to-height ratio"),
         new ConfigField("dpi", ConfigFieldType.Int, Label: "DPI", Description: "Output resolution in dots per inch (leave blank to keep original)"),
     };
@@ -106,8 +106,7 @@ public class ImageResizeNode : ITransformNode
     {
         ct.ThrowIfCancellationRequested();
 
-        int targetWidth = _width ?? 0;
-        int targetHeight = _height ?? 0;
+        ResizeMode effectiveMode = _maintainAspect ? _resizeMode : ResizeMode.Stretch;
 
         IImageFormat? format = OutputFormat(job);
         if (PreDecodeChecks.FailIfTargetUnresolved(job, TypeKey, format?.Name, $"no output format matches the extension '{job.Extension}'.", _logger)
@@ -119,7 +118,9 @@ public class ImageResizeNode : ITransformNode
         if (context.DryRun)
         {
             job.PreviewMarker ??= PreviewMarker.CheckedAtRun;
-            job.NodeLog.Add($"ImageResize: would resize to {targetWidth}x{targetHeight} ({_resizeMode})");
+            job.NodeLog.Add(effectiveMode == ResizeMode.Max
+                ? $"ImageResize: would shrink to fit {DescribeBox()}; a picture that already fits keeps its size"
+                : $"ImageResize: would resize to {_width ?? 0}x{_height ?? 0} ({_resizeMode})");
             return new[] { job };
         }
 
@@ -138,16 +139,11 @@ public class ImageResizeNode : ITransformNode
         {
             using Image image = await Image.LoadAsync(SafeDecoderOptions, job.ContentPath, ct).ConfigureAwait(false);
 
-            ResizeMode effectiveMode = _maintainAspect ? _resizeMode : ResizeMode.Stretch;
-
-            // If only one dimension specified, set the other to 0 so ImageSharp auto-calculates
-            var resizeOptions = new ResizeOptions
+            bool fits = effectiveMode == ResizeMode.Max && AlreadyFits(image);
+            if (!fits)
             {
-                Size = new Size(targetWidth, targetHeight),
-                Mode = effectiveMode
-            };
-
-            image.Mutate(x => x.Resize(resizeOptions));
+                Resize(image, effectiveMode);
+            }
 
             if (_dpi.HasValue)
             {
@@ -159,7 +155,9 @@ public class ImageResizeNode : ITransformNode
             context.SetContent(job, staged);
             referenced = true;
 
-            job.NodeLog.Add($"ImageResize: resized to {image.Width}x{image.Height} ({_resizeMode})");
+            job.NodeLog.Add(fits
+                ? $"ImageResize: already fits {DescribeBox()}, kept at {image.Width}x{image.Height}"
+                : $"ImageResize: resized to {image.Width}x{image.Height} ({_resizeMode})");
             return new[] { job };
         }
         finally
@@ -177,6 +175,29 @@ public class ImageResizeNode : ITransformNode
             }
         }
     }
+
+    /// <summary>A side that is not set limits nothing. The library's own Max would enlarge such a picture.</summary>
+    private bool AlreadyFits(Image image) =>
+        image.Width <= (_width ?? int.MaxValue) && image.Height <= (_height ?? int.MaxValue);
+
+    private void Resize(Image image, ResizeMode mode)
+    {
+        // If only one dimension specified, set the other to 0 so ImageSharp auto-calculates
+        var options = new ResizeOptions
+        {
+            Size = new Size(_width ?? 0, _height ?? 0),
+            Mode = mode
+        };
+
+        image.Mutate(x => x.Resize(options));
+    }
+
+    private string DescribeBox() => (_width, _height) switch
+    {
+        (int width, int height) => $"{width}x{height}",
+        (int width, null) => $"width {width}",
+        _ => $"height {_height}",
+    };
 
     /// <summary>The format the file's name asks for, never the staged file's; null when none matches.</summary>
     private static IImageFormat? OutputFormat(FileJob job) =>
