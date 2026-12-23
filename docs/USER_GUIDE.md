@@ -12,11 +12,24 @@ cd FlowForge
 dotnet run --project src/FlowForge.UI
 ```
 
-### Your First Pipeline
+### Your First Job
 
 1. Launch FlowForge
-2. Click a **template button** on the empty canvas (Several versions, Web Export, Photo Import or Batch Rename) to start with a pre-wired pipeline
-3. Or drag nodes from the **Node Library** sidebar onto the canvas to build from scratch
+2. Click a job on the start screen: **Several versions**, **Web Export**, **Photo Import** or **Batch Rename**
+3. Answer the questions on its page. **From** is the folder to read and **To** the folder for the results; type a path or click **Browse**. The other boxes are filled in already
+4. Read **What will be written**: it names each output folder and what goes into it, and the line beside the buttons says what happens to your originals
+5. Click **DRY RUN** to list the files without writing any
+6. Click **IGNITE** to run the job
+
+When an answer is missing or cannot be used, the run does not start, and a sentence under the box says what to enter.
+
+### The Steps Behind a Job
+
+Every job is a pipeline. **Edit the steps** opens it on the canvas, and **Back to the page** returns to the questions. Page and canvas show the same settings, so a change on one side is there on the other. If you gave the targets of one question different values on the canvas, the page says `set separately in the steps`.
+
+A job you save keeps its page and opens on it again. A pipeline without a page opens on the canvas.
+
+To build a pipeline from scratch, drag nodes from the **Node Library** sidebar onto the empty canvas.
 
 ## The Editor
 
@@ -75,7 +88,7 @@ Click any node to see its configuration in the Properties panel. Fields are auto
 - Dropdowns for enumerated options
 - Hover any field label to see its tooltip description
 
-A number field takes a whole number, with or without your own thousands separator: with US English number formats, `1,920` is stored as 1920. Text that is not a whole number is not stored: the field is outlined in the error colour, and the line under it names the number the pipeline keeps, for example `Whole numbers only. The pipeline keeps 12.` Emptying a number field removes its value.
+A number field takes a whole number, with or without your own thousands separator: with US English number formats, `1,920` is stored as 1920. Text that is not a whole number is not stored: the field is outlined in the error colour, and the line under it names the number the pipeline keeps, for example `Whole numbers only. The pipeline keeps 12.` Emptying a number field removes its value. A job's page says it shorter: `Whole numbers only. It stays 1600.`
 
 ### Undo/Redo
 
@@ -93,10 +106,11 @@ Undo/redo state is cleared when you load a new pipeline or create a new one.
 The bottom panel shows pipeline execution results:
 
 - **Output tab** — files that succeeded
-- **Errors tab** — files that failed processing
+- **Errors tab** — files that failed, and the reasons a run could not start
 - **Skipped tab** — files that a filter dropped, and files already there
 - **Progress bar** — live progress during execution
-- **Summary line** — total files, success/fail/skip counts, and duration
+- **Rows** — one for each result, with the file it came from, the folder and name it goes to, and the reason when it failed or was skipped. When the run has ended, the results of one file stand together. Hover a row for the full paths and what each node did
+- **Summary line** — total files, success/fail/skip counts, and duration; after a dry run, what a real run would do
 - **Real-time progress** — file scanning count updates live during enumeration, followed by per-file processing status
 
 ## Nodes
@@ -111,7 +125,7 @@ The private run folder is created in `%TEMP%\FlowForge\runs` on Windows, and in 
 
 ### Folder Input (Input)
 
-Enumerates files from a directory.
+Enumerates files from a directory. File Filter compares file names without regard to letter case, so `*.jpg` takes `PHOTO.JPG` too. A pattern may start with a folder, such as `trip/*.jpg`; whether the letter case of that folder matters depends on the disk.
 
 <!-- node-fields:FolderInput -->
 | Field | Label | Required | Default | Options | Example | Description |
@@ -174,6 +188,8 @@ With `greaterthan` and `lessthan`:
 - `size` takes a number of bytes, or a number with `KB`, `MB` or `GB`, such as `500000`, `10MB` or `1.5 GB`. 1 KB is 1,024 bytes.
 - `createdAt` and `modifiedAt` take an ISO date, with a time if you need one, such as `2026-05-01` or `2026-05-01T14:30`. The time is UTC unless it ends in an offset such as `+02:00`, and a date alone means its first moment.
 
+The conditions are a JSON list, shown with one condition per line. The box checks the list while you type. Text that is not a whole list is not stored, and the line under the box says so: `This is not a whole list: check its quotes, commas and brackets. The pipeline keeps what it had.` Undo first takes back such text.
+
 The other operators compare text, and `size` is then the number of bytes: `equals` `10MB` matches nothing. A condition with an unknown field or operator, or with a size or date that cannot be read, stops the run before it starts and names the condition.
 
 <!-- node-fields:Filter -->
@@ -195,7 +211,7 @@ Reorders files in the pipeline.
 
 ### Image Resize (Process)
 
-Resizes image files. With `max`, the default mode, a picture that already fits the given width and height keeps its size: 800×600 into 2048×2048 stays 800×600. It is still written again, so `dpi` and the output format apply to it. With only one of the two set, that side alone is the limit. `crop`, `pad` and `stretch` do enlarge smaller pictures. None of the image nodes can open HEIC photos: a file named `.heic` or `.heif` fails with a message to export it as JPEG first, in a dry run too, and the other files go on.
+Resizes image files. With `max`, the default mode, a picture that already fits the given width and height keeps its size: 800×600 into 2048×2048 stays 800×600. It is still written again, so `dpi` and the output format apply to it. With only one of the two set, that side alone is the limit. `crop`, `pad` and `stretch` do enlarge smaller pictures. None of the image nodes can open HEIC photos: a file named `.heic` or `.heif` fails with a message to export it as JPEG first, in a dry run too, and the other files go on. The job Several versions therefore copies a HEIC photo to its full-size folder only; the web size and the thumbnail are listed as failed.
 
 <!-- node-fields:ImageResize -->
 | Field | Label | Required | Default | Options | Example | Description |
@@ -270,6 +286,15 @@ Files travel only along the wires: a pipeline may branch and merge, and each out
 
 Click **Dry Run** to simulate the pipeline; a dry run writes, moves and deletes nothing; lists folders and reads file sizes and dates; opens no file content. The execution log shows what *would* happen — useful for verifying your pipeline before committing to changes.
 
+The summary line counts the files a real run would write, replace, skip or fail, for example `Dry run: 3 photos, up to 9 files would be written, up to 9 may replace files, 9 checked at the run`. `up to` stands there when a file of the same name has to be compared first, which only the real run does. A row says the same about its own file:
+
+- `replaces a file` — another file has that name and is replaced; with backups on, `replaces a file, keeps a backup`.
+- `may replace a file` — the same, but only if the content differs.
+- `checked at the run` — the real run opens a picture, or compares a file already there, before it can tell.
+- `name decided at the run` — the file may get another name.
+
+If you change the pipeline after a dry run, the summary starts with `Preview out of date.`
+
 When an output is set to `move`, the dry run also says what the real run does with each original. Hover a file's row to read it; if a file has several results, the line is in the log of one of them:
 
 - **It would be deleted** — once every copy of it is in place, unless it changes before then or another program is still writing to it.
@@ -314,7 +339,7 @@ With `move`, an original is kept when any of its results was already there. Flow
 
 A pipeline that names files with `{counter}` cannot be topped up: a new file in the input folder shifts the numbers of the files after it, and those then meet different files under their new names. Image work is done again on every run, because only the finished picture can be compared.
 
-A dry run never opens a file. Where only the content can tell, the file's log says `already exists; compared when the run starts`.
+A dry run never opens a file. Where only the content can tell, the file's row says `checked at the run`, and with `overwrite` on also `may replace a file`.
 
 FlowForge follows links to see that two paths lead to the same folder. It cannot see this for a Linux bind mount or for a network share with two names, so do not point two outputs at one folder that way.
 
@@ -351,7 +376,17 @@ flowforge run pipeline.ffpipe --format json
 
 A dry run's summary has a line such as `Originals to delete: 3 (2 more decided at run)`. The first number counts the originals the real run deletes once every copy of them is in place; the second counts those it may delete or keep, depending on files a dry run does not open. Both are 0 when no output is set to `move`. `--verbose` prints the reason for each file.
 
-The summary ends with a `Checked at run or unresolved: n` line: the number of files whose preview may still differ from the real run, because an image node opens them only in the real run, because a file with that name already exists and is compared only then, or because their name or order depends on something only the real run can read. With `--format json`, each such job's `previewMarker` says which (`checkedAtRun` or `unresolved`); it is `null` for every other job and in a real run.
+The line above it has the form `Files to replace: 3 (1 with a backup), up to 2 more may be replaced`. The last part is there only when files with the same name have to be compared in the real run. Each such file is named in the list too, for example `[OK] lake.jpg (replaces a file, keeps a backup)` or `[OK] lake.jpg (may replace a file)`.
+
+The summary ends with a `Checked at run or unresolved: n` line: the number of files whose preview may still differ from the real run, because an image node opens them only in the real run, because a file with that name already exists and is compared only then, or because their name or order depends on something only the real run can read. With `--format json`, each such job's `previewMarker` says which (`checkedAtRun` or `unresolved`); it is `null` for every other job and in a real run. `previewClaim` says what the output would do under the file's name:
+
+- `new` — no file has that name.
+- `replace`, `replaceWithBackup` — the file there is replaced.
+- `alreadyThere` — the same content is there, so nothing is written.
+- `comparedAtRun` — the real run compares the file there and does not replace it.
+- `mayReplace`, `mayReplaceWithBackup` — the real run compares the file there and replaces it if the content differs.
+
+It is `null` in a real run and for a file that no output took. Where `previewMarker` is `unresolved`, the real run may still decide otherwise.
 
 ### Exit Codes
 
@@ -397,6 +432,8 @@ FlowForge includes these pipeline templates:
 | Batch Sequential Rename | Folder Input → Rename (Pattern) → Folder Output |
 | Bulk Image Compress | Folder Input → Image Compress → Folder Output |
 <!-- /templates -->
+
+The first four are the jobs on the start screen. Bulk Image Compress is not on it; `samples/bulk-image-compress.ffpipe` does the same job.
 
 ## Sample Pipelines
 

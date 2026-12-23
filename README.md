@@ -6,15 +6,17 @@
 [![Target framework](https://img.shields.io/badge/dynamic/xml?url=https%3A%2F%2Fraw.githubusercontent.com%2FWintersta7e%2FFlowForge%2Fmain%2FDirectory.Build.props&query=%2F%2FTargetFramework&label=target%20framework)](Directory.Build.props)
 [![Avalonia version](https://img.shields.io/badge/dynamic/xml?url=https%3A%2F%2Fraw.githubusercontent.com%2FWintersta7e%2FFlowForge%2Fmain%2Fsrc%2FFlowForge.UI%2FFlowForge.UI.csproj&query=%2F%2FPackageReference%5B%40Include%3D%27Avalonia%27%5D%2F%40Version&label=Avalonia)](src/FlowForge.UI/FlowForge.UI.csproj)
 
-FlowForge runs the same steps on every file in a folder. It can rename, filter and sort files, and resize, convert and compress images. You put the steps together in a desktop app and run them there or from the command line.
+FlowForge runs the same steps on every file in a folder. It can rename, filter and sort files, and resize, convert and compress images. In the desktop app you choose a ready-made job or put the steps together yourself. You can run them there or from the command line.
 
-![The FlowForge editor with a pipeline of seven connected steps. The settings of the selected Image Resize step are on the right.](screenshots/editor-overview.png)
+![The page of the job Several versions. It asks for two folders and two sizes, and names the three folders it will write.](screenshots/job-page.png)
 
 ## How it works
 
 A set of connected steps is called a pipeline. It starts with a Folder Input, which finds the files, and ends with a Folder Output, which saves the results. Files follow the connections. When a step is connected to several others, each of them gets every file.
 
-The pipeline in the picture makes three versions of each photo:
+Behind the job in the picture above is a pipeline that makes three versions of each photo. This is the same pipeline in the editor:
+
+![The FlowForge editor with a pipeline of seven connected steps. The settings of the selected Image Resize step are on the right.](screenshots/editor-overview.png)
 
 ```mermaid
 flowchart LR
@@ -28,7 +30,7 @@ The app saves a pipeline as an `.ffpipe` file, which the command line can run to
 
 ## Steps
 
-There are 11 kinds of step. The app lists them on the left. A step in a pipeline is drawn as a box, which the app calls a station.
+There are 11 kinds of step. The editor lists them on the left. A step in a pipeline is drawn as a box, which the app calls a station.
 
 | Step | What it does |
 | --- | --- |
@@ -60,22 +62,23 @@ The first start takes longer because the app is built first.
 
 ### Your first run
 
-1. In the `FlowForge` folder, create a folder named `input` and copy a few JPG or PNG photos into it.
-2. Start the app from the `FlowForge` folder, with the last command above.
-3. Press Ctrl+O and open `samples/photo-versions.ffpipe`. Press Ctrl+0 to fit the whole pipeline on the screen.
-4. Click **DRY RUN**. The list at the bottom shows the files a real run would save. Nothing is written yet. Point at a file name to see where that file would go.
-5. Click **IGNITE** to run the pipeline.
-6. Look in the new `output` folder. It holds the folders `full`, `web` and `thumbs`.
+1. Start the app and click **Several versions**.
+2. Under **From**, choose a folder with a few JPG or PNG photos. Under **To**, choose a folder for the results.
+3. Click **DRY RUN**. The list at the bottom shows each file a real run would save and the folder it would go to. Nothing is written yet.
+4. Click **IGNITE** to run the job.
+5. Look in the folder you chose for the results. It now holds the folders `full`, `web` and `thumbs`.
 
-![The app after a run over four photos. The list at the bottom shows 12 saved files, three for each photo.](screenshots/run-results.png)
+The start screen has three more jobs. **Web Export** makes photos smaller and saves them as WebP, **Photo Import** puts the date a photo was taken in front of its name, and **Batch Rename** numbers files.
 
-The sample looks for `input` and `output` in the folder you started the app from. To use other folders, click a Folder Input or Folder Output station and choose the folder on the right.
+Click **Edit the steps** to see the pipeline behind a job and to change it. This is the editor after a run over four photos:
 
-To make your own pipeline, press Ctrl+N. Pick a template, or drag steps from the list on the left. To connect two steps, drag from the right edge of one to the left edge of the next.
+![The app after a run over four photos. The list at the bottom counts 12 saved files, three for each photo.](screenshots/run-results.png)
+
+To make your own pipeline, press Ctrl+N and drag steps from the list on the left. To connect two steps, drag from the right edge of one to the left edge of the next.
 
 ## Command line
 
-This example numbers the files in `input` and saves the copies in `renamed`. Both folders must exist, so create `renamed` first.
+This example numbers the files in `input` and saves the copies in `renamed`. Both folders must exist, so create them first and put a few files in `input`.
 
 ```bash
 dotnet run --project src/FlowForge.CLI -- run samples/batch-sequential-rename.ffpipe --input input --output renamed --dry-run
@@ -122,7 +125,7 @@ Limits:
 
 - Copies keep the photo's metadata, including where it was taken. FlowForge has no step to remove it.
 - A pipeline that numbers files cannot add to an earlier run: a new file changes the numbers of the files after it.
-- The image steps cannot open HEIC photos. You can still copy and rename them.
+- The image steps cannot open HEIC photos. You can still copy and rename them. Several versions copies them to `full` and reports the two smaller versions as failed.
 - There are no steps that change videos or PDF files.
 - FlowForge makes no network calls of its own.
 

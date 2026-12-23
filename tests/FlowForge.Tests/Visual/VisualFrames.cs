@@ -123,6 +123,8 @@ internal static class VisualFrames
 
     public const string LibraryGroupOpen = "library-group-open";
 
+    public const string ReadmePage = "readme-page";
+
     public const string ReadmeEditor = "readme-editor";
 
     public const string ReadmeRun = "readme-run";
@@ -140,6 +142,7 @@ internal static class VisualFrames
     // Frames scripts/update-screenshots.sh copies into screenshots/, each with its file name there.
     public static IReadOnlyDictionary<string, string> Published { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
+        [ReadmePage] = "job-page.png",
         [ReadmeEditor] = "editor-overview.png",
         [ReadmeRun] = "run-results.png",
     };
