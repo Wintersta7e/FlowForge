@@ -13,6 +13,8 @@ public sealed class ThrowingOutputNode : IOutputNode
 
     public string TypeKey => RegisteredTypeKey;
 
+    public bool MovesOriginals => false;
+
     public void Configure(IDictionary<string, JsonElement> config)
     {
     }

@@ -60,17 +60,17 @@ public class ImageResizeNode : ITransformNode
 
         if (_width is null && _height is null)
         {
-            throw new NodeConfigurationException("ImageResize: At least one of 'width' or 'height' is required.");
+            throw new NodeConfigurationException("Image Resize: no size is set. Write a number of pixels under Width, Height or both ('width' and 'height' in the pipeline file).");
         }
 
         if (_width.HasValue && (_width.Value < 1 || _width.Value > 32768))
         {
-            throw new NodeConfigurationException("ImageResize: 'width' must be between 1 and 32768.");
+            throw new NodeConfigurationException("Image Resize: 'width' must be between 1 and 32768.");
         }
 
         if (_height.HasValue && (_height.Value < 1 || _height.Value > 32768))
         {
-            throw new NodeConfigurationException("ImageResize: 'height' must be between 1 and 32768.");
+            throw new NodeConfigurationException("Image Resize: 'height' must be between 1 and 32768.");
         }
 
         string mode = "max";

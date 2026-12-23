@@ -16,6 +16,7 @@ Versions 1.0.0–2.0.0 were tagged and released at the time; those tags and rele
 - **Breaking:** **Files already there are left alone** — when the output folder already holds a file of the same name, its content is compared with what the run would save. With the same content nothing is written, no backup is made and the file is reported as skipped and already there, whatever `overwrite` says; with different content it fails or is replaced as before. Files that clashed find their `_1`, `_2`… names again. Before, a second run failed on every file it had delivered, or replaced each one with itself and made a backup of it. `move` keeps an original when any of its results was already there. The CLI summary and its JSON count these files (`alreadyThere`), and the exit code counts them as successes.
 - **Breaking:** **Filter reads sizes and dates, and refuses what it cannot read** — `greaterthan` and `lessthan` compare `size` and dates as numbers and dates, and `size` accepts `KB`, `MB` and `GB`; a 200 KB file used to pass `size greaterthan 10MB`. An unknown field or operator, or a size or date that cannot be read, is refused before the run. Conditions saved as text are read.
 - **Breaking:** **Image Resize `max` never enlarges** — a picture that already fits keeps its size; DPI and output format still apply to it.
+- **All missing settings are named at once** — a run that cannot start because of its settings names every station concerned, by the name the app shows, and the field to fill in; before, it stopped at the first one and used names the app does not show.
 - **Broken pipeline files are refused on open** — a file of the wrong shape, with two nodes of one id or with a key given twice is refused with a sentence saying where and why.
 - **CLI executable name** — the CLI builds and publishes as `flowforge` (`flowforge.exe` on Windows), as the docs say; it was `FlowForge.CLI`. `dotnet run --project src/FlowForge.CLI` is unchanged.
 - **Desktop app log files** — the desktop app writes its `logs` folder beside the executable instead of into the current working directory, and starts a new numbered file when a log reaches 10 MB instead of logging nothing more that day. The user guide names the dated files it writes.
@@ -36,6 +37,7 @@ Versions 1.0.0–2.0.0 were tagged and released at the time; those tags and rele
 
 ### Added
 
+- **A dry run says which originals a `move` deletes** — each original's log says that it would be deleted, that it would be kept and why, or that this depends on files a dry run does not open. The CLI summary and its JSON count them (`originalsToDelete`, `originalsUndecided`).
 - **A sample pipeline with branches** — `samples/photo-versions.ffpipe` turns one folder of photos into full-size copies, a web size and thumbnails.
 - **Screenshots of the running app** — the pictures in `screenshots/` are rendered from the app itself, and `scripts/update-screenshots.sh` renders them again. The 2.0.0 entry "Screenshots refreshed" below was about design renders, not pictures of the app.
 
@@ -46,6 +48,7 @@ Versions 1.0.0–2.0.0 were tagged and released at the time; those tags and rele
 
 ### Fixed
 
+- **A dry run marks more of the names it cannot be sure of** — a name or number that depends on an earlier picture the real run may refuse was shown as certain.
 - **Two outputs that reach one folder by different paths no longer overwrite each other** — when one path ran through a link, both outputs could deliver the same name; with `overwrite` and `move` on, the second replaced the first and both originals were deleted.
 - **A file that appears at the last moment is not replaced** — on Linux and macOS a delivery to a new name could replace a file another program had put there an instant before, with `overwrite` off too. On a file system without hard links, a very short moment remains.
 - **`move` waits for both ways to a file** — a file that two Folder Inputs reach by two paths, one of them a link, was deleted before both had delivered it.

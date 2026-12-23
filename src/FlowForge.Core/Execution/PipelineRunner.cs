@@ -61,6 +61,12 @@ public class PipelineRunner
                 throw new InvalidOperationException(string.Join(Environment.NewLine, validation.Refusals.Select(i => i.Message)));
             }
 
+            IReadOnlyList<GraphIssue> unready = NodeConfigCheck.Check(graph, _registry);
+            if (unready.Count > 0)
+            {
+                throw new NodeConfigurationException(string.Join(Environment.NewLine, unready.Select(i => i.Message)));
+            }
+
             (List<(Guid Id, ISourceNode Node)> sources, List<(Guid Id, ITransformNode Node)> transforms, Dictionary<Guid, IOutputNode> outputs) =
                 CreateNodes(graph, validation.Order);
 
@@ -72,9 +78,13 @@ public class PipelineRunner
             IReadOnlyList<Connection> connections = validation.Connections;
             var router = new JobRouter(connections, context);
 
+            HashSet<Guid> leadsToMove = PipelineGraphValidator.Reach(
+                outputs.Where(o => o.Value.MovesOriginals).Select(o => o.Key),
+                connections.ToLookup(c => c.ToNode, c => c.FromNode));
+
             // Reported only once the pipeline is accepted, so a refused one never shows a scan.
             progress?.Report(new PhaseChanged(ExecutionPhase.Enumerating));
-            result.TotalFiles = await DiscoverJobsAsync(sources, router, context, progress, ct).ConfigureAwait(false);
+            result.TotalFiles = await DiscoverJobsAsync(sources, leadsToMove, router, context, progress, ct).ConfigureAwait(false);
 
             progress?.Report(new PhaseChanged(ExecutionPhase.Processing));
 
@@ -133,6 +143,7 @@ public class PipelineRunner
 
     private static async Task<int> DiscoverJobsAsync(
         List<(Guid Id, ISourceNode Node)> sources,
+        HashSet<Guid> leadsToMove,
         JobRouter router,
         RunContext context,
         IProgress<PipelineProgressEvent>? progress,
@@ -148,7 +159,7 @@ public class PipelineRunner
                 ct.ThrowIfCancellationRequested();
                 discovered++;
                 job.ContentPath = job.OriginalPath;
-                context.Lineages.AddOriginal(job);
+                context.Lineages.AddOriginal(job, moveAhead: leadsToMove.Contains(id));
                 router.Emit(job, id);
 
                 if (discovered == 1 || discovered - lastReportedCount >= 100)
@@ -419,7 +430,7 @@ public class PipelineRunner
                 job.ErrorMessage = ex.Message;
                 _logger.LogError(ex, "Transform {NodeType} failed for {File}", transform.TypeKey, job.OriginalPath);
                 context.LeaveOutUntakenBranches();
-                RecordTerminal(job, context, result, progress);
+                EndBeforeOutput(job, context, result, progress);
                 continue;
             }
 
@@ -537,7 +548,7 @@ public class PipelineRunner
                 transform.TypeKey, job.OriginalPath);
         }
 
-        RecordTerminal(job, context, result, progress);
+        EndBeforeOutput(job, context, result, progress);
     }
 
     /// <summary>A failed or skipped job ends at the node that emitted it; every other job travels on.</summary>
@@ -555,17 +566,32 @@ public class PipelineRunner
             if (job.Status == FileJobStatus.Failed)
             {
                 _logger.LogError("Transform {NodeType} set Failed for {File}: {ErrorMessage}", typeKey, job.OriginalPath, job.ErrorMessage);
-                RecordTerminal(job, context, result, progress);
+                EndBeforeOutput(job, context, result, progress);
             }
             else if (job.Status == FileJobStatus.Skipped)
             {
-                RecordTerminal(job, context, result, progress);
+                EndBeforeOutput(job, context, result, progress);
             }
             else
             {
                 router.Emit(job, nodeId);
             }
         }
+    }
+
+    /// <summary>
+    /// Ends a job no output gets to see. When its preview is unresolved, the real run may let it pass after all, take
+    /// any name with it and move the original.
+    /// </summary>
+    private void EndBeforeOutput(FileJob job, RunContext context, ExecutionResult result, IProgress<PipelineProgressEvent>? progress)
+    {
+        if (job.PreviewMarker == PreviewMarker.Unresolved)
+        {
+            context.Destinations.MayMissJobs = true;
+            context.Lineages.RecordMove(job);
+        }
+
+        RecordTerminal(job, context, result, progress);
     }
 
     /// <summary>
@@ -580,6 +606,12 @@ public class PipelineRunner
         IProgress<PipelineProgressEvent>? progress,
         CancellationToken ct)
     {
+        // Before the claim, since a dry run also says why an original stays when the claim is refused.
+        if (context.DryRun && output.MovesOriginals)
+        {
+            context.Lineages.RecordMove(job);
+        }
+
         try
         {
             DestinationClaim? claim = await output.ClaimDestinationAsync(job, context, ct).ConfigureAwait(false);
@@ -679,8 +711,17 @@ public class PipelineRunner
             }
         }
 
+        if (end.Forecast is { } forecast)
+        {
+            foreach (string line in Describe(forecast))
+            {
+                job.NodeLog.Add(line);
+            }
+        }
+
         lock (result)
         {
+            CountForecast(end.Forecast, result);
             switch (job.Status)
             {
                 case FileJobStatus.Succeeded:
@@ -701,6 +742,40 @@ public class PipelineRunner
         }
 
         progress?.Report(new FileProcessed(job) { CompletesOriginal = end.CompletesDiscovery });
+    }
+
+    /// <summary>What a dry run says about an original, one line for each file it is.</summary>
+    private static IEnumerable<string> Describe(OriginalForecast forecast)
+    {
+        string? kept = forecast.Keep switch
+        {
+            KeepReason.None => null,
+            KeepReason.Failed => "one of its results fails",
+            KeepReason.AlreadyThere => "one of its results is already there",
+            KeepReason.NotReplaced => "a file with the name of one of its results is already there and is not replaced",
+            KeepReason.Claimed => "this run saves a file under its name",
+            KeepReason.LeadsElsewhere => "its path runs through a link that leads elsewhere or cannot be followed",
+            KeepReason.LeftOut => "a step did not pass on one of its results",
+            KeepReason.NotMoved => "none of its results reaches an output set to move",
+            _ => throw new UnreachableException($"No dry run foresees {forecast.Keep}."),
+        };
+        return forecast.Originals.Select(Path.GetFileName).Select(name => kept is not null
+            ? $"Move: would keep original '{name}': {kept} [dry-run]"
+            : forecast.Undecided
+                ? $"Move: original '{name}' may be deleted or kept: that depends on files a dry run does not open [dry-run]"
+                : $"Move: would delete original '{name}' once every copy of it is in place, unless it changes before then or another program is still writing to it [dry-run]");
+    }
+
+    private static void CountForecast(OriginalForecast? forecast, ExecutionResult result)
+    {
+        if (forecast is { Undecided: true })
+        {
+            result.OriginalsUndecided += forecast.Originals.Count;
+        }
+        else if (forecast is { Keep: KeepReason.None })
+        {
+            result.OriginalsToDelete += forecast.Originals.Count;
+        }
     }
 
     /// <summary>The delivery may hold only part of the file, so the original stays; the delivery still counts as succeeded.</summary>

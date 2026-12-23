@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using FlowForge.Core.Execution;
 
 namespace FlowForge.Core.Models;
 
@@ -53,6 +54,15 @@ public class FileJob
     /// <summary>True in a dry run once the job passed a node that rewrites the content in the real run.</summary>
     internal bool ContentRewrittenAtRun { get; private set; }
 
+    /// <summary>
+    /// Dry run only: true once the job passed a node that reads the file in the real run and fails on a damaged one,
+    /// without changing its content or name. The preview stands; whether the job gets that far is open.
+    /// </summary>
+    internal bool MayFailAtRun { get; set; }
+
+    /// <summary>Dry run only: why this job keeps its original, whatever the real run finds in the files it opens.</summary>
+    internal KeepReason KeepsOriginal { get; set; }
+
     /// <summary>Ordered log of what each node did to this file.</summary>
     public IList<string> NodeLog { get; init; } = new List<string>();
 
@@ -84,6 +94,7 @@ public class FileJob
         Status = Status,
         PreviewMarker = PreviewMarker,
         ContentRewrittenAtRun = ContentRewrittenAtRun,
+        MayFailAtRun = MayFailAtRun,
         Metadata = new Dictionary<string, string>(Metadata, StringComparer.Ordinal),
         NodeLog = new List<string>(NodeLog),
     };

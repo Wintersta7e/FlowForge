@@ -10,6 +10,8 @@ namespace FlowForge.Core.Nodes.Transforms;
 
 public class RenamePatternNode : ITransformNode
 {
+    private const string NothingSet = "Rename (Pattern): no rename pattern is set. Write one under Rename Pattern ('pattern' in the pipeline file), for example {name}_{counter:000}{ext}.";
+
     private readonly ILogger<RenamePatternNode> _logger;
 
     public RenamePatternNode(ILogger<RenamePatternNode> logger)
@@ -29,6 +31,10 @@ public class RenamePatternNode : ITransformNode
     private string _pattern = string.Empty;
     private int _startIndex = 1;
     private int _counter;
+    private bool _numbersFiles;
+
+    /// <summary>Dry run only: true once a file was numbered that the real run may refuse, which shifts the numbers after it.</summary>
+    private bool _numbersUnresolved;
 
     private static readonly Regex TokenRegex = new(
         @"\{(?<token>name|ext|counter|date|meta)(?::(?<format>[^}]+))?\}",
@@ -40,15 +46,15 @@ public class RenamePatternNode : ITransformNode
         if (!config.TryGetValue("pattern", out JsonElement patternElement) ||
             patternElement.ValueKind == JsonValueKind.Null)
         {
-            throw new NodeConfigurationException("RenamePattern: 'pattern' is required.");
+            throw new NodeConfigurationException(NothingSet);
         }
 
         _pattern = patternElement.GetString()
-            ?? throw new NodeConfigurationException("RenamePattern: 'pattern' must be a non-null string.");
+            ?? throw new NodeConfigurationException(NothingSet);
 
         if (string.IsNullOrWhiteSpace(_pattern))
         {
-            throw new NodeConfigurationException("RenamePattern: 'pattern' is empty — set a rename pattern like '{name}_{counter:000}{ext}' on the Rename Pattern station.");
+            throw new NodeConfigurationException(NothingSet);
         }
 
         if (config.TryGetValue("startIndex", out JsonElement startIndexElement))
@@ -61,8 +67,9 @@ public class RenamePatternNode : ITransformNode
         _logger.LogDebug("RenamePattern: configured with Pattern={Pattern}, StartIndex={StartIndex}", _pattern, _startIndex);
 
         // Validate date format tokens eagerly so bad patterns fail at configure time
-        MatchCollection dateMatches = TokenRegex.Matches(_pattern);
-        foreach (Match m in dateMatches)
+        MatchCollection tokens = TokenRegex.Matches(_pattern);
+        _numbersFiles = tokens.Any(m => string.Equals(m.Groups["token"].Value, "counter", StringComparison.Ordinal));
+        foreach (Match m in tokens)
         {
             if (string.Equals(m.Groups["token"].Value, "date", StringComparison.Ordinal) && !string.IsNullOrEmpty(m.Groups["format"].Value))
             {
@@ -73,7 +80,7 @@ public class RenamePatternNode : ITransformNode
                 catch (FormatException ex)
                 {
                     throw new NodeConfigurationException(
-                        $"RenamePattern: invalid date format '{m.Groups["format"].Value}': {ex.Message}", ex);
+                        $"Rename (Pattern): invalid date format '{m.Groups["format"].Value}': {ex.Message}", ex);
                 }
             }
         }
@@ -108,6 +115,11 @@ public class RenamePatternNode : ITransformNode
             };
         });
 
+        if (context.DryRun && _numbersFiles)
+        {
+            MarkNumber(job, context);
+        }
+
         string newPath = Path.Combine(directory, newName);
 
         PathGuard.EnsureWithinDirectory(newPath, directory);
@@ -118,6 +130,20 @@ public class RenamePatternNode : ITransformNode
 
         IEnumerable<FileJob> result = new[] { job };
         return Task.FromResult(result);
+    }
+
+    /// <summary>
+    /// A file gets its number from how many came before it, so one the real run may refuse, or may let through after
+    /// all, leaves the numbers after it unresolved.
+    /// </summary>
+    private void MarkNumber(FileJob job, RunContext context)
+    {
+        if (_numbersUnresolved || context.Destinations.MayMissJobs)
+        {
+            job.PreviewMarker = PreviewMarker.Unresolved;
+        }
+
+        _numbersUnresolved |= job.PreviewMarker is not null || job.MayFailAtRun;
     }
 
     /// <summary>

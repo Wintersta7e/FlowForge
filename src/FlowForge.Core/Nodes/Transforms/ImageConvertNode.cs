@@ -27,6 +27,8 @@ public class ImageConvertNode : ITransformNode
         "jpg", "jpeg", "png", "webp", "bmp", "tiff"
     };
 
+    private const string NothingSet = "Image Convert: no target format is set. Pick one under Target Format ('format' in the pipeline file), for example webp.";
+
     private readonly ILogger<ImageConvertNode> _logger;
 
     public ImageConvertNode(ILogger<ImageConvertNode> logger)
@@ -51,21 +53,21 @@ public class ImageConvertNode : ITransformNode
         if (!config.TryGetValue("format", out JsonElement formatEl) ||
             formatEl.ValueKind == JsonValueKind.Null)
         {
-            throw new NodeConfigurationException("ImageConvert: 'format' is required.");
+            throw new NodeConfigurationException(NothingSet);
         }
 
         _format = (formatEl.GetString()
-            ?? throw new NodeConfigurationException("ImageConvert: 'format' must be a non-null string."))
+            ?? throw new NodeConfigurationException(NothingSet))
             .ToLowerInvariant();
 
         if (string.IsNullOrWhiteSpace(_format))
         {
-            throw new NodeConfigurationException($"ImageConvert: 'format' is empty — pick one of {string.Join(", ", ValidFormats)} on the Convert Format station.");
+            throw new NodeConfigurationException(NothingSet);
         }
 
         if (!ValidFormats.Contains(_format))
         {
-            throw new NodeConfigurationException($"ImageConvert: Unsupported format '{_format}'. Supported: {string.Join(", ", ValidFormats)}");
+            throw new NodeConfigurationException($"Image Convert: Unsupported format '{_format}'. Supported: {string.Join(", ", ValidFormats)}");
         }
 
         _encoder = CreateEncoder(_format);

@@ -55,8 +55,8 @@ public class JobRouterTests
         using RunContext context = TestRunContext.Dry();
         LineageCounter lineages = context.Lineages;
         var router = new JobRouter(new[] { Wire(s2, t), Wire(s1, t) }, context);
-        var j1 = new FileJob();
-        var j2 = new FileJob();
+        var j1 = new FileJob { OriginalPath = Path.GetFullPath("1.txt") };
+        var j2 = new FileJob { OriginalPath = Path.GetFullPath("2.txt") };
         lineages.AddOriginal(j1);
         lineages.AddOriginal(j2);
 

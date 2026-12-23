@@ -8,6 +8,8 @@ namespace FlowForge.Core.Nodes.Outputs;
 
 public class FolderOutputNode : IOutputNode
 {
+    private const string NothingSet = "Folder Output: no destination folder is set. Choose the folder to save to under Output Folder ('path' in the pipeline file).";
+
     private readonly ILogger<FolderOutputNode> _logger;
 
     public FolderOutputNode(ILogger<FolderOutputNode> logger)
@@ -40,22 +42,22 @@ public class FolderOutputNode : IOutputNode
     private bool _enableBackup;
     private string _backupSuffix = ".bak";
 
-    private bool IsMove => string.Equals(_mode, "move", StringComparison.Ordinal);
+    public bool MovesOriginals => string.Equals(_mode, "move", StringComparison.Ordinal);
 
     public void Configure(IDictionary<string, JsonElement> config)
     {
         if (!config.TryGetValue("path", out JsonElement pathElement) ||
             pathElement.ValueKind == JsonValueKind.Null)
         {
-            throw new NodeConfigurationException("FolderOutput: 'path' is required.");
+            throw new NodeConfigurationException(NothingSet);
         }
 
         _path = pathElement.GetString()
-            ?? throw new NodeConfigurationException("FolderOutput: 'path' must be a non-null string.");
+            ?? throw new NodeConfigurationException(NothingSet);
 
         if (string.IsNullOrWhiteSpace(_path))
         {
-            throw new NodeConfigurationException("FolderOutput: 'path' is empty — set a destination folder on the Destination station.");
+            throw new NodeConfigurationException(NothingSet);
         }
 
         if (config.TryGetValue("mode", out JsonElement modeElement))
@@ -65,7 +67,7 @@ public class FolderOutputNode : IOutputNode
 
         if (_mode is not "copy" and not "move")
         {
-            throw new NodeConfigurationException($"FolderOutput: Unknown mode '{_mode}'. Must be 'copy' or 'move'.");
+            throw new NodeConfigurationException($"Folder Output: Unknown mode '{_mode}'. Must be 'copy' or 'move'.");
         }
 
         if (config.TryGetValue("overwrite", out JsonElement overwriteElement))
@@ -101,7 +103,7 @@ public class FolderOutputNode : IOutputNode
                 suffix.Contains('\\'))
             {
                 throw new NodeConfigurationException(
-                    $"FolderOutput: 'backupSuffix' must be a simple file extension (e.g. '.bak'). Got: '{suffix}'");
+                    $"Folder Output: 'backupSuffix' must be a simple file extension (e.g. '.bak'). Got: '{suffix}'");
             }
 
             _backupSuffix = suffix;
@@ -156,7 +158,7 @@ public class FolderOutputNode : IOutputNode
         if (claim.Kind == ClaimKind.AlreadyThere)
         {
             job.NodeLog.Add($"FolderOutput: '{claim.Path}' is already there with the same content; nothing written");
-            if (IsMove)
+            if (MovesOriginals)
             {
                 job.NodeLog.Add($"Move: kept original '{Path.GetFileName(job.OriginalPath)}': the same content was already there");
             }
@@ -199,7 +201,7 @@ public class FolderOutputNode : IOutputNode
         await DeliverAsync(job, claim, ct).ConfigureAwait(false);
 
         // The run deletes a moved original only once every delivery of it is in place.
-        if (IsMove)
+        if (MovesOriginals)
         {
             context.Lineages.RecordMove(job);
         }
@@ -214,7 +216,7 @@ public class FolderOutputNode : IOutputNode
     /// </summary>
     private void RefuseMoveToMissingFolder()
     {
-        if (IsMove && !Directory.Exists(_path))
+        if (MovesOriginals && !Directory.Exists(_path))
         {
             throw new DirectoryNotFoundException($"FolderOutput: output folder '{_path}' does not exist; 'move' never creates it. Create the folder or connect its drive.");
         }
@@ -237,7 +239,7 @@ public class FolderOutputNode : IOutputNode
                 await using (tempStream.ConfigureAwait(false))
                 {
                     await sourceStream.CopyToAsync(tempStream, ct).ConfigureAwait(false);
-                    if (IsMove)
+                    if (MovesOriginals)
                     {
                         // The original is deleted next, so a power cut must not leave the copy only in memory.
                         await tempStream.FlushAsync(ct).ConfigureAwait(false);

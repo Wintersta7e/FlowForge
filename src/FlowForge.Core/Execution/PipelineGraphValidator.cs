@@ -219,7 +219,8 @@ public static class PipelineGraphValidator
         }
     }
 
-    private static HashSet<Guid> Reach(IEnumerable<Guid> starts, ILookup<Guid, Guid> next)
+    /// <summary>The nodes <paramref name="starts"/> lead to along <paramref name="next"/>, themselves included.</summary>
+    internal static HashSet<Guid> Reach(IEnumerable<Guid> starts, ILookup<Guid, Guid> next)
     {
         var reached = new HashSet<Guid>();
         var pending = new Stack<Guid>(starts);

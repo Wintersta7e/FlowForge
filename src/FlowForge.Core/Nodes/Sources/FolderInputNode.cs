@@ -15,6 +15,8 @@ public class FolderInputNode : ISourceNode
         return byIgnoreCase != 0 ? byIgnoreCase : StringComparer.Ordinal.Compare(a, b);
     });
 
+    private const string NothingSet = "Folder Input: no source folder is set. Choose the folder to read from under Source Folder ('path' in the pipeline file).";
+
     private readonly ILogger<FolderInputNode> _logger;
 
     public FolderInputNode(ILogger<FolderInputNode> logger)
@@ -41,15 +43,15 @@ public class FolderInputNode : ISourceNode
         if (!config.TryGetValue("path", out JsonElement pathElement) ||
             pathElement.ValueKind == JsonValueKind.Null)
         {
-            throw new NodeConfigurationException("FolderInput: 'path' is required.");
+            throw new NodeConfigurationException(NothingSet);
         }
 
         _path = pathElement.GetString()
-            ?? throw new NodeConfigurationException("FolderInput: 'path' must be a non-null string.");
+            ?? throw new NodeConfigurationException(NothingSet);
 
         if (string.IsNullOrWhiteSpace(_path))
         {
-            throw new NodeConfigurationException("FolderInput: 'path' is empty — set a source folder on the Source station.");
+            throw new NodeConfigurationException(NothingSet);
         }
 
         if (config.TryGetValue("recursive", out JsonElement recursiveElement))

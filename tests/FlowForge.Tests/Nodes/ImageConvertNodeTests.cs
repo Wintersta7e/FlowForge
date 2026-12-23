@@ -237,7 +237,7 @@ public class ImageConvertNodeTests
         var node = new ImageConvertNode(NullLogger<ImageConvertNode>.Instance);
         Action act = () => node.Configure(MakeConfig(new { format = emptyFormat }));
         act.Should().Throw<NodeConfigurationException>()
-            .WithMessage("*Convert Format station*");
+            .WithMessage("Image Convert: no target format is set*");
     }
 
     [Fact]

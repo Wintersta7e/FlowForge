@@ -39,7 +39,7 @@ public sealed class RunContext : IDisposable
         StagingRoot = stagingRoot;
         RunId = Guid.NewGuid().ToString("N");
         Destinations = new DestinationRegistry(dryRun, openForComparing);
-        Lineages = new LineageCounter(dryRun ? null : Destinations);
+        Lineages = new LineageCounter(Destinations, dryRun);
     }
 
     public bool DryRun { get; }

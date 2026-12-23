@@ -8,6 +8,13 @@ namespace FlowForge.Core.Nodes.Base;
 public interface IOutputNode
 {
     string TypeKey { get; }
+
+    /// <summary>
+    /// True when this output, as configured, has the run delete an original once every delivery of it is in place, so a
+    /// dry run says what becomes of the originals that can reach it.
+    /// </summary>
+    bool MovesOriginals { get; }
+
     void Configure(IDictionary<string, JsonElement> config);
 
     /// <summary>

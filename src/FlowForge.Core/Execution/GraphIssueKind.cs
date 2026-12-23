@@ -11,4 +11,7 @@ public enum GraphIssueKind
     ConnectionIntoSource,
     ConnectionOutOfOutput,
     InertNode,
+
+    /// <summary>A step refuses its own settings; reported by <see cref="NodeConfigCheck"/>, not by the graph check.</summary>
+    NodeNotConfigured,
 }

@@ -325,6 +325,8 @@ public class MovedOriginalTests
 
         public string TypeKey => RegisteredTypeKey;
 
+        public bool MovesOriginals => _inner.MovesOriginals;
+
         public void Configure(IDictionary<string, JsonElement> config)
         {
             _copies = string.Equals(config["mode"].GetString(), "copy", StringComparison.Ordinal);

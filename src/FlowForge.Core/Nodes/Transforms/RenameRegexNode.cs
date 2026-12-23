@@ -9,6 +9,9 @@ namespace FlowForge.Core.Nodes.Transforms;
 
 public class RenameRegexNode : ITransformNode
 {
+    private const string NoReplacement = "Rename (Regex): no replacement is set. Write the new text under Replacement ('replacement' in the pipeline file); an empty text removes what the pattern finds.";
+    private const string NothingSet = "Rename (Regex): no regex pattern is set. Write what to look for under Regex Pattern ('pattern' in the pipeline file).";
+
     private readonly ILogger<RenameRegexNode> _logger;
 
     public RenameRegexNode(ILogger<RenameRegexNode> logger)
@@ -36,15 +39,15 @@ public class RenameRegexNode : ITransformNode
         if (!config.TryGetValue("pattern", out JsonElement patternElement) ||
             patternElement.ValueKind == JsonValueKind.Null)
         {
-            throw new NodeConfigurationException("RenameRegex: 'pattern' is required.");
+            throw new NodeConfigurationException(NothingSet);
         }
 
         string pattern = patternElement.GetString()
-            ?? throw new NodeConfigurationException("RenameRegex: 'pattern' must be a non-null string.");
+            ?? throw new NodeConfigurationException(NothingSet);
 
         if (string.IsNullOrWhiteSpace(pattern))
         {
-            throw new NodeConfigurationException("RenameRegex: 'pattern' is empty — set a regex pattern on the Rename Regex station.");
+            throw new NodeConfigurationException(NothingSet);
         }
 
         try
@@ -55,17 +58,17 @@ public class RenameRegexNode : ITransformNode
         }
         catch (ArgumentException ex)
         {
-            throw new NodeConfigurationException($"RenameRegex: Invalid regex pattern '{pattern}': {ex.Message}", ex);
+            throw new NodeConfigurationException($"Rename (Regex): Invalid regex pattern '{pattern}': {ex.Message}", ex);
         }
 
         if (!config.TryGetValue("replacement", out JsonElement replacementElement) ||
             replacementElement.ValueKind == JsonValueKind.Null)
         {
-            throw new NodeConfigurationException("RenameRegex: 'replacement' is required.");
+            throw new NodeConfigurationException(NoReplacement);
         }
 
         _replacement = replacementElement.GetString()
-            ?? throw new NodeConfigurationException("RenameRegex: 'replacement' must be a non-null string.");
+            ?? throw new NodeConfigurationException(NoReplacement);
 
         if (config.TryGetValue("scope", out JsonElement scopeElement))
         {

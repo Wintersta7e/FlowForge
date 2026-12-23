@@ -10,9 +10,9 @@ public class LineageCounterTests
     [Fact]
     public void Branch_keeps_the_discovery_open_until_every_branch_ends()
     {
-        var lineages = new LineageCounter(destinations: null);
-        var job = new FileJob();
-        var clone = new FileJob();
+        var lineages = new LineageCounter(new DestinationRegistry(dryRun: true), dryRun: true);
+        var job = new FileJob { OriginalPath = Path.GetFullPath("a.txt") };
+        var clone = new FileJob { OriginalPath = job.OriginalPath };
 
         lineages.AddOriginal(job);
         lineages.Branch(job, clone);
