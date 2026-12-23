@@ -77,6 +77,7 @@ public class PipelineRunner
                 RunContext.SweepStaleRuns(_stagingRoot, _logger);
             }
 
+            context.Destinations.ReplacedFolders = [.. outputs.Values.Select(o => o.ReplacesFilesIn).OfType<string>().Select(PathGuard.TryResolvePath).OfType<string>()];
             IReadOnlyList<Connection> connections = validation.Connections;
             var router = new JobRouter(connections, context);
 
@@ -207,6 +208,13 @@ public class PipelineRunner
                     deliveries.Add(delivery);
                 }
             }
+        }
+
+        List<(FileJob Job, BranchEnd End)> awaiting = context.AwaitingClaims ?? [];
+        context.AwaitingClaims = null;
+        foreach ((FileJob job, BranchEnd end) in awaiting)
+        {
+            RecordEnd(job, end, result, progress);
         }
 
         deliveries = await CopyAsideReplacedInputsAsync(deliveries, context, result, progress, ct).ConfigureAwait(false);
@@ -685,6 +693,7 @@ public class PipelineRunner
     /// Records one terminal job: exactly one counter, one <see cref="ExecutionResult.Jobs"/> entry and one
     /// <see cref="FileProcessed"/>, which completes the original when this was its last live branch.
     /// The job's staged content is let go, and a moved original is deleted once every delivery of it is in place.
+    /// A dry run holds the record back while a later claim may still change what it says about the original.
     /// </summary>
     private void RecordTerminal(
         FileJob job,
@@ -694,6 +703,17 @@ public class PipelineRunner
     {
         context.ReleaseContent(job);
         BranchEnd end = context.Lineages.Complete(job);
+        if (end.Forecast is not null && context.AwaitingClaims is { } awaiting)
+        {
+            awaiting.Add((job, end));
+            return;
+        }
+
+        RecordEnd(job, end, result, progress);
+    }
+
+    private void RecordEnd(FileJob job, BranchEnd end, ExecutionResult result, IProgress<PipelineProgressEvent>? progress)
+    {
         foreach (string original in end.MovedOriginals)
         {
             switch (end.Keep)
@@ -717,7 +737,8 @@ public class PipelineRunner
             }
         }
 
-        if (end.Forecast is { } forecast)
+        OriginalForecast? forecast = end.Forecast?.Invoke();
+        if (forecast is not null)
         {
             foreach (string line in Describe(forecast))
             {
@@ -727,7 +748,7 @@ public class PipelineRunner
 
         lock (result)
         {
-            CountForecast(end.Forecast, result);
+            CountForecast(forecast, result);
             switch (job.Status)
             {
                 case FileJobStatus.Succeeded:
@@ -766,11 +787,18 @@ public class PipelineRunner
             KeepReason.NotMoved => "none of its results reaches an output set to move",
             _ => throw new UnreachableException($"No dry run foresees {forecast.Keep}."),
         };
-        return forecast.Originals.Select(Path.GetFileName).Select(name => kept is not null
-            ? $"Move: would keep original '{name}': {kept} [dry-run]"
-            : forecast.Undecided
-                ? $"Move: original '{name}' may be deleted or kept: that depends on files a dry run does not open [dry-run]"
-                : $"Move: would delete original '{name}' once every copy of it is in place, unless it changes before then or another program is still writing to it [dry-run]");
+        string? open = (kept, forecast.Undecided, forecast.Replacement) switch
+        {
+            (not null, _, Replacement.Possible) => "replaced or kept",
+            (null, true, Replacement.Possible) => "deleted, replaced or kept",
+            (null, true, Replacement.None) => "deleted or kept",
+            _ => null,
+        };
+        return forecast.Originals.Select(Path.GetFileName).Select(name => forecast.Replacement == Replacement.Certain
+            ? $"Move: would replace original '{name}': this run saves a file with other content under its name [dry-run]"
+            : open is not null ? $"Move: original '{name}' may be {open}: that depends on files a dry run does not open [dry-run]"
+            : kept is not null ? $"Move: would keep original '{name}': {kept} [dry-run]"
+            : $"Move: would delete original '{name}' once every copy of it is in place, unless it changes before then or another program is still writing to it [dry-run]");
     }
 
     private static void CountForecast(OriginalForecast? forecast, ExecutionResult result)

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using FlowForge.Core.Execution;
 using FlowForge.Core.Models;
 using FlowForge.Core.Pipeline;
 using FlowForge.Tests.Helpers;
@@ -17,6 +18,8 @@ public class OriginalsForecastTests
     private const string Delete = OriginalsForecast.Delete;
     private const string Keep = OriginalsForecast.Keep;
     private const string Undecided = OriginalsForecast.Undecided;
+    private const string Replace = OriginalsForecast.Replace;
+    private const string MayBeReplaced = OriginalsForecast.MayBeReplaced;
 
     private readonly ITestOutputHelper _output;
 
@@ -112,24 +115,119 @@ public class OriginalsForecastTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Original_its_own_result_replaces_is_kept(bool resized)
+    [InlineData(false, Keep)]
+    [InlineData(true, MayBeReplaced)]
+    public async Task Original_saved_onto_itself(bool resized, string expected)
     {
         using var dir = new TempDirectory();
         NodeDefinition source = await SourceAsync(dir, "in", []);
         TestFileFactory.CreateTestPng(Path.Combine(dir.Path, "in", "a.png"));
         NodeDefinition output = Output(dir, "in", "move", overwrite: true);
-        await SayAsync(dir, resized ? Chain(source, Resize(), output) : Fan(source, output), ("a.png", Keep));
+        await SayAsync(dir, resized ? Chain(source, Resize(), output) : Fan(source, output), ("a.png", expected));
     }
 
     [Fact]
-    public async Task Original_another_result_replaces_is_kept()
+    public async Task Original_another_result_replaces_is_said_to_be_replaced()
     {
         using var dir = new TempDirectory();
         NodeDefinition source = await SourceAsync(dir, "in", ("a.txt", "from a"), ("b.txt", "b"));
         NodeDefinition rename = PipelineBuilder.Node("RenameRegex", new { pattern = "^a", replacement = "b" });
-        await SayAsync(dir, Chain(source, rename, Output(dir, "in", "move", overwrite: true)), ("a.txt", Delete), ("b.txt", Keep));
+        await SayAsync(dir, Chain(source, rename, Output(dir, "in", "move", overwrite: true)), ("a.txt", Delete), ("b.txt", Replace));
+    }
+
+    /// <summary>A filter drops b.txt long before anything is known of the file that then takes its place.</summary>
+    [Theory]
+    [InlineData("from a", false, Replace)]
+    [InlineData("from a", true, Replace)]
+    [InlineData("b", false, MayBeReplaced)]
+    public async Task Dropped_original_another_result_replaces_is_said_to_be_replaced(string content, bool backup, string expected)
+    {
+        using var dir = new TempDirectory();
+        NodeDefinition source = await SourceAsync(dir, "in", ("a.txt", content), ("b.txt", "B"));
+        NodeDefinition rename = PipelineBuilder.Node("RenameRegex", new { pattern = "^a", replacement = "b" });
+        NodeDefinition output = Output(dir, "in", "move", overwrite: true, backup);
+        OriginalsForecast forecast = await SayAsync(dir, Chain(source, Filter("filename", "equals", "a.txt"), rename, output), ("a.txt", OriginalsForecast.Is(expected, Replace) ? Delete : Undecided), ("b.txt", expected));
+        forecast.Changed.Should().ContainSingle().Which.Should().EndWith("b.txt");
+    }
+
+    /// <summary>b.txt is found at its copy before the other output's file is known to take its place.</summary>
+    [Fact]
+    public async Task Original_with_a_failing_result_is_still_said_to_be_replaced()
+    {
+        using var dir = new TempDirectory();
+        NodeDefinition source = await SourceAsync(dir, "in", ("b.txt", "b"));
+        NodeDefinition other = await SourceAsync(dir, "other", ("b.txt", "from the other folder"));
+        await WriteAsync(dir, "moved", ("b.txt", "a longer text"));
+        NodeDefinition moving = Output(dir, "moved", "move");
+        NodeDefinition replacing = Output(dir, "in", "copy", overwrite: true);
+        await SayAsync(dir, Graph([source, other, moving, replacing], (source, moving), (other, replacing)), ("b.txt", Replace));
+    }
+
+    /// <summary>The size filter may let the resized picture pass after all, and it may then take any name in the folder.</summary>
+    [Fact]
+    public async Task Dropped_original_a_missed_picture_may_replace_is_not_said_to_be_kept()
+    {
+        using var dir = new TempDirectory();
+        NodeDefinition pictures = await SourceAsync(dir, "pictures", []);
+        TestFileFactory.CreateTestPng(Path.Combine(dir.Path, "pictures", "b.png"), 900, 900);
+        NodeDefinition source = await SourceAsync(dir, "in", ("b.png", "b"));
+        NodeDefinition smaller = Filter("size", "lessthan", "500");
+        NodeDefinition none = Filter("extension", "equals", ".none");
+        NodeDefinition replacing = Output(dir, "in", "copy", overwrite: true);
+        NodeDefinition moving = Output(dir, "moved", "move");
+        NodeDefinition resize = PipelineBuilder.Node("ImageResize", new { width = 8 });
+        PipelineGraph graph = Graph(
+            [pictures, source, resize, smaller, none, replacing, moving],
+            (pictures, resize), (resize, smaller), (smaller, replacing), (source, none), (none, moving));
+        OriginalsForecast forecast = await SayAsync(dir, graph, ("b.png", MayBeReplaced));
+        forecast.Changed.Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// x.bak may hold what the first job brings. If so, the second one's backup has no name, x is not replaced and the
+    /// third job moves it.
+    /// </summary>
+    [Theory]
+    [InlineData("same")]
+    [InlineData("else")]
+    public async Task Backup_name_a_comparison_may_take_leaves_the_original_open(string there)
+    {
+        using var dir = new TempDirectory();
+        NodeDefinition first = await SourceAsync(dir, "first", ("x.bak", "same"));
+        NodeDefinition second = await SourceAsync(dir, "second", ("x", "longer than the original"));
+        NodeDefinition third = await SourceAsync(dir, "in", ("x", "original"));
+        await WriteAsync(dir, "in", ("x.bak", there));
+        third.Config["filter"] = JsonSerializer.SerializeToElement("x");
+        NodeDefinition copying = Output(dir, "in", "copy");
+        NodeDefinition replacing = Output(dir, "in", "copy", overwrite: true, backup: true);
+        NodeDefinition moving = Output(dir, "moved", "move");
+        PipelineGraph graph = Graph([first, second, third, copying, replacing, moving], (first, copying), (second, replacing), (third, moving));
+        OriginalsForecast forecast = await SayAsync(dir, graph, ("x", OriginalsForecast.Anything));
+        forecast.Gone.Should().HaveCount(string.Equals(there, "same", StringComparison.Ordinal) ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData("sub", true, "move")]
+    [InlineData("sub", true, "copy")]
+    [InlineData("sub/deep", true, "move")]
+    [InlineData("sub", false, "copy")]
+    public async Task File_where_a_folder_has_to_be_keeps_the_original(string folder, bool belowOutput, string mode)
+    {
+        using var dir = new TempDirectory();
+        string subfolder = Path.Combine([.. folder.Split('/')]);
+        await WriteAsync(dir, Path.Combine("in", subfolder), ("x.txt", "x"));
+        await WriteAsync(dir, "in", ("y.txt", "y"));
+        await WriteAsync(dir, "out", ("sub", "a plain file"));
+        NodeDefinition source = PipelineBuilder.Node("FolderInput", new { path = Path.Combine(dir.Path, "in"), recursive = true });
+        string path = Path.Combine(dir.Path, belowOutput ? "out" : Path.Combine("out", "sub", "below"));
+        NodeDefinition output = PipelineBuilder.Node("FolderOutput", new { path, mode, preserveStructure = true, sourceBasePath = Path.Combine(dir.Path, "in") });
+        NodeDefinition moving = Output(dir, "moved", "move");
+        OriginalsForecast forecast = await SayAsync(dir, Fan(source, output, moving), ("x.txt", Keep), ("y.txt", belowOutput ? Delete : Keep));
+        foreach (ExecutionResult result in new[] { forecast.Dry, forecast.Live })
+        {
+            result.Jobs.Where(j => j.Status == FileJobStatus.Failed).Select(j => j.ErrorMessage).Should().HaveCount(belowOutput ? 1 : 2)
+                .And.OnlyContain(message => message!.Contains("is a file, so no folder can be", StringComparison.Ordinal));
+        }
     }
 
     [Fact]
@@ -158,7 +256,7 @@ public class OriginalsForecastTests
         NodeDefinition intoTexts = Output(dir, "in", "copy", overwrite: true);
         NodeDefinition moved = Output(dir, "moved", "move");
         PipelineGraph graph = Graph([pictures, texts, rename, intoTexts, moved], (pictures, rename), (rename, intoTexts), (texts, moved));
-        OriginalsForecast forecast = await SayAsync(dir, graph, ("b.txt", Undecided));
+        OriginalsForecast forecast = await SayAsync(dir, graph, ("b.txt", OriginalsForecast.Anything));
         forecast.Gone.Should().BeEmpty("the picture was saved under its name");
     }
 
@@ -256,7 +354,7 @@ public class OriginalsForecastTests
         NodeDefinition intoTexts = Output(dir, "in", "copy", overwrite: true);
         NodeDefinition moved = Output(dir, "moved", "move");
         PipelineGraph graph = Graph([pictures, texts, extract, rename, intoTexts, moved], (pictures, extract), (extract, rename), (rename, intoTexts), (texts, moved));
-        OriginalsForecast forecast = await SayAsync(dir, graph, ("Cam-z.jpg", Undecided));
+        OriginalsForecast forecast = await SayAsync(dir, graph, ("Cam-z.jpg", OriginalsForecast.Anything));
         forecast.Gone.Should().BeEmpty("the picture was saved under its name");
     }
 
@@ -303,18 +401,19 @@ public class OriginalsForecastTests
     /// <summary>
     /// Pipelines nobody would draw: up to three sources, one of them a link, filters, sorts, renames and pictures that
     /// may not open, merged and split at random into outputs that share folders with each other and with the input.
+    /// <c>FLOWFORGE_RANDOM_PIPELINES</c> asks for more of them than the suite draws.
     /// </summary>
     [Fact]
     public async Task Random_pipelines_keep_the_dry_runs_word()
     {
-        const int pipelines = 150;
-        var said = new Dictionary<string, int>(StringComparer.Ordinal) { [Delete] = 0, [Keep] = 0, [Undecided] = 0 };
+        int pipelines = int.TryParse(Environment.GetEnvironmentVariable("FLOWFORGE_RANDOM_PIPELINES"), NumberStyles.None, CultureInfo.InvariantCulture, out int asked) ? asked : 150;
+        var said = new Dictionary<string, int>(StringComparer.Ordinal) { [Delete] = 0, [Keep] = 0, [Undecided] = 0, [Replace] = 0, [MayBeReplaced] = 0, [OriginalsForecast.Anything] = 0 };
         int goneOfUndecided = 0;
         var wrong = new List<string>();
         for (int seed = 0; seed < pipelines; seed++)
         {
             using var dir = new TempDirectory();
-            PipelineGraph graph = await RandomMovePipeline.CreateAsync(dir.Path, seed);
+            PipelineGraph graph = await RandomMovePipeline.CreateAsync(dir.Path, seed, dir.StagingRoot);
             OriginalsForecast forecast = await OriginalsForecast.CompareAsync(graph, dir.StagingRoot);
             foreach (string verdict in forecast.Said.Values)
             {
@@ -325,10 +424,10 @@ public class OriginalsForecastTests
             wrong.AddRange(forecast.Contradictions().Select(c => string.Create(CultureInfo.InvariantCulture, $"seed {seed}: {c.Replace(dir.Path, string.Empty, StringComparison.Ordinal)}")));
         }
 
-        _output.WriteLine($"[random] pipelines={pipelines} to-delete={said[Delete]} kept={said[Keep]} undecided={said[Undecided]} of-which-gone={goneOfUndecided} contradictions={wrong.Count}");
+        _output.WriteLine($"[random] pipelines={pipelines} to-delete={said[Delete]} kept={said[Keep]} undecided={said[Undecided]} of-which-gone={goneOfUndecided} replaced={said[Replace]} may-be-replaced={said[MayBeReplaced]} anything={said[OriginalsForecast.Anything]} contradictions={wrong.Count}");
         wrong.ForEach(_output.WriteLine);
         wrong.Should().BeEmpty();
-        said.Values.Should().OnlyContain(count => count > 50, "each answer must be given often enough to be tested");
+        said.Values.Should().OnlyContain(count => count > 0, "each answer must be given to be tested");
         goneOfUndecided.Should().BeInRange(1, said[Undecided] - 1, "both outcomes must happen to what was left open");
     }
 

@@ -10,6 +10,6 @@ internal sealed record BranchEnd(bool CompletesDiscovery, IReadOnlyList<string> 
 
     public static BranchEnd Complete { get; } = new(CompletesDiscovery: true, [], KeepReason.None);
 
-    /// <summary>Dry run only: set by the last branch of an original that a move can reach.</summary>
-    public OriginalForecast? Forecast { get; init; }
+    /// <summary>Dry run only: set by the last branch of an original that a move can reach; to be asked once every claim is made.</summary>
+    public Func<OriginalForecast>? Forecast { get; init; }
 }

@@ -15,6 +15,12 @@ public interface IOutputNode
     /// </summary>
     bool MovesOriginals { get; }
 
+    /// <summary>
+    /// The folder whose existing files this output, as configured, may replace, or null when it replaces none, so a dry
+    /// run does not promise that an original in it stays as it is.
+    /// </summary>
+    string? ReplacesFilesIn { get; }
+
     void Configure(IDictionary<string, JsonElement> config);
 
     /// <summary>
