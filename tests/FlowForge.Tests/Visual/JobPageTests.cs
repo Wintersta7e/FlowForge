@@ -115,7 +115,7 @@ public sealed class JobPageTests
 
             vm.IsPageOpen.Should().BeTrue();
             vm.ExecutionLog.IsRunning.Should().BeFalse();
-            vm.ExecutionLog.ErrorCount.Should().Be(filledIn ? 1 : 4, "every reason has its row");
+            vm.ExecutionLog.ErrorCount.Should().Be(filledIn ? 1 : 2, "every reason has its row, and one answer is one reason");
             vm.ExecutionLog.SourceCountText.Should().Be("\u2014", "the runner was never started");
             expected.Classes.Should().Contain("error");
         }

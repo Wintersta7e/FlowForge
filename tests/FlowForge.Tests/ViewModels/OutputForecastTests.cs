@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Avalonia.Headless.XUnit;
 using FlowForge.Core.Execution;
+using FlowForge.Core.Nodes.Base;
 using FlowForge.Core.Pipeline;
 using FlowForge.Core.Pipeline.Templates;
 using FlowForge.Tests.Helpers;
@@ -98,6 +99,52 @@ public sealed class OutputForecastTests
     {
         OutputForecast.FateOfOriginals(Chain(new { path = Export, overwrite = true }))
             .Should().Be("export replaces files of the same name. Your originals are changed only if they lie there.");
+    }
+
+    // The line about the originals is the promise people act on, so it is held against what the output itself says.
+    [Fact]
+    public void Every_way_of_writing_is_told_as_the_output_does_it()
+    {
+        int compared = 0;
+        foreach (string typeKey in Registry.GetRegisteredTypeKeys().Where(key => Registry.GetCategoryForTypeKey(key) == NodeCategory.Output))
+        {
+            foreach (Dictionary<string, JsonElement> settings in EveryChoice(Registry.GetConfigSchema(typeKey)))
+            {
+                PipelineGraph graph = PipelineBuilder.New().AddSource("FolderInput", new { path = Photos }).AddOutput(typeKey, settings).Build();
+                IOutputNode output = Registry.GetOutput(graph.Nodes[1]);
+
+                string told = OutputForecast.FateOfOriginals(graph);
+
+                string setup = $"{typeKey} {JsonSerializer.Serialize(settings)}";
+                told.Contains("deletes each original", StringComparison.Ordinal).Should().Be(output.MovesOriginals, setup);
+                told.Contains("replaces files", StringComparison.Ordinal).Should().Be(output.ReplacesFilesIn is not null, setup);
+                told.Contains(Unchanged, StringComparison.Ordinal).Should().Be(!output.MovesOriginals && output.ReplacesFilesIn is null, setup);
+                compared++;
+            }
+        }
+
+        compared.Should().BeGreaterThan(9, "each way to write and to replace, left out and set");
+    }
+
+    // Each list and each yes-or-no setting left out and at each of its values, in every combination; the rest once.
+    private static List<Dictionary<string, JsonElement>> EveryChoice(IReadOnlyList<ConfigField> fields)
+    {
+        List<Dictionary<string, JsonElement>> all = [new(StringComparer.Ordinal)];
+        foreach (ConfigField field in fields)
+        {
+            object?[] values = field.Type switch
+            {
+                ConfigFieldType.Select => [null, .. field.Options!],
+                ConfigFieldType.Bool => [null, true, false],
+                ConfigFieldType.FolderPath or ConfigFieldType.FilePath when field.Required => [Export],
+                _ => [field.DefaultValue],
+            };
+            all = all.SelectMany(settings => values.Select(value => value is null
+                ? settings
+                : new Dictionary<string, JsonElement>(settings, StringComparer.Ordinal) { [field.Key] = JsonSerializer.SerializeToElement(value) })).ToList();
+        }
+
+        return all;
     }
 
     private static PipelineGraph Chain(object output, params (string TypeKey, string Settings)[] steps)

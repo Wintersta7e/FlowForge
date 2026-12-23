@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -24,9 +25,9 @@ public sealed class ResultsPanelHeightTests
     public ResultsPanelHeightTests(ITestOutputHelper output) => _output = output;
 
     [AvaloniaTheory]
-    [InlineData(1400, 820)]
-    [InlineData(900, 560)]
-    public void The_panel_grows_when_a_dry_run_ends_and_both_buttons_stay_in_sight(int width, int height)
+    [InlineData(1400, 820, WithResults)]
+    [InlineData(900, 560, 190)]
+    public void The_panel_grows_when_a_dry_run_ends_and_both_buttons_stay_in_sight(int width, int height, int expected)
     {
         using var session = VisualSession.Open(_output, new Size(width, height));
         PanelHeight(session).Should().Be(Idle);
@@ -35,11 +36,21 @@ public sealed class ResultsPanelHeightTests
 
         DryRun(session);
 
-        PanelHeight(session).Should().Be(WithResults);
+        PanelHeight(session).Should().Be(expected);
         PixelRect pane = session.BoundsInWindow(session.Window.GetVisualDescendants().OfType<JobPageView>().Single());
         foreach (string id in new[] { "PageDryRun", "PageIgnite" })
         {
             pane.Contains(session.BoundsInWindow(session.ById<Button>(id))).Should().BeTrue("{0} is the next thing to press", id);
+        }
+
+        ScrollViewer questions = session.ById<Grid>("JobPage").FindAncestorOfType<ScrollViewer>()!;
+        PixelRect inSight = session.BoundsInWindow(questions);
+        foreach (string label in new[] { "From", "To" })
+        {
+            TextBox box = questions.GetVisualDescendants().OfType<TextBox>()
+                .Single(candidate => candidate.IsEffectivelyVisible && string.Equals(AutomationProperties.GetName(candidate), label, StringComparison.Ordinal));
+            _output.WriteLine($"[panel] {label}={session.BoundsInWindow(box)} questions={inSight} page={pane}");
+            inSight.Contains(session.BoundsInWindow(box)).Should().BeTrue("{0} says which photos the results are about", label);
         }
 
         if (width == 900)
@@ -53,6 +64,21 @@ public sealed class ResultsPanelHeightTests
     }
 
     [AvaloniaFact]
+    public void A_panel_that_grew_by_itself_follows_the_window()
+    {
+        using var session = VisualSession.Open(_output);
+        OpenAnsweredPage(session);
+        DryRun(session);
+
+        foreach ((int height, int expected) in new[] { (560, 190), (700, 238), (820, WithResults), (1200, WithResults) })
+        {
+            session.Window.Height = height;
+            session.Pump();
+            PanelHeight(session).Should().Be(expected, "the window is {0} high", height);
+        }
+    }
+
+    [AvaloniaFact]
     public void A_height_the_user_set_stays()
     {
         using var session = VisualSession.Open(_output);
@@ -63,6 +89,10 @@ public sealed class ResultsPanelHeightTests
         chosen.Should().BeLessThan(Idle);
 
         DryRun(session);
+        PanelHeight(session).Should().Be(chosen);
+
+        session.Window.Height = 600;
+        session.Pump();
         PanelHeight(session).Should().Be(chosen);
 
         session.ViewModel.NewCommand.Execute(null);

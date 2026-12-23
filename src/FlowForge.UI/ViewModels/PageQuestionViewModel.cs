@@ -100,8 +100,20 @@ public sealed partial class PageQuestionViewModel : ViewModelBase
 
     public bool HasProblem => Problem is not null;
 
-    /// <summary>Whether <paramref name="refusal"/> is about a setting this question asks for.</summary>
-    internal bool IsAbout(GraphIssue refusal)
+    /// <summary>The first of <paramref name="refusals"/> this question's answer is the reason for, in the page's plain words; null when there is none.</summary>
+    internal string? ReasonIn(IReadOnlyList<GraphIssue> refusals)
+    {
+        if (refusals.FirstOrDefault(IsAbout) is not { } refusal)
+        {
+            return null;
+        }
+
+        PageTarget refused = _question.Targets.First(target => target.Node == refusal.NodeId);
+        return PageRefusal.For(refusal.TypeKey ?? string.Empty, FieldOf(refused), string.IsNullOrWhiteSpace(ShownText(refused)));
+    }
+
+    // Whether the refusal is about a setting this question asks for.
+    private bool IsAbout(GraphIssue refusal)
     {
         var targets = _question.Targets.Where(target => target.Node == refusal.NodeId).ToList();
         if (targets.Count == 0)
