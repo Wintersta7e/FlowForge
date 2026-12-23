@@ -26,8 +26,8 @@ public class FileJobLogEntryViewModelTests
         there.NodeLog.Add("Filter: dropped");
         dropped.NodeLog.Add("FolderOutput: 'b.jpg' is already there with the same content; nothing written");
 
-        var thereRow = new FileJobLogEntryViewModel(there, folders);
-        var droppedRow = new FileJobLogEntryViewModel(dropped, folders);
+        var thereRow = new FileJobLogEntryViewModel(there, folders, DateTime.Now);
+        var droppedRow = new FileJobLogEntryViewModel(dropped, folders, DateTime.Now);
 
         thereRow.Reason.Should().Be("already there with the same content");
         thereRow.DestinationText.Should().Be(Path.Combine("out", "a.jpg"));
@@ -41,7 +41,7 @@ public class FileJobLogEntryViewModelTests
         FileJob job = Job(At("in", "a.jpg"), At("out", "a.jpg"), FileJobStatus.Failed);
         job.ErrorMessage = "the disk is full";
 
-        var row = new FileJobLogEntryViewModel(job, Folders(["in"], ["out"]));
+        var row = new FileJobLogEntryViewModel(job, Folders(["in"], ["out"]), DateTime.Now);
 
         row.Reason.Should().Be("the disk is full");
         row.DestinationText.Should().Be(Path.Combine("out", "a.jpg"));
@@ -57,7 +57,7 @@ public class FileJobLogEntryViewModelTests
         FileJob job = Job(At("in", "a.jpg"), At("out", "a.jpg"), FileJobStatus.Succeeded);
         job.PreviewMarker = marker;
 
-        new FileJobLogEntryViewModel(job, Folders(["in"], ["out"])).Marker.Should().Be(expected);
+        new FileJobLogEntryViewModel(job, Folders(["in"], ["out"]), DateTime.Now).Marker.Should().Be(expected);
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public class FileJobLogEntryViewModelTests
     {
         RunFolders folders = Folders(["in", Path.Combine("in", "trip")], ["out", Path.Combine("out", "web")]);
 
-        var row = new FileJobLogEntryViewModel(Job(At("in", "trip", "a.jpg"), At("out", "web", "2024", "a.jpg"), FileJobStatus.Succeeded), folders);
+        var row = new FileJobLogEntryViewModel(Job(At("in", "trip", "a.jpg"), At("out", "web", "2024", "a.jpg"), FileJobStatus.Succeeded), folders, DateTime.Now);
 
         row.SourceText.Should().Be(Path.Combine("trip", "a.jpg"));
         row.DestinationText.Should().Be(Path.Combine("web", "2024", "a.jpg"));
@@ -74,7 +74,7 @@ public class FileJobLogEntryViewModelTests
     [Fact]
     public void Files_outside_every_folder_show_their_name()
     {
-        var row = new FileJobLogEntryViewModel(Job(At("in-other", "a.jpg"), At("out-other", "a.jpg"), FileJobStatus.Succeeded), Folders(["in"], ["out"]));
+        var row = new FileJobLogEntryViewModel(Job(At("in-other", "a.jpg"), At("out-other", "a.jpg"), FileJobStatus.Succeeded), Folders(["in"], ["out"]), DateTime.Now);
 
         row.SourceText.Should().Be("a.jpg", "a folder whose name only begins like the input folder's is another folder");
         row.DestinationText.Should().Be("a.jpg");
@@ -86,7 +86,7 @@ public class FileJobLogEntryViewModelTests
         string root = Path.GetPathRoot(Root)!;
         RunFolders folders = Folders([Path.Combine(".", "input")], [root]);
 
-        var row = new FileJobLogEntryViewModel(Job(Path.Combine(".", "input", "a.jpg"), Path.Combine(root, "a.jpg"), FileJobStatus.Succeeded), folders);
+        var row = new FileJobLogEntryViewModel(Job(Path.Combine(".", "input", "a.jpg"), Path.Combine(root, "a.jpg"), FileJobStatus.Succeeded), folders, DateTime.Now);
 
         row.SourceText.Should().Be("a.jpg");
         row.DestinationText.Should().Be(Path.Combine(root, "a.jpg"), "a drive's root has no name of its own");

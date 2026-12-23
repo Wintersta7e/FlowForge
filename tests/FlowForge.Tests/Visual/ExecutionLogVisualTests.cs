@@ -285,6 +285,46 @@ public sealed class ExecutionLogVisualTests
         return new FileJob { OriginalPath = path, CurrentPath = path, Status = status, ErrorMessage = error };
     }
 
+    // The worst case the list can hold: every row moves while the user reads in the middle.
+    [AvaloniaFact]
+    public void Ordering_a_full_list_keeps_the_place_the_user_scrolled_to()
+    {
+        using var session = VisualSession.Open(_output);
+        ExecutionLogViewModel log = session.ViewModel.ExecutionLog;
+        log.BeginRun();
+        for (int output = 0; output < 3; output++)
+        {
+            for (int original = 0; original < 2000; original++)
+            {
+                FileJob job = Job(session, $"{original:0000}.jpg", FileJobStatus.Succeeded);
+                job.OriginalNumber = original;
+                job.OutputNumber = output;
+                log.ReportProgressEvent(new FileProcessed(job));
+            }
+        }
+
+        ItemsControl rows = RowList(LogView(session.Window), log);
+        session.RenderUntil(() => RowGrids(rows).Count > 0, "the first rows shown");
+        ScrollViewer scroller = rows.FindAncestorOfType<ScrollViewer>()!;
+        scroller.Offset = new Vector(0, scroller.Extent.Height / 2);
+        session.Pump();
+        (Vector offset, double extent) = (scroller.Offset, scroller.Extent.Height);
+        offset.Y.Should().BeGreaterThan(1000);
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        log.EndRun();
+        double ordered = clock.Elapsed.TotalMilliseconds;
+        session.Window.UpdateLayout();
+        double laidOut = clock.Elapsed.TotalMilliseconds;
+
+        string[] shown = RowGrids(rows).Select(row => ((FileJobLogEntryViewModel)row.DataContext!).SourceText).ToArray();
+        _output.WriteLine($"[order] rows={log.Entries.Count} ordered={ordered:F1}ms with layout={laidOut:F1}ms offset={offset.Y}->{scroller.Offset.Y} extent={extent}->{scroller.Extent.Height} on screen={string.Join(",", shown)}");
+        log.Entries.Should().HaveCount(5000);
+        scroller.Offset.Should().Be(offset, "the list stays where the user was reading");
+        shown.Should().NotBeEmpty("the rows are back in the same pass").And.HaveCountLessThan(100, "only the rows in sight are built");
+        shown.Distinct(StringComparer.Ordinal).Count().Should().BeLessThan(shown.Length, "each photo stands with its versions");
+    }
+
     private static ExecutionLogView LogView(Window window) =>
         window.GetVisualDescendants().OfType<ExecutionLogView>().Single();
 

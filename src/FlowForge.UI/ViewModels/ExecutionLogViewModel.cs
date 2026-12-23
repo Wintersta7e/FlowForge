@@ -78,7 +78,6 @@ public partial class ExecutionLogViewModel : ViewModelBase
     private string _throughputRate = string.Empty;
 
     private const double MinElapsedSecondsForThroughput = 0.1;
-    private const int MaxLogEntries = 5000;
 
     // Shown by any slot that has no reading to show.
     private const string NoReading = "\u2014";
@@ -86,6 +85,9 @@ public partial class ExecutionLogViewModel : ViewModelBase
     private static readonly string RunningProcessId = "0x" + Environment.ProcessId.ToString("x", CultureInfo.InvariantCulture);
 
     private readonly NodeRegistry _registry;
+    private readonly ResultRows _succeededRows = [];
+    private readonly ResultRows _failedRows = [];
+    private readonly ResultRows _skippedRows = [];
     private readonly Stopwatch _processingStopwatch = new();
 
     // Originals whose last live branch has ended: the one progress count, so it never passes TotalFiles.
@@ -141,9 +143,9 @@ public partial class ExecutionLogViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsWarningsTabSelected));
     }
 
-    public ObservableCollection<FileJobLogEntryViewModel> Entries { get; } = new();
-    public ObservableCollection<FileJobLogEntryViewModel> ErrorEntries { get; } = new();
-    public ObservableCollection<FileJobLogEntryViewModel> WarningEntries { get; } = new();
+    public ObservableCollection<FileJobLogEntryViewModel> Entries => _succeededRows;
+    public ObservableCollection<FileJobLogEntryViewModel> ErrorEntries => _failedRows;
+    public ObservableCollection<FileJobLogEntryViewModel> WarningEntries => _skippedRows;
 
     [RelayCommand]
     private void SelectTab(string indexStr)
@@ -171,6 +173,17 @@ public partial class ExecutionLogViewModel : ViewModelBase
     {
         StartOver();
         IsRunning = true;
+    }
+
+    /// <summary>Shows a run as over, however it ended, with the rows of one original together.</summary>
+    public void EndRun()
+    {
+        foreach (ResultRows rows in new[] { _succeededRows, _failedRows, _skippedRows })
+        {
+            rows.PutInOrder(_folders);
+        }
+
+        IsRunning = false;
     }
 
     /// <summary>Empties the log and shows why the pipeline cannot run, one row per reason, on the Errors tab. Stations that wait for the same thing give one reason.</summary>
@@ -310,17 +323,17 @@ public partial class ExecutionLogViewModel : ViewModelBase
         {
             case FileJobStatus.Succeeded:
                 Succeeded++;
-                AddRow(Entries, job);
+                _succeededRows.AddFile(job, _folders);
 
                 break;
             case FileJobStatus.Failed:
                 Failed++;
-                AddRow(ErrorEntries, job);
+                _failedRows.AddFile(job, _folders);
 
                 break;
             case FileJobStatus.Skipped:
                 Skipped++;
-                AddRow(WarningEntries, job);
+                _skippedRows.AddFile(job, _folders);
 
                 break;
         }
@@ -333,24 +346,13 @@ public partial class ExecutionLogViewModel : ViewModelBase
         UpdatePhaseLabel();
     }
 
-    private void AddRow(ObservableCollection<FileJobLogEntryViewModel> rows, FileJob job)
-    {
-        if (rows.Count < MaxLogEntries)
-        {
-            rows.Add(new FileJobLogEntryViewModel(job, _folders));
-        }
-    }
-
     // A message that ended the run: one Errors row per line, so text the summary trims can still be read in full.
     public void RecordRunError(string message)
     {
         foreach (string line in message.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
         {
             _runErrors++;
-            if (ErrorEntries.Count < MaxLogEntries)
-            {
-                ErrorEntries.Add(FileJobLogEntryViewModel.ForRunError(line));
-            }
+            _failedRows.AddRunError(line);
         }
 
         OnPropertyChanged(nameof(ErrorCount));

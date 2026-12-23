@@ -37,8 +37,8 @@ public class FileJobLogEntryViewModel : ViewModelBase
         ? Reason
         : string.Join(Environment.NewLine, FullPaths().Concat(NodeLog));
 
-    internal FileJobLogEntryViewModel(FileJob job, RunFolders folders)
-        : this(job.Status, job.NodeLog as IReadOnlyList<string> ?? job.NodeLog.ToList())
+    internal FileJobLogEntryViewModel(FileJob job, RunFolders folders, DateTime endedAt)
+        : this(job.Status, job.NodeLog as IReadOnlyList<string> ?? job.NodeLog.ToList(), endedAt)
     {
         // Made full here: a pipeline may name its folders relative to the folder the app runs in.
         _originalPath = Path.GetFullPath(job.OriginalPath);
@@ -59,13 +59,13 @@ public class FileJobLogEntryViewModel : ViewModelBase
         };
     }
 
-    private FileJobLogEntryViewModel(FileJobStatus status, IReadOnlyList<string> nodeLog, string? reason = null)
+    private FileJobLogEntryViewModel(FileJobStatus status, IReadOnlyList<string> nodeLog, DateTime endedAt, string? reason = null)
     {
         SourceText = string.Empty;
         Status = status;
         Reason = reason;
         NodeLog = nodeLog;
-        Timestamp = DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+        Timestamp = endedAt.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
 
         StatusText = status switch
         {
@@ -78,7 +78,7 @@ public class FileJobLogEntryViewModel : ViewModelBase
 
     // A failure of the run itself rather than of one file: no file, the message as its reason.
     public static FileJobLogEntryViewModel ForRunError(string message) =>
-        new(FileJobStatus.Failed, Array.Empty<string>(), message);
+        new(FileJobStatus.Failed, Array.Empty<string>(), DateTime.Now, message);
 
     private IEnumerable<string> FullPaths()
     {
