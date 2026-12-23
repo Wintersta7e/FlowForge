@@ -99,7 +99,8 @@ public class PipelineRunner
                 await ApplyTransformAsync(id, transform, stage, transforms.Count, router, context, result, progress, ct).ConfigureAwait(false);
             }
 
-            await DispatchOutputJobsAsync(connections, outputs, router, context, result, progress, ct).ConfigureAwait(false);
+            var outputNumbers = graph.Nodes.Where(n => outputs.ContainsKey(n.Id)).Select((n, i) => (n.Id, Number: i)).ToDictionary(o => o.Id, o => o.Number);
+            await DispatchOutputJobsAsync(connections, outputs, outputNumbers, router, context, result, progress, ct).ConfigureAwait(false);
 
             succeeded = true;
         }
@@ -161,7 +162,7 @@ public class PipelineRunner
             await foreach (FileJob job in source.ProduceAsync(ct).ConfigureAwait(false))
             {
                 ct.ThrowIfCancellationRequested();
-                discovered++;
+                job.OriginalNumber = discovered++;
                 job.ContentPath = job.OriginalPath;
                 context.Lineages.AddOriginal(job, moveAhead: leadsToMove.Contains(id));
                 router.Emit(job, id);
@@ -191,6 +192,7 @@ public class PipelineRunner
     private async Task DispatchOutputJobsAsync(
         IReadOnlyList<Connection> connections,
         Dictionary<Guid, IOutputNode> outputs,
+        Dictionary<Guid, int> outputNumbers,
         JobRouter router,
         RunContext context,
         ExecutionResult result,
@@ -204,6 +206,7 @@ public class PipelineRunner
             foreach (FileJob job in router.CarriedOn(connection))
             {
                 ct.ThrowIfCancellationRequested();
+                job.OutputNumber = outputNumbers[connection.ToNode];
                 if (await ClaimDeliveryAsync(job, output, context, result, progress, ct).ConfigureAwait(false) is { } delivery)
                 {
                     deliveries.Add(delivery);

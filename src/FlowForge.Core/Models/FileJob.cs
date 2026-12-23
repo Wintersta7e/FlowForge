@@ -59,6 +59,17 @@ public class FileJob
     [JsonIgnore]
     public string? DestinationPath { get; internal set; }
 
+    /// <summary>
+    /// Where the original stands among all the files the run found, counted from 0. Results arrive in the order they
+    /// finish; this and <see cref="OutputNumber"/> put them back in order.
+    /// </summary>
+    [JsonIgnore]
+    public int OriginalNumber { get; internal set; }
+
+    /// <summary>Where the output the file was handed to stands among the pipeline's outputs, counted from 0; null while none got it.</summary>
+    [JsonIgnore]
+    public int? OutputNumber { get; internal set; }
+
     /// <summary>True in a dry run once the job passed a node that rewrites the content in the real run.</summary>
     internal bool ContentRewrittenAtRun { get; private set; }
 
@@ -103,6 +114,7 @@ public class FileJob
         PreviewMarker = PreviewMarker,
         ContentRewrittenAtRun = ContentRewrittenAtRun,
         MayFailAtRun = MayFailAtRun,
+        OriginalNumber = OriginalNumber,
         Metadata = new Dictionary<string, string>(Metadata, StringComparer.Ordinal),
         NodeLog = new List<string>(NodeLog),
     };

@@ -712,7 +712,7 @@ public partial class MainWindowViewModel : ViewModelBase
             // Awaited (not Post) so the next ExecutePipelineAsync sees IsRunning=false at its guard.
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                ExecutionLog.IsRunning = false;
+                ExecutionLog.EndRun();
                 if (IsPageOpen)
                 {
                     SizePanel(forResults: true);
