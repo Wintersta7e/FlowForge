@@ -59,6 +59,8 @@ internal sealed class CliProgressReporter(TextWriter status, TextWriter error, b
         {
             ClaimKind.Replace => " (replaces a file)",
             ClaimKind.ReplaceWithBackup => " (replaces a file, keeps a backup)",
+            ClaimKind.MayReplace => " (may replace a file)",
+            ClaimKind.MayReplaceWithBackup => " (may replace a file, keeps a backup)",
             _ => job.AlreadyThere ? " (already there)" : string.Empty,
         };
         status.WriteLine($"  {statusIcon} {Path.GetFileName(job.OriginalPath)}{note}");

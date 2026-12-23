@@ -20,16 +20,10 @@ public partial class JobPageView : UserControl
 
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
-        if (_page is not null)
-        {
-            _page.FocusRequested -= OnFocusRequested;
-        }
+        _page?.FocusRequested -= OnFocusRequested;
 
         _page = (DataContext as MainWindowViewModel)?.JobPage;
-        if (_page is not null)
-        {
-            _page.FocusRequested += OnFocusRequested;
-        }
+        _page?.FocusRequested += OnFocusRequested;
     }
 
     // Posted: the button that asked for the run takes the focus back when its click ends.

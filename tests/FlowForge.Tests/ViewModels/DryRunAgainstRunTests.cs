@@ -14,6 +14,8 @@ public sealed class DryRunAgainstRunTests
     private const string AtTheRun = "checked at the run";
     private const string Replaces = "replaces a file";
     private const string ReplacesWithBackup = "replaces a file, keeps a backup";
+    private const string MayReplace = "may replace a file, checked at the run";
+    private const string MayReplaceWithBackup = "may replace a file, keeps a backup, checked at the run";
 
     private readonly ITestOutputHelper _output;
 
@@ -23,9 +25,11 @@ public sealed class DryRunAgainstRunTests
     [AvaloniaTheory]
     [InlineData(null, false, false, "1 file would be written", null, "1 OK, 0 failed, 0 skipped")]
     [InlineData("one", false, false, "up to 1 file would be written, 1 checked at the run", AtTheRun, "0 OK, 0 failed, 1 skipped, 1 of them already there")]
-    [InlineData("one", true, false, "up to 1 file would be written, 1 checked at the run", AtTheRun, "0 OK, 0 failed, 1 skipped, 1 of them already there")]
+    [InlineData("one", true, false, "up to 1 file would be written, 1 may replace a file, 1 checked at the run", MayReplace, "0 OK, 0 failed, 1 skipped, 1 of them already there")]
+    [InlineData("one", true, true, "up to 1 file would be written, 1 may replace a file, 1 checked at the run", MayReplaceWithBackup, "0 OK, 0 failed, 1 skipped, 1 of them already there")]
     [InlineData("two", false, false, "up to 1 file would be written, 1 checked at the run", AtTheRun, "0 OK, 1 failed, 0 skipped")]
-    [InlineData("two", true, false, "up to 1 file would be written, 1 checked at the run", AtTheRun, "1 OK, 0 failed, 0 skipped")]
+    [InlineData("two", true, false, "up to 1 file would be written, 1 may replace a file, 1 checked at the run", MayReplace, "1 OK, 0 failed, 0 skipped")]
+    [InlineData("two", true, true, "up to 1 file would be written, 1 may replace a file, 1 checked at the run", MayReplaceWithBackup, "1 OK, 0 failed, 0 skipped")]
     [InlineData("longer", true, false, "1 file would be written, 1 replaces a file", Replaces, "1 OK, 0 failed, 0 skipped")]
     [InlineData("longer", true, true, "1 file would be written, 1 replaces a file, 1 with a backup", ReplacesWithBackup, "1 OK, 0 failed, 0 skipped")]
     public async Task A_file_at_the_destination(string? there, bool overwrite, bool backup, string said, string? marker, string ran)
@@ -56,7 +60,7 @@ public sealed class DryRunAgainstRunTests
         log.Entries.Concat(log.ErrorEntries).Concat(log.WarningEntries).Should().OnlyContain(row => row.Marker == null, "a run has nothing left to foretell");
         bool replaced = there is not null && log.Succeeded == 1;
         (await File.ReadAllTextAsync(destination)).Should().Be(replaced || there is null ? "one" : there);
-        File.Exists(destination + ".bak").Should().Be(backup);
+        File.Exists(destination + ".bak").Should().Be(backup && replaced);
     }
 
     [AvaloniaFact]
@@ -111,6 +115,31 @@ public sealed class DryRunAgainstRunTests
 
         await fixture.ViewModel.RunCommand.ExecuteAsync(null);
         (await File.ReadAllTextAsync(Path.Combine(photos, "a-edited.txt"))).Should().Be("original");
+    }
+
+    [AvaloniaFact]
+    public async Task Some_of_the_compared_files_are_replaced_and_no_more_than_foretold()
+    {
+        using MainWindowFixture fixture = await MainWindowFixture.CreateAsync();
+        ExecutionLogViewModel log = fixture.ViewModel.ExecutionLog;
+        string input = Path.Combine(fixture.Temp.Path, "in");
+        Directory.CreateDirectory(input);
+        foreach ((string name, string there) in new[] { ("a.txt", "one"), ("b.txt", "two"), ("c.txt", "longer") })
+        {
+            await File.WriteAllTextAsync(Path.Combine(input, name), "one");
+            await File.WriteAllTextAsync(Path.Combine(fixture.Temp.OutputPath, name), there);
+        }
+
+        Load(fixture, PipelineBuilder.New()
+            .AddSource("FolderInput", new { path = input })
+            .AddOutput("FolderOutput", new { path = fixture.Temp.OutputPath, overwrite = true }));
+
+        await fixture.ViewModel.DryRunCommand.ExecuteAsync(null);
+        log.Summary.Should().Be("Dry run: 3 files, up to 3 files would be written, 1 replaces a file, up to 2 may replace files, 2 checked at the run");
+        log.Entries.Select(row => row.Marker).Should().Equal(MayReplace, MayReplace, Replaces);
+
+        await fixture.ViewModel.RunCommand.ExecuteAsync(null);
+        log.Summary.Should().StartWith("Run complete: 3 files, 2 OK, 0 failed, 1 skipped, 1 of them already there (");
     }
 
     private static void Load(MainWindowFixture fixture, PipelineBuilder pipeline) =>

@@ -192,7 +192,7 @@ public class FolderOutputNode : IOutputNode
 
             // The name only, in memory: the preview shows the file the live run would write.
             job.CurrentPath = claim.Path;
-            if (claim.Kind == ClaimKind.ComparedAtRun)
+            if (claim.Kind.IsComparedAtRun())
             {
                 job.NodeLog.Add($"FolderOutput: '{claim.Path}' already exists; compared when the run starts [dry-run]");
                 return;
