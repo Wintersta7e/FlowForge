@@ -77,7 +77,7 @@ public sealed class ResultOrderTests
     }
 
     [Fact]
-    public void The_rows_kept_of_a_long_run_belong_to_its_first_originals()
+    public async Task The_rows_kept_of_a_long_run_belong_to_its_first_originals()
     {
         BeginRun();
         for (int output = 0; output < 3; output++)
@@ -88,14 +88,14 @@ public sealed class ResultOrderTests
             }
         }
 
-        _log.EndRun();
+        await _log.EndRunAsync();
 
         _log.Succeeded.Should().Be(9000);
         Rows(_log.Entries).Should().Equal(Enumerable.Range(0, 5000).Select(row => $"{Name(row / 3)}>{Path.Combine("out" + (row % 3), Name(row / 3))}"));
     }
 
     [Fact]
-    public void Failures_stand_in_order_and_what_ended_the_run_stays_last()
+    public async Task Failures_stand_in_order_and_what_ended_the_run_stays_last()
     {
         BeginRun();
         foreach ((int original, int? output) in new (int, int?)[] { (2, 0), (1, 1), (0, null), (1, null), (1, 0) })
@@ -104,7 +104,7 @@ public sealed class ResultOrderTests
         }
 
         _log.RecordRunError("the disk is gone");
-        _log.EndRun();
+        await _log.EndRunAsync();
 
         Rows(_log.ErrorEntries).Should().Equal(
             "0000.jpg>no idea",
@@ -117,7 +117,7 @@ public sealed class ResultOrderTests
 
     // Two sources may read one folder: it is still the same photo.
     [Fact]
-    public void An_original_two_sources_found_stands_together()
+    public async Task An_original_two_sources_found_stands_together()
     {
         BeginRun();
         foreach ((int number, int path) in new[] { (3, 1), (2, 0), (1, 1), (0, 0) })
@@ -127,14 +127,14 @@ public sealed class ResultOrderTests
             Report(job);
         }
 
-        _log.EndRun();
+        await _log.EndRunAsync();
 
         _log.Entries.Select(row => row.SourceText).Should().Equal("0000.jpg", "0000.jpg", "0001.jpg", "0001.jpg");
     }
 
     // The list on screen is told once, not once for each row that moves, and not at all when nothing moves.
     [Fact]
-    public void Putting_rows_in_order_is_one_change_and_none_when_they_are()
+    public async Task Putting_rows_in_order_is_one_change_and_none_when_they_are()
     {
         foreach ((int[] arrival, int expectedChanges) in new[] { (new[] { 1, 0, 2 }, 1), ([0, 1, 2], 0) })
         {
@@ -147,7 +147,7 @@ public sealed class ResultOrderTests
             FileJobLogEntryViewModel[] before = [.. _log.Entries];
             int changes = 0;
             _log.Entries.CollectionChanged += (_, _) => changes++;
-            _log.EndRun();
+            await _log.EndRunAsync();
 
             _log.Entries.Should().BeEquivalentTo(before, options => options.WithoutStrictOrdering(), "the rows are the same ones");
             Sources(_log.Entries).Should().Equal("0000.jpg", "0001.jpg", "0002.jpg");

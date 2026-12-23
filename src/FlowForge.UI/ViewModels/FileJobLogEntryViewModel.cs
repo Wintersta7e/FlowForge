@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using FlowForge.Core.Execution;
 using FlowForge.Core.Models;
 
 namespace FlowForge.UI.ViewModels;
@@ -22,7 +23,7 @@ public class FileJobLogEntryViewModel : ViewModelBase
     /// <summary>Why the file failed or was skipped; null when it did neither.</summary>
     public string? Reason { get; }
 
-    /// <summary>What a dry run cannot tell yet about this file; null when it can tell everything.</summary>
+    /// <summary>In a dry run, that the file would replace another, and what only the run can tell; null when there is nothing to say.</summary>
     public string? Marker { get; }
 
     public FileJobStatus Status { get; }
@@ -51,12 +52,19 @@ public class FileJobLogEntryViewModel : ViewModelBase
             : job.ErrorMessage is { Length: > 0 } message ? message
             : IsSkipped ? "dropped by a filter"
             : null;
-        Marker = job.PreviewMarker switch
+        string? replaces = job.PreviewClaim switch
+        {
+            ClaimKind.Replace => "replaces a file",
+            ClaimKind.ReplaceWithBackup => "replaces a file, keeps a backup",
+            _ => null,
+        };
+        string? open = job.PreviewMarker switch
         {
             PreviewMarker.CheckedAtRun => "checked at the run",
             PreviewMarker.Unresolved => "name decided at the run",
             _ => null,
         };
+        Marker = replaces is not null && open is not null ? $"{replaces}, {open}" : replaces ?? open;
     }
 
     private FileJobLogEntryViewModel(FileJobStatus status, IReadOnlyList<string> nodeLog, DateTime endedAt, string? reason = null)

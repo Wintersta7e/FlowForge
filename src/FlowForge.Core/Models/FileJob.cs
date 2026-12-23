@@ -46,6 +46,13 @@ public class FileJob
     public PreviewMarker? PreviewMarker { get; set; }
 
     /// <summary>
+    /// Null in a real run; in a dry run, what the output would do at the destination: replace the file there, or compare
+    /// it first. Null too while no output has decided. Where <see cref="PreviewMarker"/> is
+    /// <see cref="Models.PreviewMarker.Unresolved"/>, the real run may still decide otherwise.
+    /// </summary>
+    public ClaimKind? PreviewClaim { get; internal set; }
+
+    /// <summary>
     /// True when the job ended because its destination already held the bytes it would have put there, so nothing was
     /// written. Its <see cref="Status"/> is then <see cref="FileJobStatus.Skipped"/>, like that of a file a filter dropped.
     /// </summary>

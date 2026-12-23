@@ -408,6 +408,21 @@
             </Grid>
         </Border>
 
+        <!-- Said when a tab leaves rows out -->
+        <TextBlock DockPanel.Dock="Top"
+                   Text="{Binding CutRowsText}"
+                   AutomationProperties.AutomationId="CutRows"
+                   Foreground="{DynamicResource MwAsh}"
+                   FontSize="12"
+                   Margin="14,6">
+            <TextBlock.IsVisible>
+                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                    <Binding Path="IsPanelExpanded" />
+                    <Binding Path="CutRowsText" Converter="{x:Static ObjectConverters.IsNotNull}" />
+                </MultiBinding>
+            </TextBlock.IsVisible>
+        </TextBlock>
+
         <!-- Content area (collapsible) -->
         <Panel IsVisible="{Binding IsPanelExpanded}">
             <!-- Output tab content -->

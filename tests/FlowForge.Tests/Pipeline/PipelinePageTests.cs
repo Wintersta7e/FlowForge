@@ -107,6 +107,28 @@ public class PipelinePageTests
         graph.Nodes.Should().HaveCount(4);
     }
 
+    // One list cannot offer what two stations take when they take different things.
+    [Theory]
+    [InlineData("ImageConvert", "ImageCompress", false)]
+    [InlineData("ImageCompress", "ImageConvert", false)]
+    [InlineData("ImageCompress", "ImageCompress", true)]
+    public async Task A_question_for_two_lists_needs_the_same_choices(string first, string second, bool kept)
+    {
+        using var dir = new TempDirectory();
+        (string firstId, string secondId) = ("0e000000-0000-0000-0000-000000000004", "0e000000-0000-0000-0000-000000000005");
+        string page = $$"""
+            { "title": "T", "description": "D", "questions": [
+              { "label": "Format", "targets": [ { "node": "{{firstId}}", "key": "format" }, { "node": "{{secondId}}", "key": "format" } ] } ] }
+            """;
+        PipelineGraph graph = await LoadAsync(dir, PageShapes.File(page, more: $"{Node(firstId, first)}{Node(secondId, second)}"));
+
+        graph.Nodes.Should().HaveCount(5);
+        (graph.Page is not null).Should().Be(kept);
+
+        static string Node(string id, string typeKey) =>
+            $$""", { "id": "{{id}}", "typeKey": "{{typeKey}}", "config": { "format": "png", "quality": 80 } }""";
+    }
+
     [Fact]
     public async Task The_command_line_reads_every_broken_page_shape_as_if_it_were_not_there()
     {

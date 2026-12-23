@@ -68,7 +68,7 @@ public sealed class PageRefusalTests
 
         question.Problem.Should().Be(expected);
         vm.JobPage.Questions.Where(other => other != question).Should().OnlyContain(other => !other.HasProblem);
-        vm.ExecutionLog.ErrorEntries.Should().ContainSingle().Which.Reason.Should().Contain(": ", "the results panel still names the station");
+        vm.ExecutionLog.ErrorEntries.Should().ContainSingle().Which.Reason.Should().Be($"{label}: {expected}");
     }
 
     [Fact]
@@ -149,7 +149,7 @@ public sealed class PageRefusalTests
 
         vm.ExecutionLog.ErrorCount.Should().Be(1, "three outputs wait for one answer");
         vm.ExecutionLog.ErrorEntries.Should().ContainSingle();
-        vm.ExecutionLog.Summary.Should().NotContain(Environment.NewLine);
+        vm.ExecutionLog.Summary.Should().Be($"Execution failed: To: {SaveTo}");
     }
 
     private static PageQuestionViewModel Question(MainWindowViewModel vm, string label) =>

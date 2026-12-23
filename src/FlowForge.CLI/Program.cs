@@ -323,6 +323,9 @@ static void PrintSummary(ExecutionResult result, TextWriter statusWriter, bool j
     statusWriter.WriteLine($"  Dry run     : {result.IsDryRun}");
     if (result.IsDryRun)
     {
+        int withBackup = result.Jobs.Count(j => j.PreviewClaim == ClaimKind.ReplaceWithBackup);
+        int replaced = withBackup + result.Jobs.Count(j => j.PreviewClaim == ClaimKind.Replace);
+        statusWriter.WriteLine($"  {Program.ReplacedLabel}: {replaced} ({withBackup} with a backup)");
         statusWriter.WriteLine($"  {Program.OriginalsLabel}: {result.OriginalsToDelete} ({result.OriginalsUndecided} more {Program.UndecidedLabel})");
         statusWriter.WriteLine($"  {Program.MarkedCountLabel}: {result.Jobs.Count(j => j.PreviewMarker is not null)}");
     }
@@ -342,6 +345,9 @@ internal partial class Program
 
     /// <summary>Labels the dry-run summary's count of originals the real run deletes.</summary>
     internal const string OriginalsLabel = "Originals to delete";
+
+    /// <summary>Labels the dry-run summary's count of files the real run saves over an existing one.</summary>
+    internal const string ReplacedLabel = "Files to replace";
 
     /// <summary>Follows the count of originals the real run may delete or keep.</summary>
     internal const string UndecidedLabel = "decided at run";

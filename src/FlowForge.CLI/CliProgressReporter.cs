@@ -55,7 +55,12 @@ internal sealed class CliProgressReporter(TextWriter status, TextWriter error, b
             _ => "[??]"
         };
 
-        string note = job.AlreadyThere ? " (already there)" : string.Empty;
+        string note = job.PreviewClaim switch
+        {
+            ClaimKind.Replace => " (replaces a file)",
+            ClaimKind.ReplaceWithBackup => " (replaces a file, keeps a backup)",
+            _ => job.AlreadyThere ? " (already there)" : string.Empty,
+        };
         status.WriteLine($"  {statusIcon} {Path.GetFileName(job.OriginalPath)}{note}");
 
         if (verbose)

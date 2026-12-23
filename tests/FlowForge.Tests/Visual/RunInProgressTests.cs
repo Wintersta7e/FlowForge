@@ -3,6 +3,8 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
 using FlowForge.Core.Pipeline;
 using FlowForge.Tests.Helpers;
+using FlowForge.UI.Services;
+using FlowForge.UI.UndoRedo.Commands;
 using FlowForge.UI.ViewModels;
 using FluentAssertions;
 using Xunit.Abstractions;
@@ -46,24 +48,11 @@ public sealed class RunInProgressTests
         gate.Arm();
         vm.RunCommand.Execute(null);
         session.RenderUntil(() => gate.IsHolding, "the run held in progress");
-        switch (command)
-        {
-            case "New":
-                vm.NewCommand.Execute(null);
-                break;
-            case "Open":
-                vm.OpenCommand.Execute(null);
-                break;
-            case "Open recent":
-                vm.OpenRecentCommand.Execute(other);
-                break;
-            default:
-                vm.LoadTemplateCommand.Execute(VisualSession.WebExportTemplate);
-                break;
-        }
+        Task refused = Replace(vm, command, other);
 
         // Long enough for a file to be read and shown, if the command went ahead.
         session.TryRenderUntil(() => !vm.Editor.Nodes.Select(node => node.Id).SequenceEqual(stations), TimeSpan.FromMilliseconds(500), "the canvas replaced");
+        await refused;
         _output.WriteLine($"{command}: running={vm.ExecutionLog.IsRunning} can stop={vm.CancelCommand.CanExecute(null)} stations={vm.Editor.Nodes.Count} dialogs={string.Join(",", session.Dialogs.Calls)}");
 
         vm.ExecutionLog.IsRunning.Should().BeTrue("the run is still going");
@@ -86,4 +75,63 @@ public sealed class RunInProgressTests
         vm.ExecutionLog.Summary.Should().Be("Execution cancelled.");
         vm.ExecutionLog.Refusal.Should().BeNull("with the run over, nothing has to wait");
     }
+
+    // The run starts while the command still waits: for a slow drive, or for the answer about unsaved changes.
+    [AvaloniaTheory]
+    [InlineData("Open", "the file")]
+    [InlineData("Open recent", "the file")]
+    [InlineData("New", "the answer")]
+    [InlineData("Template", "the answer")]
+    public async Task A_run_that_starts_while_a_command_waits_keeps_its_pipeline(string command, string waitsFor)
+    {
+        using var gate = new RunGate();
+        using var session = VisualSession.Open(_output, loggerProvider: gate);
+        MainWindowViewModel vm = session.ViewModel;
+        session.Temp.CreateFiles(Path.Combine("in", "a.txt"));
+        PipelineGraph running = PipelineBuilder.New()
+            .AddSource("FolderInput", new { path = Path.Combine(session.Temp.Path, "in") })
+            .AddOutput("FolderOutput", new { path = session.Temp.OutputPath })
+            .Build();
+        vm.Editor.LoadGraph(running, vm.Registry).Should().Be(0);
+        var stations = vm.Editor.Nodes.Select(node => node.Id).ToList();
+        session.Dialogs.OpenFileResult = "other.ffpipe";
+        var file = new TaskCompletionSource<PipelineGraph>();
+        vm.ReadFileAsync = _ => file.Task;
+        if (string.Equals(waitsFor, "the answer", StringComparison.Ordinal))
+        {
+            vm.Editor.UndoRedo.Execute(new CompositeCommand([], "an edit"));
+            session.Dialogs.PendingConfirm = new TaskCompletionSource<UnsavedChangesChoice>();
+        }
+
+        string title = vm.Title;
+        Task waiting = Replace(vm, command, "other.ffpipe");
+        waiting.IsCompleted.Should().BeFalse("it waits for {0}", waitsFor);
+        gate.Arm();
+        vm.RunCommand.Execute(null);
+        session.RenderUntil(() => gate.IsHolding, "the run held in progress");
+        string phase = vm.ExecutionLog.PhaseLabel;
+
+        file.SetResult(PipelineBuilder.New().AddSource("FolderInput", new { path = "elsewhere" }).Build());
+        session.Dialogs.PendingConfirm?.SetResult(UnsavedChangesChoice.Discard);
+        session.RenderUntil(() => waiting.IsCompleted, "the command ended");
+        await waiting;
+
+        vm.Editor.Nodes.Select(node => node.Id).Should().Equal(stations, "the pipeline being run stays on the canvas");
+        vm.Title.Should().Be(title);
+        vm.ExecutionLog.PhaseLabel.Should().Be(phase, "the log is still the run's");
+        vm.ExecutionLog.Summary.Should().BeNull();
+        vm.ExecutionLog.Refusal.Should().Contain("has to wait: a run is going");
+
+        gate.Release();
+        session.RenderUntil(() => !vm.ExecutionLog.IsRunning, RunDeadline, "the run ended");
+        vm.Editor.Nodes.Select(node => node.Id).Should().Equal(stations);
+        vm.ExecutionLog.Summary.Should().NotBeNull();
+    }
+    private static Task Replace(MainWindowViewModel vm, string command, string file) => command switch
+    {
+        "New" => vm.NewCommand.ExecuteAsync(null),
+        "Open" => vm.OpenCommand.ExecuteAsync(null),
+        "Open recent" => vm.OpenRecentCommand.ExecuteAsync(file),
+        _ => vm.LoadTemplateCommand.ExecuteAsync(VisualSession.WebExportTemplate),
+    };
 }

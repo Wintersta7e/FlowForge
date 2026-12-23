@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FlowForge.Core.Execution;
@@ -118,6 +119,21 @@ public partial class ExecutionLogViewModel : ViewModelBase
     /// <summary>How many rows the Errors tab has, or would have without the cap: failed files and lines that ended the run.</summary>
     public int ErrorCount => Failed + _runErrors;
 
+    /// <summary>How many of its rows the tab on show has; null when it has them all.</summary>
+    public string? CutRowsText
+    {
+        get
+        {
+            (int shown, int all) = SelectedTabIndex switch
+            {
+                0 => (_succeededRows.Count, Succeeded),
+                1 => (_failedRows.Count, ErrorCount),
+                _ => (_skippedRows.Count, Skipped),
+            };
+            return shown < all ? string.Create(CultureInfo.InvariantCulture, $"Showing {shown:N0} of {all:N0} rows") : null;
+        }
+    }
+
     /// <summary>The summary, led by a warning once the pipeline changed after the dry run it describes.</summary>
     public string? SummaryText => IsPreviewOutOfDate && Summary is not null && ReferenceEquals(Summary, _previewSummary)
         ? "Preview out of date. " + Summary
@@ -141,6 +157,7 @@ public partial class ExecutionLogViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsOutputTabSelected));
         OnPropertyChanged(nameof(IsErrorsTabSelected));
         OnPropertyChanged(nameof(IsWarningsTabSelected));
+        OnPropertyChanged(nameof(CutRowsText));
     }
 
     public ObservableCollection<FileJobLogEntryViewModel> Entries => _succeededRows;
@@ -175,12 +192,12 @@ public partial class ExecutionLogViewModel : ViewModelBase
         IsRunning = true;
     }
 
-    /// <summary>Shows a run as over, however it ended, with the rows of one original together.</summary>
-    public void EndRun()
+    /// <summary>Shows a run as over, however it ended, with the rows of one original together. It counts as going until they are.</summary>
+    public async Task EndRunAsync()
     {
         foreach (ResultRows rows in new[] { _succeededRows, _failedRows, _skippedRows })
         {
-            rows.PutInOrder(_folders);
+            await rows.PutInOrderAsync(_folders);
         }
 
         IsRunning = false;
@@ -260,6 +277,7 @@ public partial class ExecutionLogViewModel : ViewModelBase
         ThroughputRate = string.Empty;
         _processingStopwatch.Reset();
         OnPropertyChanged(nameof(ErrorCount));
+        OnPropertyChanged(nameof(CutRowsText));
         OnPropertyChanged(nameof(ProgressText));
         OnPropertyChanged(nameof(SourceCountText));
         OnPropertyChanged(nameof(LatencyText));
@@ -338,6 +356,7 @@ public partial class ExecutionLogViewModel : ViewModelBase
                 break;
         }
 
+        OnPropertyChanged(nameof(CutRowsText));
         CurrentFile = job.FileName;
         Progress = TotalFiles > 0 ? (double)_completedOriginals / TotalFiles * 100.0 : 0;
         OnPropertyChanged(nameof(ProgressText));
@@ -356,6 +375,7 @@ public partial class ExecutionLogViewModel : ViewModelBase
         }
 
         OnPropertyChanged(nameof(ErrorCount));
+        OnPropertyChanged(nameof(CutRowsText));
     }
 
     private void UpdatePhaseLabel()

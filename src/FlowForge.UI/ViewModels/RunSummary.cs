@@ -23,13 +23,19 @@ internal static class RunSummary
         }
 
         bool pictures = result.Jobs.All(job => PictureExtensions.Contains(Path.GetExtension(job.OriginalPath)));
+
+        // A file that is compared first may turn out to be there already, or not to be replaced.
+        string atMost = Claimed(result, ClaimKind.ComparedAtRun) > 0 ? "up to " : string.Empty;
         var parts = new List<string>
         {
             Count(result.TotalFiles, pictures ? "photo" : "file"),
-            $"{Count(result.Succeeded, "file")} would be written",
+            $"{atMost}{Count(result.Succeeded, "file")} would be written",
         };
 
         // Said early: the line is cut off at its end when the window is narrow.
+        int withBackup = Claimed(result, ClaimKind.ReplaceWithBackup);
+        AddIfAny(parts, Claimed(result, ClaimKind.Replace) + withBackup, count => count == 1 ? "1 replaces a file" : $"{count} replace files");
+        AddIfAny(parts, withBackup, count => $"{count} with a backup");
         AddIfAny(parts, result.OriginalsToDelete, count => $"{Count(count, "original")} would be deleted");
         AddIfAny(parts, result.OriginalsUndecided, count => $"{Count(count, "original")} deleted or kept, decided at the run");
         AddIfAny(parts, result.Failed, count => $"{count} failed");
@@ -53,6 +59,8 @@ internal static class RunSummary
         : $"{result.Skipped} skipped";
 
     private static int Marked(ExecutionResult result, PreviewMarker marker) => result.Jobs.Count(job => job.PreviewMarker == marker);
+
+    private static int Claimed(ExecutionResult result, ClaimKind claim) => result.Jobs.Count(job => job.PreviewClaim == claim);
 
     private static string Count(int count, string noun) => count == 1 ? $"1 {noun}" : $"{count} {noun}s";
 

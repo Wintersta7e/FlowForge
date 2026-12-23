@@ -42,7 +42,10 @@ internal static class OutputForecast
         var sentences = new List<string>();
         if (Outputs(graph).Any(Moves))
         {
-            sentences.Add("IGNITE deletes each original once all its copies are written.");
+            // With several ways to go, a file can skip one output and still be moved by another, or be copied only.
+            sentences.Add(Outputs(graph).All(Moves) && !(graph.Nodes.Any(node => IsType(node, "Filter")) && HasSeveralWays(graph))
+                ? "IGNITE deletes an original once all its copies are written. Files that are skipped or fail stay."
+                : "IGNITE deletes an original once all its copies are written, if one of them is moved. It stays when a copy fails or none is written.");
         }
 
         var sources = graph.Nodes.Where(node => IsType(node, "FolderInput")).Select(FullPath).OfType<string>().ToList();
@@ -61,6 +64,10 @@ internal static class OutputForecast
     }
 
     private static IEnumerable<NodeDefinition> Outputs(PipelineGraph graph) => graph.Nodes.Where(node => IsType(node, "FolderOutput"));
+
+    // Two sources can find the same file, which then goes on from each of them.
+    private static bool HasSeveralWays(PipelineGraph graph) =>
+        graph.Nodes.Count(node => IsType(node, "FolderInput")) > 1 || graph.Connections.GroupBy(pipe => pipe.FromNode).Any(pipes => pipes.Count() > 1);
 
     private static bool IsType(NodeDefinition node, string typeKey) => string.Equals(node.TypeKey, typeKey, StringComparison.Ordinal);
 

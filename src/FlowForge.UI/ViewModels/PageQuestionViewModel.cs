@@ -155,13 +155,15 @@ public sealed partial class PageQuestionViewModel : ViewModelBase
     private void ShowSettings(string settings)
     {
         _shownFor = settings;
-        var answers = _question.Targets.Select(AnswerIn).ToList();
-        bool agree = answers.TrueForAll(answer => answer is not null && string.Equals(Bare(answer), Bare(answers[0]), StringComparison.Ordinal));
+        string? answer = SharedAnswer.Of(
+            _question.Targets.Select(target => (ShownText(target) ?? string.Empty, target.Subfolder)).ToList(),
+            IsFolder,
+            SharedAnswer.FolderNames);
         _showing = true;
         try
         {
-            IsSetSeparately = !agree;
-            Text = agree ? answers[0] : string.Empty;
+            IsSetSeparately = answer is null;
+            Text = answer ?? string.Empty;
             UnreadText = null;
         }
         finally
@@ -238,28 +240,6 @@ public sealed partial class PageQuestionViewModel : ViewModelBase
         string folder = answer.GetString()!;
         return JsonSerializer.SerializeToElement(string.IsNullOrWhiteSpace(folder) ? string.Empty : Path.Combine(folder, target.Subfolder));
     }
-
-    // The answer that would give this setting its value; null when none would.
-    private string? AnswerIn(PageTarget target)
-    {
-        string shown = ShownText(target) ?? string.Empty;
-        if (target.Subfolder is not { } subfolder || shown.Length == 0)
-        {
-            return shown;
-        }
-
-        // Either separator: a file made on one system opens on another with its paths as they were.
-        int cut = shown.Length - subfolder.Length - 1;
-        if (cut < 0 || shown[cut] is not ('/' or '\\') || !shown.EndsWith(subfolder, StringComparison.Ordinal))
-        {
-            return null;
-        }
-
-        string folder = shown[..cut];
-        return folder.Length == 0 || folder[^1] == ':' ? shown[..(cut + 1)] : folder;
-    }
-
-    private string Bare(string? answer) => IsFolder ? Path.TrimEndingDirectorySeparator(answer ?? string.Empty) : answer ?? string.Empty;
 
     private string? ShownText(PageTarget target)
     {

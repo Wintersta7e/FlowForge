@@ -86,6 +86,9 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     private GridLength _panelHeight = new(IdlePanel - SplitterHeight);
 
+    /// <summary>Reads a pipeline file. A test puts a slower one in its place.</summary>
+    internal Func<string, Task<PipelineGraph>> ReadFileAsync { get; set; } = path => PipelineSerializer.LoadAsync(path, CancellationToken.None);
+
     public IReadOnlyList<RecentPipelineItem> RecentPipelineItems { get; private set; } = new List<RecentPipelineItem>();
 
     public EditorViewModel Editor { get; }
@@ -472,10 +475,17 @@ public partial class MainWindowViewModel : ViewModelBase
         await _settingsManager.SaveAsync(_appSettings);
     }
 
-    // Reads the file and puts it on the canvas; throws what reading it throws.
+    // Reads the file and puts it on the canvas, unless a run started meanwhile; throws what reading it throws.
     private async Task ShowFileAsync(string path)
     {
-        PipelineGraph graph = await PipelineSerializer.LoadAsync(path, CancellationToken.None);
+        PipelineGraph graph = await ReadFileAsync(path);
+
+        // A slow drive leaves time to start a run, and its pipeline and results stay.
+        if (RefuseDuringRun("Open"))
+        {
+            return;
+        }
+
         LayOutStackedNodes(graph);
         int droppedConnections = Editor.LoadGraph(graph, _registry);
         ShowReplacedPipeline();
@@ -508,7 +518,7 @@ public partial class MainWindowViewModel : ViewModelBase
     [RelayCommand]
     private async Task OpenRecentAsync(string path)
     {
-        if (RefuseDuringRun("Open") || !await ConfirmDiscardAsync())
+        if (!await MayReplaceAsync("Open"))
         {
             return;
         }
@@ -542,7 +552,7 @@ public partial class MainWindowViewModel : ViewModelBase
     [RelayCommand]
     private async Task NewAsync()
     {
-        if (RefuseDuringRun("New") || !await ConfirmDiscardAsync())
+        if (!await MayReplaceAsync("New"))
         {
             return;
         }
@@ -558,7 +568,7 @@ public partial class MainWindowViewModel : ViewModelBase
     [RelayCommand]
     private async Task OpenAsync()
     {
-        if (RefuseDuringRun("Open") || !await ConfirmDiscardAsync())
+        if (!await MayReplaceAsync("Open"))
         {
             return;
         }
@@ -600,6 +610,10 @@ public partial class MainWindowViewModel : ViewModelBase
     /// Asks whether to keep unsaved changes before closing the window. True when it may close.
     /// </summary>
     public Task<bool> ConfirmCloseAsync() => ConfirmDiscardAsync();
+
+    // Asked again after the question about unsaved changes: a run may have started while it was open.
+    private async Task<bool> MayReplaceAsync(string command) =>
+        !RefuseDuringRun(command) && await ConfirmDiscardAsync() && !RefuseDuringRun(command);
 
     // Runs before anything that would replace the pipeline. True when the caller may go on:
     // nothing was unsaved, the user chose to discard it, or it was saved.
@@ -705,7 +719,8 @@ public partial class MainWindowViewModel : ViewModelBase
 
             if (dryRun)
             {
-                ExecutionLog.FinishPreview(RunSummary.OfDryRun(result));
+                // Counts through every file, which takes too long for the window after a long run.
+                ExecutionLog.FinishPreview(await Task.Run(() => RunSummary.OfDryRun(result)));
                 _previewedSetup = setup;
                 ShowWhetherPreviewIsCurrent();
             }
@@ -733,9 +748,9 @@ public partial class MainWindowViewModel : ViewModelBase
         finally
         {
             // Awaited (not Post) so the next ExecutePipelineAsync sees IsRunning=false at its guard.
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            await Dispatcher.UIThread.InvokeAsync(async () =>
             {
-                ExecutionLog.EndRun();
+                await ExecutionLog.EndRunAsync();
                 if (IsPageOpen)
                 {
                     SizePanel(forResults: true);
@@ -756,7 +771,7 @@ public partial class MainWindowViewModel : ViewModelBase
             return false;
         }
 
-        ExecutionLog.ShowRefusals([.. unread, .. refusals.Select(refusal => refusal.Message)]);
+        ExecutionLog.ShowRefusals([.. unread, .. IsPageOpen ? JobPage.InItsWords(refusals) : refusals.Select(refusal => refusal.Message)]);
         if (IsPageOpen)
         {
             if (JobPage.ShowRefusals(refusals))
@@ -814,7 +829,7 @@ public partial class MainWindowViewModel : ViewModelBase
     [RelayCommand]
     private async Task LoadTemplateAsync(string templateId)
     {
-        if (RefuseDuringRun("Choosing a template") || !await ConfirmDiscardAsync())
+        if (!await MayReplaceAsync("Choosing a template"))
         {
             return;
         }

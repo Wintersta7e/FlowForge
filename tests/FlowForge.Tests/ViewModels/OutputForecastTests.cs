@@ -80,7 +80,39 @@ public sealed class OutputForecastTests
     public void Moving_says_the_originals_go()
     {
         OutputForecast.FateOfOriginals(Chain(new { path = Export, mode = "move" }))
-            .Should().Be("IGNITE deletes each original once all its copies are written.");
+            .Should().Be("IGNITE deletes an original once all its copies are written. Files that are skipped or fail stay.");
+    }
+
+    // A filter on one branch only: its files skip that output, and go all the same once the other one has them.
+    [Theory]
+    [InlineData("move", "move", false, "a.jpg", "b.txt")]
+    [InlineData("move", "copy", false, "a.jpg")]
+    [InlineData("copy", "move", false, "a.jpg", "b.txt")]
+    [InlineData("move", "move", true, "a.jpg")]
+    public async Task Moving_is_told_as_the_run_does_it(string filtered, string other, bool oneBranch, params string[] gone)
+    {
+        using var dir = new TempDirectory();
+        string input = Path.Combine(dir.Path, "in");
+        dir.CreateFiles(Path.Combine("in", "a.jpg"), Path.Combine("in", "b.txt"));
+        NodeDefinition source = PipelineBuilder.Node("FolderInput", new { path = input });
+        NodeDefinition filter = PipelineBuilder.Node("Filter", new { conditions = new[] { new { field = "extension", @operator = "equals", value = ".jpg" } } });
+        NodeDefinition first = PipelineBuilder.Node("FolderOutput", new { path = Directory.CreateDirectory(Path.Combine(dir.Path, "first")).FullName, mode = filtered });
+        NodeDefinition second = PipelineBuilder.Node("FolderOutput", new { path = Directory.CreateDirectory(Path.Combine(dir.Path, "second")).FullName, mode = other });
+        var graph = new PipelineGraph { Nodes = oneBranch ? [source, filter, first] : [source, filter, first, second] };
+        graph.Connections.Add(new Connection { FromNode = source.Id, ToNode = filter.Id });
+        graph.Connections.Add(new Connection { FromNode = filter.Id, ToNode = first.Id });
+        if (!oneBranch)
+        {
+            graph.Connections.Add(new Connection { FromNode = source.Id, ToNode = second.Id });
+        }
+
+        string told = OutputForecast.FateOfOriginals(graph);
+        await new PipelineRunner(Registry, NullLogger<PipelineRunner>.Instance, stagingRoot: dir.StagingRoot).RunAsync(graph);
+
+        new[] { "a.jpg", "b.txt" }.Where(name => !File.Exists(Path.Combine(input, name))).Should().Equal(gone);
+        told.Should().Be(oneBranch
+            ? "IGNITE deletes an original once all its copies are written. Files that are skipped or fail stay."
+            : "IGNITE deletes an original once all its copies are written, if one of them is moved. It stays when a copy fails or none is written.");
     }
 
     [Fact]
@@ -116,7 +148,7 @@ public sealed class OutputForecastTests
                 string told = OutputForecast.FateOfOriginals(graph);
 
                 string setup = $"{typeKey} {JsonSerializer.Serialize(settings)}";
-                told.Contains("deletes each original", StringComparison.Ordinal).Should().Be(output.MovesOriginals, setup);
+                told.Contains("deletes an original", StringComparison.Ordinal).Should().Be(output.MovesOriginals, setup);
                 told.Contains("replaces files", StringComparison.Ordinal).Should().Be(output.ReplacesFilesIn is not null, setup);
                 told.Contains(Unchanged, StringComparison.Ordinal).Should().Be(!output.MovesOriginals && output.ReplacesFilesIn is null, setup);
                 compared++;
