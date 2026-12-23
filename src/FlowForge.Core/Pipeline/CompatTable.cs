@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FlowForge.Core.Execution;
+using FlowForge.Core.Nodes.Transforms;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FlowForge.Core.Pipeline;
@@ -31,6 +32,11 @@ internal static class CompatTable
         "A set 'format' now also changes the file's extension to match the encoded bytes "
         + "(photo.png saved as WebP becomes photo.webp) instead of keeping the old name.";
 
+    private const string FilterReadsMessage =
+        "'greaterthan' and 'lessthan' now compare sizes as numbers (KB, MB and GB are read) and dates as dates instead of "
+        + "comparing them as text, so other files may pass. An unknown field or operator, or a size or date that cannot be "
+        + "read, is now refused before the run.";
+
     private const string RoutingMessage =
         "Files now travel only along connections, so each output receives only what is wired to it, instead of every node "
         + "and every output receiving every file. A node that is not on a path from a source to an output, or a connection "
@@ -54,6 +60,7 @@ internal static class CompatTable
             RenameAtOutputMessage),
         new("move-after-all-deliveries", "1.0", "FolderOutput", null, IsMove, MoveAfterDeliveriesMessage),
         new("compress-override-renames", "1.0", "ImageCompress", null, config => HasText(config, "format"), CompressRenameMessage),
+        new("filter-reads-sizes-and-dates", "1.0", "Filter", null, FilterNode.ReadsDifferentlyThanText, FilterReadsMessage),
         new("graph-runs-along-connections", "1.0", null, RunsDifferentlyAlongConnections, null, RoutingMessage),
     ];
 
