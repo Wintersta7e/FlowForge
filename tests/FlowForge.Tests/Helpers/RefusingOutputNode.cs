@@ -15,6 +15,8 @@ public sealed class RefusingOutputNode : IOutputNode
 
     public string TypeKey => RegisteredTypeKey;
 
+    public bool MovesOriginals => false;
+
     public int ConsumeCalls => Volatile.Read(ref _consumeCalls);
 
     public void Configure(IDictionary<string, JsonElement> config)

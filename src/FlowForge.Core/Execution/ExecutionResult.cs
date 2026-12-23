@@ -16,6 +16,18 @@ public class ExecutionResult
     /// </summary>
     public int AlreadyThere { get; set; }
 
+    /// <summary>
+    /// Dry run only, 0 otherwise: how many originals the real run deletes once every copy of them is in place, unless one
+    /// changes before then or another program is still writing to it.
+    /// </summary>
+    public int OriginalsToDelete { get; set; }
+
+    /// <summary>
+    /// Dry run only, 0 otherwise: how many originals the real run may delete or keep, depending on files a dry run does
+    /// not open. None of them is counted in <see cref="OriginalsToDelete"/>.
+    /// </summary>
+    public int OriginalsUndecided { get; set; }
+
     public TimeSpan Duration { get; set; }
 
     /// <summary>

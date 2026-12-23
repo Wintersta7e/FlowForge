@@ -116,7 +116,7 @@ Rename and image steps never change the files in your input folder. Only Folder 
 
 You can run a pipeline again. Files already there with the same content are left alone, and `move` then keeps their originals.
 
-A dry run writes, moves and deletes nothing. A real run cannot be undone, and stopping one does not remove the files it has already saved.
+A dry run writes, moves and deletes nothing. With `move` it says which originals a real run will delete, which it will keep, and which it cannot tell yet. A real run cannot be undone, and stopping one does not remove the files it has already saved.
 
 Limits:
 

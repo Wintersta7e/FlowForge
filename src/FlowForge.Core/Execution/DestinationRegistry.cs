@@ -22,11 +22,12 @@ public sealed class DestinationRegistry
     /// </summary>
     private readonly Dictionary<string, List<string>> _claimedTargets = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Dry run only: folders where a job with an unresolved preview claimed a destination.</summary>
+    /// <summary>Dry run only: folders where a job with an unresolved preview claims a destination.</summary>
     private readonly HashSet<string> _unresolvedFolders = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Dry run only, resolved: names the real run may or may not claim, depending on what a comparison finds there.
+    /// Dry run only, resolved: names the real run may or may not claim, depending on what a comparison finds there or on
+    /// whether the job that claims them gets that far.
     /// </summary>
     private readonly HashSet<string> _undecided = new(StringComparer.OrdinalIgnoreCase);
 
@@ -52,12 +53,18 @@ public sealed class DestinationRegistry
         Unknown,
     }
 
+    /// <summary>
+    /// Dry run only: true once a job ended before its output whose preview was unresolved. The real run may let it pass
+    /// and claim any name, so no later claim is certain.
+    /// </summary>
+    internal bool MayMissJobs { get; set; }
+
     private enum NameState
     {
         Free,
         Claimed,
 
-        /// <summary>Dry run only: whether an earlier job claims it depends on a comparison.</summary>
+        /// <summary>Dry run only: an earlier job may or may not claim it.</summary>
         Undecided,
     }
 
@@ -81,6 +88,8 @@ public sealed class DestinationRegistry
         ArgumentNullException.ThrowIfNull(outputRoot);
         ArgumentNullException.ThrowIfNull(destinationPath);
 
+        // A job the real run may refuse before it gets here leaves the name to others.
+        bool mayNotArrive = _dryRun && MarkUnresolvedFolder(job, destinationPath);
         while (true)
         {
             ct.ThrowIfCancellationRequested();
@@ -89,7 +98,7 @@ public sealed class DestinationRegistry
             RefuseLinkedComponents(outputRoot, destinationPath);
 
             Decision decision = await DecideAsync(job, destinationPath, overwrite, backupSuffix, ct).ConfigureAwait(false);
-            if (TryRecord(decision))
+            if (TryRecord(decision, mayNotArrive))
             {
                 if (_dryRun)
                 {
@@ -104,22 +113,37 @@ public sealed class DestinationRegistry
     }
 
     /// <summary>
-    /// False when <paramref name="original"/> no longer resolves to <paramref name="resolvedAtDiscovery"/> (a link
-    /// on its path changed during the run), when its links cannot be resolved, or when a claim of this run names
-    /// it: a doubtful delete is skipped rather than made. One lookup, then a same-file check only on a hit.
+    /// <see cref="KeepReason.LeadsElsewhere"/> when <paramref name="original"/> no longer resolves to
+    /// <paramref name="resolvedAtDiscovery"/> (a link on its path changed during the run) or its links cannot be
+    /// resolved, <see cref="KeepReason.Claimed"/> when a claim of this run names it: a doubtful delete is skipped rather
+    /// than made. Otherwise <see cref="KeepReason.None"/>. One lookup, then a same-file check only on a hit.
     /// </summary>
-    internal bool MayDelete(string original, string? resolvedAtDiscovery)
+    internal KeepReason WhyKept(string original, string? resolvedAtDiscovery)
     {
         string? resolved = PathGuard.TryResolvePath(original);
         if (resolved is null || !string.Equals(resolved, resolvedAtDiscovery, StringComparison.Ordinal))
         {
-            return false;
+            return KeepReason.LeadsElsewhere;
         }
 
         lock (_gate)
         {
-            return !(_claimedTargets.TryGetValue(resolved, out List<string>? spellings)
-                && spellings.Exists(target => PathGuard.MayBeSameFile(original, target)));
+            return _claimedTargets.TryGetValue(resolved, out List<string>? spellings)
+                && spellings.Exists(target => PathGuard.MayBeSameFile(original, target))
+                    ? KeepReason.Claimed
+                    : KeepReason.None;
+        }
+    }
+
+    /// <summary>
+    /// Dry run only: true when the real run may still claim the resolved path of an original, because a claim on it is
+    /// undecided or a job of unknown name goes to its folder.
+    /// </summary>
+    internal bool MayBeClaimedAtRun(string resolved)
+    {
+        lock (_gate)
+        {
+            return _undecided.Contains(resolved) || _unresolvedFolders.Contains(Path.GetDirectoryName(resolved) ?? string.Empty);
         }
     }
 
@@ -171,7 +195,7 @@ public sealed class DestinationRegistry
                 ?? throw new IOException($"'{destinationPath}' is already delivered in this run, and no free name was found after 10,000 tries.");
             return state == NameState.Claimed
                 ? beside
-                : beside with { NameDependsOnComparison = true, Undecided = [.. beside.Undecided, beside.Claim.Path] };
+                : beside with { DependsOnOthers = true, Undecided = [.. beside.Undecided, beside.Claim.Path] };
         }
 
         if (IsAbsent(destinationPath))
@@ -190,21 +214,25 @@ public sealed class DestinationRegistry
             return new Decision(new DestinationClaim(destinationPath, ClaimKind.AlreadyThere, BackupPath: null));
         }
 
-        if (!overwrite)
+        NameState backupState = overwrite && backupSuffix is not null ? StateOf(destinationPath + backupSuffix) : NameState.Free;
+        if (existing == Existing.Unknown && (!overwrite || backupState == NameState.Claimed))
         {
             // A real run claims the name only when the bytes are the same, so a later job may still get it.
-            return existing == Existing.Unknown
-                ? new Decision(new DestinationClaim(destinationPath, ClaimKind.ComparedAtRun, BackupPath: null)) { Undecided = [destinationPath] }
-                : throw new IOException($"'{destinationPath}' already exists and differs from the new file, and 'overwrite' is off.");
+            return new Decision(new DestinationClaim(destinationPath, ClaimKind.ComparedAtRun, BackupPath: null)) { NeverReplaces = true, Undecided = [destinationPath] };
+        }
+
+        if (!overwrite)
+        {
+            throw new IOException($"'{destinationPath}' already exists and differs from the new file, and 'overwrite' is off.");
         }
 
         string? backupPath = backupSuffix is null ? null : NameBackup(destinationPath, backupSuffix);
-        if (existing == Existing.Unknown)
-        {
-            return new Decision(new DestinationClaim(destinationPath, ClaimKind.ComparedAtRun, BackupPath: null)) { Undecided = backupPath is null ? [] : [backupPath] };
-        }
+        Decision decision = existing == Existing.Unknown
+            ? new Decision(new DestinationClaim(destinationPath, ClaimKind.ComparedAtRun, BackupPath: null)) { Undecided = backupPath is null ? [] : [backupPath] }
+            : new Decision(new DestinationClaim(destinationPath, backupPath is null ? ClaimKind.Replace : ClaimKind.ReplaceWithBackup, backupPath));
 
-        return new Decision(new DestinationClaim(destinationPath, backupPath is null ? ClaimKind.Replace : ClaimKind.ReplaceWithBackup, backupPath));
+        // A backup name that an earlier job may take would refuse this one.
+        return decision with { DependsOnOthers = backupState == NameState.Undecided };
     }
 
     /// <summary>The name the existing file is saved under before it is replaced.</summary>
@@ -272,7 +300,7 @@ public sealed class DestinationRegistry
 
         return possible.Count == 1 && !undecidedBefore && possible[0].Kind != ClaimKind.ComparedAtRun
             ? new Decision(possible[0])
-            : new Decision(possible[0]) { NameDependsOnComparison = true, Undecided = [.. possible.Select(claim => claim.Path)] };
+            : new Decision(possible[0]) { DependsOnOthers = true, Undecided = [.. possible.Select(claim => claim.Path)] };
     }
 
     /// <summary>
@@ -311,15 +339,18 @@ public sealed class DestinationRegistry
         }
     }
 
-    /// <summary>Records the claim unless one of its names was taken since it was decided.</summary>
-    private bool TryRecord(Decision decision)
+    /// <summary>
+    /// Records the claim unless one of its names was taken since it was decided; as undecided when
+    /// <paramref name="mayNotArrive"/> says that the real run may never get to make it.
+    /// </summary>
+    private bool TryRecord(Decision decision, bool mayNotArrive)
     {
         DestinationClaim claim = decision.Claim;
         string[] paths = claim.BackupPath is null ? [claim.Path] : [claim.Path, claim.BackupPath];
 
         // Resolved before anything is recorded, so a path that cannot be resolved refuses the whole claim.
         string[] targets = [.. paths.Select(PathGuard.ResolvePath)];
-        string[] undecided = [.. decision.Undecided.Select(PathGuard.ResolvePath)];
+        string[] undecided = [.. decision.Undecided.Select(PathGuard.ResolvePath), .. mayNotArrive ? targets : []];
         lock (_gate)
         {
             if (paths.Any(IsClaimed) || targets.Any(_claimedTargets.ContainsKey))
@@ -342,28 +373,48 @@ public sealed class DestinationRegistry
     }
 
     /// <summary>
-    /// Marks a dry-run job whose claim the real run may decide otherwise. A claim in a folder where a job of unknown
-    /// name claimed earlier is unresolved too, since the suffixes after that name are unknown; a comparison settles
-    /// only the names it is about, so it leaves the rest of the folder alone.
+    /// Before a dry-run claim, refused ones included: a claim in a folder where a job of unknown name claims earlier is
+    /// unresolved too, since what that job takes is unknown. Returns whether the real run may see this job end before
+    /// its claim, or claim another name.
     /// </summary>
-    private void MarkPreview(FileJob job, Decision decision)
+    private bool MarkUnresolvedFolder(FileJob job, string destinationPath)
     {
-        string folder = PathGuard.ResolvePath(Path.GetDirectoryName(Path.GetFullPath(decision.Claim.Path)) ?? string.Empty);
+        // A folder that cannot be resolved refuses the claim itself.
+        string? folder = PathGuard.TryResolvePath(Path.GetDirectoryName(Path.GetFullPath(destinationPath)) ?? string.Empty);
         lock (_gate)
         {
-            if (job.PreviewMarker == PreviewMarker.Unresolved)
-            {
-                _unresolvedFolders.Add(folder);
-            }
-            else if (_unresolvedFolders.Contains(folder) || decision.NameDependsOnComparison)
+            if (MayMissJobs || (folder is not null && _unresolvedFolders.Contains(folder)))
             {
                 job.PreviewMarker = PreviewMarker.Unresolved;
             }
-            else if (decision.Claim.Kind == ClaimKind.ComparedAtRun)
+
+            if (job.PreviewMarker == PreviewMarker.Unresolved && folder is not null)
             {
-                job.PreviewMarker = PreviewMarker.CheckedAtRun;
+                _unresolvedFolders.Add(folder);
             }
         }
+
+        return job.PreviewMarker is not null || job.MayFailAtRun;
+    }
+
+    /// <summary>
+    /// Marks a dry-run job whose claim the real run may decide otherwise, and notes when the claim keeps the original
+    /// either way. A comparison settles only the names it is about, so it leaves the rest of the folder alone.
+    /// </summary>
+    private static void MarkPreview(FileJob job, Decision decision)
+    {
+        if (decision.DependsOnOthers)
+        {
+            job.PreviewMarker = PreviewMarker.Unresolved;
+        }
+        else if (decision.Claim.Kind == ClaimKind.ComparedAtRun)
+        {
+            job.PreviewMarker ??= PreviewMarker.CheckedAtRun;
+        }
+
+        job.KeepsOriginal = PathGuard.MayBeSameFile(job.OriginalPath, decision.Claim.Path) ? KeepReason.Claimed
+            : decision.NeverReplaces ? KeepReason.NotReplaced
+            : KeepReason.None;
     }
 
     private void AddTarget(string target)
@@ -417,8 +468,14 @@ public sealed class DestinationRegistry
     /// <summary>One claim before it is recorded.</summary>
     private sealed record Decision(DestinationClaim Claim)
     {
-        /// <summary>Dry run only: the job may get another name, depending on what a comparison finds.</summary>
-        public bool NameDependsOnComparison { get; init; }
+        /// <summary>
+        /// Dry run only: the job may get another name or be refused, depending on what a comparison finds or on whether
+        /// an earlier job gets as far as its claim.
+        /// </summary>
+        public bool DependsOnOthers { get; init; }
+
+        /// <summary>Dry run only: the file there is not replaced, whether it holds the same bytes or not.</summary>
+        public bool NeverReplaces { get; init; }
 
         /// <summary>Dry run only: the names the real run may or may not claim for this job.</summary>
         public IReadOnlyList<string> Undecided { get; init; } = [];

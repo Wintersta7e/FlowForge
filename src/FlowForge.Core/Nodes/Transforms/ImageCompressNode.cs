@@ -46,13 +46,13 @@ public class ImageCompressNode : ITransformNode
         if (!config.TryGetValue("quality", out JsonElement qualityEl) ||
             qualityEl.ValueKind != JsonValueKind.Number)
         {
-            throw new NodeConfigurationException("ImageCompress: 'quality' (1-100) is required.");
+            throw new NodeConfigurationException("Image Compress: no quality is set. Write a number from 1 to 100 under Quality ('quality' in the pipeline file).");
         }
 
         _quality = qualityEl.GetInt32();
         if (_quality < 1 || _quality > 100)
         {
-            throw new NodeConfigurationException("ImageCompress: 'quality' must be between 1 and 100.");
+            throw new NodeConfigurationException("Image Compress: 'quality' must be between 1 and 100.");
         }
 
         if (config.TryGetValue("format", out JsonElement formatEl) &&

@@ -323,6 +323,7 @@ static void PrintSummary(ExecutionResult result, TextWriter statusWriter, bool j
     statusWriter.WriteLine($"  Dry run     : {result.IsDryRun}");
     if (result.IsDryRun)
     {
+        statusWriter.WriteLine($"  {Program.OriginalsLabel}: {result.OriginalsToDelete} ({result.OriginalsUndecided} more {Program.UndecidedLabel})");
         statusWriter.WriteLine($"  {Program.MarkedCountLabel}: {result.Jobs.Count(j => j.PreviewMarker is not null)}");
     }
 
@@ -338,6 +339,12 @@ internal partial class Program
 {
     /// <summary>Labels the dry-run summary's count of jobs whose preview may differ from the real run.</summary>
     internal const string MarkedCountLabel = "Checked at run or unresolved";
+
+    /// <summary>Labels the dry-run summary's count of originals the real run deletes.</summary>
+    internal const string OriginalsLabel = "Originals to delete";
+
+    /// <summary>Follows the count of originals the real run may delete or keep.</summary>
+    internal const string UndecidedLabel = "decided at run";
 
     /// <summary>Labels the summary's count of skipped files whose destination already held the same bytes.</summary>
     internal const string AlreadyThereLabel = "of them already there";

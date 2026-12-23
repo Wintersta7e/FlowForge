@@ -43,17 +43,17 @@ public class RenameAddAffixNode : ITransformNode
 
         if (_prefix.Contains(Path.DirectorySeparatorChar) || _prefix.Contains(Path.AltDirectorySeparatorChar) || _prefix.Contains("..", StringComparison.Ordinal))
         {
-            throw new NodeConfigurationException("RenameAddAffix: 'prefix' must not contain path separators or '..' sequences.");
+            throw new NodeConfigurationException("Rename (Add Affix): 'prefix' must not contain path separators or '..' sequences.");
         }
 
         if (_suffix.Contains(Path.DirectorySeparatorChar) || _suffix.Contains(Path.AltDirectorySeparatorChar) || _suffix.Contains("..", StringComparison.Ordinal))
         {
-            throw new NodeConfigurationException("RenameAddAffix: 'suffix' must not contain path separators or '..' sequences.");
+            throw new NodeConfigurationException("Rename (Add Affix): 'suffix' must not contain path separators or '..' sequences.");
         }
 
         if (string.IsNullOrEmpty(_prefix) && string.IsNullOrEmpty(_suffix))
         {
-            throw new NodeConfigurationException("RenameAddAffix: At least one of 'prefix' or 'suffix' must be provided.");
+            throw new NodeConfigurationException("Rename (Add Affix): no text to add is set. Write some under Prefix or Suffix ('prefix' or 'suffix' in the pipeline file).");
         }
 
         _logger.LogDebug("RenameAddAffix: configured with Prefix={Prefix}, Suffix={Suffix}", _prefix, _suffix);

@@ -8,8 +8,9 @@ namespace FlowForge.Core.Execution;
 /// per clone or extra job, one fewer per ended job. The end that takes a discovery to zero completes it, and the end
 /// that takes the last discovery of an original to zero decides, under the same lock, whether a move deletes it.
 /// </summary>
-/// <param name="destinations">The run's claims, asked before an original is deleted; null in a dry run, which deletes nothing.</param>
-internal sealed class LineageCounter(DestinationRegistry? destinations)
+/// <param name="destinations">The run's claims, asked before an original is deleted.</param>
+/// <param name="dryRun">True to say what the real run will do with each original, and to give none up for deletion.</param>
+internal sealed class LineageCounter(DestinationRegistry destinations, bool dryRun = false)
 {
     private readonly Lock _lock = new();
 
@@ -23,14 +24,16 @@ internal sealed class LineageCounter(DestinationRegistry? destinations)
     private readonly Dictionary<string, Original> _originals = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Starts the count of one discovered file. In a live run its path is resolved and its size and write time are
-    /// noted now, so a delete can later be refused when the path no longer names that file or the file changed.
+    /// Starts the count of one discovered file. Its path is resolved and its size and write time are noted now, so a
+    /// delete can later be refused when the path no longer names that file or the file changed.
     /// </summary>
-    public void AddOriginal(FileJob job)
+    /// <param name="job">The file.</param>
+    /// <param name="moveAhead">True when an output that moves files lies ahead of it, so a dry run says what becomes of it.</param>
+    public void AddOriginal(FileJob job, bool moveAhead = false)
     {
         string path = job.OriginalPath;
-        string? resolved = destinations is null ? null : PathGuard.TryResolvePath(path);
-        FileStamp? stamp = destinations is null ? null : TryStamp(path);
+        string? resolved = PathGuard.TryResolvePath(path);
+        FileStamp? stamp = TryStamp(path);
         lock (_lock)
         {
             // A path that cannot be resolved matches no other and is never deleted.
@@ -46,6 +49,7 @@ internal sealed class LineageCounter(DestinationRegistry? destinations)
 
             var discovery = new Discovery(original, path, resolved, stamp) { Live = 1 };
             original.Discoveries.Add(discovery);
+            original.MoveAhead |= moveAhead;
             _discoveryOf[job.Id] = discovery;
         }
     }
@@ -104,7 +108,7 @@ internal sealed class LineageCounter(DestinationRegistry? destinations)
         }
     }
 
-    /// <summary>Records that a move output has the job's file in place.</summary>
+    /// <summary>Records that a move output has the job's file in place; in a dry run, that it will take the file or may.</summary>
     public void RecordMove(FileJob job)
     {
         lock (_lock)
@@ -132,15 +136,23 @@ internal sealed class LineageCounter(DestinationRegistry? destinations)
             Original original = discovery.Original;
             original.Keep |= terminal.Status == FileJobStatus.Failed;
             original.AlreadyThere |= terminal.AlreadyThere;
+            NoteForecast(original, terminal);
             discovery.Live--;
             if (discovery.Live > 0)
             {
                 return BranchEnd.Open;
             }
 
-            return destinations is null || original.Keep || !original.Moved || original.Discoveries.Exists(d => d.Live > 0)
+            if (dryRun)
+            {
+                return original.MoveAhead && original.Discoveries.TrueForAll(d => d.Live == 0)
+                    ? BranchEnd.Complete with { Forecast = Foresee(original) }
+                    : BranchEnd.Complete;
+            }
+
+            return original.Keep || !original.Moved || original.Discoveries.Exists(d => d.Live > 0)
                 ? BranchEnd.Complete
-                : EndMoved(original, destinations);
+                : EndMoved(original);
         }
     }
 
@@ -150,18 +162,16 @@ internal sealed class LineageCounter(DestinationRegistry? destinations)
     /// it silently; a changed size or write time keeps it and is reported, since another program was still writing it
     /// and the delivery may be incomplete.
     /// </summary>
-    private static BranchEnd EndMoved(Original original, DestinationRegistry destinations)
+    private BranchEnd EndMoved(Original original)
     {
         List<Discovery> discoveries = original.Discoveries;
-
-        // Several paths to one file are one delete.
-        var files = discoveries.DistinctBy(d => d.Resolved, StringComparer.Ordinal).Select(d => d.Path).ToList();
+        List<string> files = FilesOf(original);
         if (original.AlreadyThere)
         {
             return new BranchEnd(CompletesDiscovery: true, files, KeepReason.AlreadyThere);
         }
 
-        if (!discoveries.TrueForAll(d => destinations.MayDelete(d.Path, d.Resolved)))
+        if (!discoveries.TrueForAll(d => destinations.WhyKept(d.Path, d.Resolved) == KeepReason.None))
         {
             return BranchEnd.Complete;
         }
@@ -169,6 +179,41 @@ internal sealed class LineageCounter(DestinationRegistry? destinations)
         bool changed = discoveries.Exists(d => d.Stamp is not { } stamp || stamp != TryStamp(d.Path));
         return new BranchEnd(CompletesDiscovery: true, files, changed ? KeepReason.Changed : KeepReason.None);
     }
+
+    /// <summary>
+    /// Notes what one ended branch of a dry run tells about its original. A marked preview may end otherwise in the real
+    /// run, but a failure behind a step that only may refuse the file is a failure either way.
+    /// </summary>
+    private static void NoteForecast(Original original, FileJob terminal)
+    {
+        KeepReason known = terminal.PreviewMarker == PreviewMarker.Unresolved ? KeepReason.None
+            : terminal.KeepsOriginal != KeepReason.None ? terminal.KeepsOriginal
+            : terminal.AlreadyThere ? KeepReason.AlreadyThere
+            : terminal.Status == FileJobStatus.Failed ? KeepReason.Failed
+            : KeepReason.None;
+        if (original.ForeseenKeep == KeepReason.None)
+        {
+            original.ForeseenKeep = known;
+        }
+
+        original.Undecided |= terminal.PreviewMarker is not null || terminal.MayFailAtRun;
+    }
+
+    /// <summary>What nobody can change comes first, then what the real run has yet to find out.</summary>
+    private OriginalForecast Foresee(Original original)
+    {
+        KeepReason keep = original.ForeseenKeep != KeepReason.None ? original.ForeseenKeep
+            : original.Keep ? KeepReason.LeftOut
+            : !original.Moved ? KeepReason.NotMoved
+            : original.Discoveries.Select(d => destinations.WhyKept(d.Path, d.Resolved)).FirstOrDefault(reason => reason != KeepReason.None);
+        bool undecided = keep == KeepReason.None
+            && (original.Undecided || original.Discoveries.Exists(d => destinations.MayBeClaimedAtRun(d.Resolved!)));
+        return new OriginalForecast(FilesOf(original), keep, undecided);
+    }
+
+    /// <summary>Several paths to one file are one delete.</summary>
+    private static List<string> FilesOf(Original original) =>
+        [.. original.Discoveries.DistinctBy(d => d.Resolved, StringComparer.Ordinal).Select(d => d.Path)];
 
     /// <summary>The file's size and write time, or null when it is missing or cannot be read.</summary>
     private static FileStamp? TryStamp(string path)
@@ -203,7 +248,16 @@ internal sealed class LineageCounter(DestinationRegistry? destinations)
         /// <summary>Set once by any branch whose destination already held its bytes, and never cleared.</summary>
         public bool AlreadyThere { get; set; }
 
-        /// <summary>True once a move output has delivered the file.</summary>
+        /// <summary>True once a move output has delivered the file; in a dry run, once one will take it or may.</summary>
         public bool Moved { get; set; }
+
+        /// <summary>True when an output that moves files lies ahead of a source that found the file.</summary>
+        public bool MoveAhead { get; set; }
+
+        /// <summary>Dry run only: the first reason a branch gave that holds whatever the real run finds.</summary>
+        public KeepReason ForeseenKeep { get; set; }
+
+        /// <summary>Dry run only: true once a branch ended whose end the real run may see differently.</summary>
+        public bool Undecided { get; set; }
     }
 }

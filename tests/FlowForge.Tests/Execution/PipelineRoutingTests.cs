@@ -447,6 +447,8 @@ public class PipelineRoutingTests
 
         public string TypeKey => RegisteredTypeKey;
 
+        public bool MovesOriginals => false;
+
         public int Peak
         {
             get

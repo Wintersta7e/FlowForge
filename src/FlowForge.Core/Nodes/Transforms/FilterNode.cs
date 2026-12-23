@@ -11,8 +11,8 @@ namespace FlowForge.Core.Nodes.Transforms;
 
 public class FilterNode : ITransformNode
 {
-    private const string ConditionsMissing = "Filter: 'conditions' array is required.";
     private const string ConditionExample = """{"field":"size","operator":"greaterthan","value":"10MB"}""";
+    private const string ConditionsMissing = $"Filter: there is no list of conditions. Write one under Conditions ('conditions' in the pipeline file), for example [{ConditionExample}].";
 
     private static readonly string[] Fields = ["extension", "filename", "size", "createdAt", "modifiedAt"];
 

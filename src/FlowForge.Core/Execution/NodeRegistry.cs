@@ -102,7 +102,8 @@ public class NodeRegistry
         return _registrations.Keys;
     }
 
-    private object CreateInstance(NodeDefinition def)
+    /// <summary>A new node with its settings applied; throws what the node's own <c>Configure</c> throws.</summary>
+    internal object CreateInstance(NodeDefinition def)
     {
         if (!_factories.TryGetValue(def.TypeKey, out Func<object>? factory))
         {

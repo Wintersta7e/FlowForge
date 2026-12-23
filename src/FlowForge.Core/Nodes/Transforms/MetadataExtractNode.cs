@@ -35,7 +35,7 @@ public class MetadataExtractNode : ITransformNode
         if (!config.TryGetValue("keys", out JsonElement keysEl) ||
             keysEl.ValueKind == JsonValueKind.Null)
         {
-            throw new NodeConfigurationException("MetadataExtract: 'keys' is required.");
+            throw new NodeConfigurationException("Metadata Extract: no metadata keys are set. Write them under Metadata Keys ('keys' in the pipeline file), for example EXIF:DateTaken, File:SizeBytes.");
         }
 
         if (keysEl.ValueKind == JsonValueKind.Array)
@@ -53,12 +53,12 @@ public class MetadataExtractNode : ITransformNode
         }
         else
         {
-            throw new NodeConfigurationException("MetadataExtract: 'keys' must be a JSON array or comma-separated string.");
+            throw new NodeConfigurationException("Metadata Extract: 'keys' must be a JSON array or comma-separated string.");
         }
 
         if (_keys.Count == 0)
         {
-            throw new NodeConfigurationException("MetadataExtract: 'keys' must contain at least one key.");
+            throw new NodeConfigurationException("Metadata Extract: no metadata keys are set. Write them under Metadata Keys ('keys' in the pipeline file), for example EXIF:DateTaken, File:SizeBytes.");
         }
     }
 
@@ -66,16 +66,17 @@ public class MetadataExtractNode : ITransformNode
     {
         ct.ThrowIfCancellationRequested();
 
+        bool hasExifKeys = _keys.Any(k => k.StartsWith("EXIF:", StringComparison.OrdinalIgnoreCase));
         if (context.DryRun)
         {
             ReadFileKeysOnly(job);
+            job.MayFailAtRun |= hasExifKeys;
             IEnumerable<FileJob> dryRunResult = new[] { job };
             return Task.FromResult(dryRunResult);
         }
 
         // Read EXIF metadata at most once per file (PERF-05)
         IReadOnlyList<MetadataExtractor.Directory>? exifDirectories = null;
-        bool hasExifKeys = _keys.Any(k => k.StartsWith("EXIF:", StringComparison.OrdinalIgnoreCase));
         if (hasExifKeys)
         {
             exifDirectories = ReadExifDirectories(job.ContentPath);

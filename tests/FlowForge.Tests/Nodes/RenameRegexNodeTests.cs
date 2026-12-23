@@ -122,7 +122,7 @@ public class RenameRegexNodeTests
 
         Action act = () => node.Configure(config);
         act.Should().Throw<NodeConfigurationException>()
-            .WithMessage("*pattern*required*");
+            .WithMessage("*no regex pattern is set*");
     }
 
     [Theory]
@@ -158,7 +158,7 @@ public class RenameRegexNodeTests
 
         Action act = () => node.Configure(config);
         act.Should().Throw<NodeConfigurationException>()
-            .WithMessage("*replacement*required*");
+            .WithMessage("*no replacement is set*");
     }
 
     [Fact]

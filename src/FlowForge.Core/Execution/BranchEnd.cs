@@ -9,4 +9,7 @@ internal sealed record BranchEnd(bool CompletesDiscovery, IReadOnlyList<string> 
     public static BranchEnd Open { get; } = new(CompletesDiscovery: false, [], KeepReason.None);
 
     public static BranchEnd Complete { get; } = new(CompletesDiscovery: true, [], KeepReason.None);
+
+    /// <summary>Dry run only: set by the last branch of an original that a move can reach.</summary>
+    public OriginalForecast? Forecast { get; init; }
 }

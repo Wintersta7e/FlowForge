@@ -262,11 +262,19 @@ When the output folder is the input folder or inside it and `overwrite` is on, a
 
 The top-right toolbar carries three run-related buttons — **Dry Run**, **Ignite**, and (while a run is in flight) **Quench** — plus a **Demo** toggle.
 
+Before it touches a file, a run checks the settings of every station. If any are missing, it names all of those stations at once, each with the field to fill in, and stops. The command line does the same.
+
 Files travel only along the wires: a pipeline may branch and merge, and each output receives only what is wired to it. A node with several outgoing wires sends its files down every one of them, and a node with several incoming wires receives the files from all of them.
 
 ### Dry Run (Preview)
 
 Click **Dry Run** to simulate the pipeline; a dry run writes, moves and deletes nothing; lists folders and reads file sizes and dates; opens no file content. The execution log shows what *would* happen — useful for verifying your pipeline before committing to changes.
+
+When an output is set to `move`, the dry run also says what the real run does with each original. Hover a file's row to read it; if a file has several results, the line is in the log of one of them:
+
+- **It would be deleted** — once every copy of it is in place, unless it changes before then or another program is still writing to it.
+- **It would be kept** — with the reason, for example that one of its results fails or that the run saves another file under its name.
+- **It may be deleted or kept** — that depends on files a dry run does not open: a picture the real run may not be able to read, or an existing file it has to compare first.
 
 ### Ignite (Run)
 
@@ -307,6 +315,8 @@ A pipeline that names files with `{counter}` cannot be topped up: a new file in 
 
 A dry run never opens a file. Where only the content can tell, the file's log says `already exists; compared when the run starts`.
 
+FlowForge follows links to see that two paths lead to the same folder. It cannot see this for a Linux bind mount or for a network share with two names, so do not point two outputs at one folder that way.
+
 ## CLI Runner
 
 Run pipelines from the command line for automation. From the source tree, run the CLI project directly:
@@ -338,7 +348,9 @@ flowforge run pipeline.ffpipe --verbose
 flowforge run pipeline.ffpipe --format json
 ```
 
-A dry run's summary ends with a `Checked at run or unresolved: n` line: the number of files whose preview may still differ from the real run, because an image node opens them only in the real run, because a file with that name already exists and is compared only then, or because their name or order depends on something only the real run can read. With `--format json`, each such job's `previewMarker` says which (`checkedAtRun` or `unresolved`); it is `null` for every other job and in a real run.
+A dry run's summary has a line such as `Originals to delete: 3 (2 more decided at run)`. The first number counts the originals the real run deletes once every copy of them is in place; the second counts those it may delete or keep, depending on files a dry run does not open. Both are 0 when no output is set to `move`. `--verbose` prints the reason for each file.
+
+The summary ends with a `Checked at run or unresolved: n` line: the number of files whose preview may still differ from the real run, because an image node opens them only in the real run, because a file with that name already exists and is compared only then, or because their name or order depends on something only the real run can read. With `--format json`, each such job's `previewMarker` says which (`checkedAtRun` or `unresolved`); it is `null` for every other job and in a real run.
 
 ### Exit Codes
 
@@ -362,12 +374,14 @@ With `--format json`, the CLI writes structured JSON to stdout (logs go to stder
   "failed": 1,
   "skipped": 0,
   "alreadyThere": 0,
+  "originalsToDelete": 0,
+  "originalsUndecided": 0,
   "duration": "00:00:01.2340000",
   "jobs": []
 }
 ```
 
-`alreadyThere` says how many of the skipped files were already in the output folder with the same content; each such job has `"alreadyThere": true`. `duration` is a `TimeSpan` string, and `jobs` holds one entry per processed file (empty here).
+`alreadyThere` says how many of the skipped files were already in the output folder with the same content; each such job has `"alreadyThere": true`. `originalsToDelete` and `originalsUndecided` are the two numbers of a dry run's `Originals to delete` line; in a real run both are 0. `duration` is a `TimeSpan` string, and `jobs` holds one entry per processed file (empty here).
 
 ## Templates
 

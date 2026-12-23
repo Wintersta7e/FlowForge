@@ -80,11 +80,11 @@ public class SortNode : ITransformNode, IBufferedTransformNode
                 _ => throw new InvalidOperationException($"Unknown sort field: '{_field}'")
             };
 
-            // In a dry run a marked job's size and dates are not the real run's, so neither is the order, which
-            // feeds counters and name clashes downstream.
+            // In a dry run a marked job's size and dates are not the real run's, and an unresolved one's name may not be
+            // either, so neither is the order, which feeds counters and name clashes downstream.
+            bool byName = _field.ToLowerInvariant() is "filename" or "extension";
             bool orderUnresolved = context.DryRun
-                && _field.ToLowerInvariant() is "size" or "createdat" or "modifiedat"
-                && result.Exists(j => j.PreviewMarker is not null);
+                && result.Exists(j => byName ? j.PreviewMarker == PreviewMarker.Unresolved : j.PreviewMarker is not null);
             foreach (FileJob job in result)
             {
                 job.NodeLog.Add($"Sort: ordered by {_field} {_direction}");
