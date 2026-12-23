@@ -36,6 +36,7 @@ Versions 1.0.0–2.0.0 were tagged and released at the time; those tags and rele
 
 ### Fixed
 
+- **The README no longer says FlowForge strips metadata or names photos by date** — image nodes keep a photo's metadata, GPS position included, and a photo's EXIF date cannot be formatted for a file name yet.
 - **Photo Import template runs as shipped** — its metadata step was saved without the EXIF date key, so every run stopped with "MetadataExtract: 'keys' is required."
 - **Folder input skips links** — symbolic links and junctions are no longer yielded and linked folders are never scanned; an unreadable subfolder is skipped instead of triggering a top-level rescan; files whose names differ only by letter case are both found on case-sensitive file systems.
 - **Correction to 1.6.0** — "FolderInputNode filters out symlinked files outside source root" held only for links whose path text pointed outside the root; links inside a recursive scan were followed. Fixed in this release.

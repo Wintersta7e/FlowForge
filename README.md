@@ -26,8 +26,8 @@ resizing, converting, and filtering files. Run from a desktop GUI or the command
 ## Why
 
 I built FlowForge for myself — a repeatable way to run the same boring file
-chores (rename a folder of photos by date, resize a batch for the web, strip
-metadata before sharing) without hand-writing a throwaway script every time.
+chores (number a folder of files, resize a batch for the web, convert a pile
+of images) without hand-writing a throwaway script every time.
 It's **local-first**, **offline-capable**, and sends **no telemetry** — no
 account and no network calls of its own; a folder on a network share is reached
 through the operating system like any other path.
