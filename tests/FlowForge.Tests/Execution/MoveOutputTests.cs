@@ -1,7 +1,9 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using FlowForge.Core.Execution;
 using FlowForge.Core.Models;
 using FlowForge.Core.Nodes.Base;
+using FlowForge.Core.Nodes.Outputs;
 using FlowForge.Core.Pipeline;
 using FlowForge.Tests.Helpers;
 using FluentAssertions;
@@ -68,6 +70,51 @@ public class MoveOutputTests
         (await File.ReadAllTextAsync(Path.Combine(copyOutput, "f.txt"))).Should().Be("ORIGINAL", listing);
         (await File.ReadAllTextAsync(Path.Combine(moveOutput, "f.txt"))).Should().Be("ORIGINAL", listing);
         File.Exists(original).Should().BeFalse(listing);
+    }
+
+    /// <summary>
+    /// The original goes for every output at once, so a copy that is still only in memory would be lost in a power cut
+    /// too. Without a move nothing goes, and no delivery waits for the disk.
+    /// </summary>
+    [Theory]
+    [InlineData("move", true)]
+    [InlineData("copy", false)]
+    public async Task Every_delivery_is_on_disk_before_an_original_goes(string mode, bool waits)
+    {
+        using var dir = new TempDirectory();
+        string input = Path.Combine(dir.Path, "in");
+        Directory.CreateDirectory(input);
+        string original = Path.Combine(input, "f.txt");
+        await File.WriteAllTextAsync(original, "ORIGINAL");
+        string copyOutput = Path.Combine(dir.Path, "outA");
+        string otherOutput = Path.Combine(dir.Path, "outB");
+        Directory.CreateDirectory(otherOutput);
+        var flushed = new ConcurrentBag<(string? Folder, long Length, bool OriginalThere)>();
+        var registry = NodeRegistry.CreateDefault(NullLoggerFactory.Instance);
+        registry.Register(
+            "FolderOutput",
+            () => new FolderOutputNode(NullLogger<FolderOutputNode>.Instance)
+            {
+                FlushToDisk = file => flushed.Add((Path.GetDirectoryName(file.Name), RandomAccess.GetLength(file.SafeFileHandle), File.Exists(original))),
+            },
+            "Folder Output",
+            NodeCategory.Output,
+            () => FolderOutputNode.ConfigSchema);
+        NodeDefinition source = PipelineBuilder.Node("FolderInput", new { path = input });
+        NodeDefinition copy = PipelineBuilder.Node("FolderOutput", new { path = copyOutput, mode = "copy" });
+        NodeDefinition other = PipelineBuilder.Node("FolderOutput", new { path = otherOutput, mode });
+        var graph = new PipelineGraph
+        {
+            Nodes = { source, copy, other },
+            Connections = { Wire(source, copy), Wire(source, other) },
+        };
+
+        ExecutionResult result = await new PipelineRunner(registry, NullLogger<PipelineRunner>.Instance, stagingRoot: dir.StagingRoot).RunAsync(graph);
+
+        _output.WriteLine($"[flush] mode={mode} flushed={string.Join(", ", flushed.Select(f => $"{Path.GetFileName(f.Folder)} length={f.Length} original-there={f.OriginalThere}"))}");
+        result.Succeeded.Should().Be(2, Listing(result, input, copyOutput, otherOutput));
+        File.Exists(original).Should().Be(!waits);
+        flushed.Should().BeEquivalentTo(waits ? [(copyOutput, 8L, true), (otherOutput, 8L, true)] : Array.Empty<(string?, long, bool)>());
     }
 
     [Fact]

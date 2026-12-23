@@ -230,6 +230,39 @@ public class OriginalsForecastTests
         }
     }
 
+    /// <summary>
+    /// One file is saved as <c>sub</c> and another needs a folder of that name. Whichever claims first has it: the file
+    /// that needs the folder is refused, and the file that wants the name gets the next number.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Name_one_file_takes_and_another_needs_as_a_folder_goes_to_the_first(bool fileFirst)
+    {
+        using var dir = new TempDirectory();
+        NodeDefinition files = await SourceAsync(dir, "files", ("sub", "a plain file"));
+        await WriteAsync(dir, Path.Combine("tree", "sub"), ("x.txt", "x"));
+        string tree = Path.Combine(dir.Path, "tree");
+        NodeDefinition nested = PipelineBuilder.Node("FolderInput", new { path = tree, recursive = true });
+        NodeDefinition flat = Output(dir, "out", "move");
+        string output = Path.Combine(dir.Path, "out");
+        NodeDefinition structured = PipelineBuilder.Node("FolderOutput", new { path = output, mode = "move", preserveStructure = true, sourceBasePath = tree });
+        PipelineGraph graph = fileFirst
+            ? Graph([files, nested, flat, structured], (files, flat), (nested, structured))
+            : Graph([files, nested, flat, structured], (nested, structured), (files, flat));
+
+        OriginalsForecast forecast = await SayAsync(dir, graph, ("sub", Delete), ("x.txt", fileFirst ? Keep : Delete));
+
+        foreach (ExecutionResult result in new[] { forecast.Dry, forecast.Live })
+        {
+            result.Jobs.Where(j => j.Status == FileJobStatus.Failed).Select(j => j.ErrorMessage).Should().HaveCount(fileFirst ? 1 : 0)
+                .And.OnlyContain(message => message!.Contains("is a file this run saves, so no folder can be made there", StringComparison.Ordinal));
+        }
+
+        Directory.GetFiles(output, "*", SearchOption.AllDirectories).Select(path => Path.GetRelativePath(output, path))
+            .Should().BeEquivalentTo(fileFirst ? ["sub"] : new[] { "sub_1", Path.Combine("sub", "x.txt") });
+    }
+
     [Fact]
     public async Task Original_two_paths_lead_to_is_named_once()
     {
