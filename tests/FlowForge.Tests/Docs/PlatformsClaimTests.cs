@@ -99,12 +99,15 @@ public partial class PlatformsClaimTests
         }
     }
 
-    // A development version has no release to download; a release version names the release's zip.
+    // A development version has no release to download; a release version names both downloads, as scripts/release.sh
+    // names them.
     private static void CompareDownloadLines(List<string> mismatches)
     {
-        string version = XDocument.Load(RepoRoot.Combine("Directory.Build.props")).Descendants("Version").Single().Value;
+        var build = XDocument.Load(RepoRoot.Combine("Directory.Build.props"));
+        string version = build.Descendants("Version").Single().Value;
         bool development = version.EndsWith("-dev", StringComparison.Ordinal);
-        string zipName = ZipName().Match(File.ReadAllText(RepoRoot.Combine(".github", "workflows", "release.yml"))).Value;
+        string product = build.Descendants("Product").Single().Value;
+        string[] downloads = [$"{product}-win-x64.zip", $"{product}-linux-x64.tar.gz"];
 
         foreach (string path in DownloadDocuments)
         {
@@ -124,16 +127,14 @@ public partial class PlatformsClaimTests
                     }
                 }
             }
-            else if (zipName.Length == 0 || !Array.Exists(lines, l => l.Contains("/releases", StringComparison.Ordinal) && l.Contains(zipName, StringComparison.Ordinal)))
+            else if (!Array.Exists(lines, l => l.Contains("/releases", StringComparison.Ordinal))
+                || Array.Exists(downloads, name => !Array.Exists(lines, l => l.Contains(name, StringComparison.Ordinal))))
             {
-                mismatches.Add($"{path}:1: no download line links '/releases' and names '{zipName}' for the release version {version}");
+                mismatches.Add($"{path}:1: no link to '/releases', or not both of {string.Join(" and ", downloads)}, for the release version {version}");
             }
         }
     }
 
     [GeneratedRegex(@"^\s*runs-on:\s*(?<value>\S.*?)\s*$", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex RunsOn();
-
-    [GeneratedRegex(@"FlowForge-[\w-]+\.zip", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex ZipName();
 }
