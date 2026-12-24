@@ -15,13 +15,13 @@ using Xunit.Abstractions;
 namespace FlowForge.Tests.Visual;
 
 /// <summary>
-/// A Filter's conditions, typed into the inspector of the real window: what the box shows, what the pipeline holds
-/// meanwhile, and which files a run lets through.
+/// A list the Filter's form has no rows for, typed anew into the inspector of the real window: what the box shows,
+/// what the pipeline holds meanwhile, and which files a run lets through.
 /// </summary>
 [Collection(VisualCollection.Name)]
 public sealed class FilterEditingTests
 {
-    private const string OnlyJpg = """[{"field":"extension","operator":"equals","value":".jpg"}]""";
+    private const string NoRows = """["extension equals .jpg"]""";
     private const string OnlyPng = """[{"field":"extension","operator":"equals","value":".png"}]""";
 
     private static readonly TimeSpan RunDeadline = TimeSpan.FromSeconds(60);
@@ -36,11 +36,11 @@ public sealed class FilterEditingTests
     {
         using var session = VisualSession.Open(_output);
         MainWindowViewModel vm = session.ViewModel;
-        string path = await OpenFilterFileAsync(session, OnlyJpg);
+        string path = await OpenFilterFileAsync(session, NoRows);
         PipelineNodeViewModel filter = SelectFilter(session);
         TextBox box = ConditionsBox(session);
 
-        box.Text.Should().Be(OnlyJpg);
+        box.Text.Should().Be(NoRows);
         vm.IsDirty.Should().BeFalse("showing a setting changes nothing");
         vm.Editor.UndoRedo.CanUndo.Should().BeFalse();
         string held = filter.Config["conditions"].GetRawText();
@@ -80,7 +80,7 @@ public sealed class FilterEditingTests
         saved.Nodes[1].Config["conditions"].ValueKind.Should().Be(JsonValueKind.Array);
         await vm.OpenCommand.ExecuteAsync(null);
         SelectFilter(session);
-        ConditionsBox(session).Text.Should().Be(OnlyPng, "a saved list comes back as it was typed");
+        ConditionsField(vm).Form!.Rows.Single().Value.Should().Be(".png", "a list of conditions has rows when it is opened");
     }
 
     [AvaloniaTheory]
@@ -90,7 +90,7 @@ public sealed class FilterEditingTests
     {
         using var session = VisualSession.Open(_output);
         MainWindowViewModel vm = session.ViewModel;
-        await OpenFilterFileAsync(session, OnlyJpg);
+        await OpenFilterFileAsync(session, NoRows);
         PipelineNodeViewModel filter = SelectFilter(session);
         TextBox box = ConditionsBox(session);
         session.Click(box);
@@ -108,7 +108,7 @@ public sealed class FilterEditingTests
 
         Undo(session, "toolbar");
 
-        ConditionsBox(session).Text.Should().Be(OnlyJpg);
+        ConditionsBox(session).Text.Should().Be(NoRows);
         vm.IsDirty.Should().BeFalse("both steps are undone");
     }
 

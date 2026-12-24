@@ -14,6 +14,7 @@ using FlowForge.Core.Nodes.Base;
 using FlowForge.Core.Pipeline;
 using FlowForge.UI;
 using FlowForge.UI.ViewModels;
+using FlowForge.UI.Views;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nodify.Avalonia;
@@ -610,9 +611,10 @@ public sealed class EditorInteractionTests
     private static Type EditorTypeFor(ConfigFieldType type) => type switch
     {
         ConfigFieldType.String or ConfigFieldType.MultiLine => typeof(TextBox),
-        ConfigFieldType.Int or ConfigFieldType.JsonArray => typeof(StackPanel),
+        ConfigFieldType.Int => typeof(StackPanel),
+        ConfigFieldType.Conditions => typeof(FilterFormView),
         ConfigFieldType.Bool => typeof(CheckBox),
-        ConfigFieldType.Select => typeof(ComboBox),
+        ConfigFieldType.Select => typeof(SteadyComboBox),
         ConfigFieldType.FilePath or ConfigFieldType.FolderPath => typeof(DockPanel),
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "No editor is expected for this field type."),
     };

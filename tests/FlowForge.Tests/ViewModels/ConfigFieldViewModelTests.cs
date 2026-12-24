@@ -404,7 +404,8 @@ public class ConfigFieldViewModelTests
     }
 
     private static ConfigField Conditions() =>
-        NodeRegistry.CreateDefault(NullLoggerFactory.Instance).GetConfigSchema("Filter").Single();
+        NodeRegistry.CreateDefault(NullLoggerFactory.Instance).GetConfigSchema("Filter")
+            .Single(field => string.Equals(field.Key, "conditions", StringComparison.Ordinal));
 
     private static Dictionary<string, JsonElement> ConditionsConfig() =>
         new(StringComparer.Ordinal) { ["conditions"] = JsonSerializer.SerializeToElement(new[] { new { field = "size", @operator = "equals", value = "0" } }) };

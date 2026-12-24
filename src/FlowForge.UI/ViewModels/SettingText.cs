@@ -26,7 +26,7 @@ internal static class SettingText
     public static string? Show(ConfigFieldType type, JsonElement setting)
     {
         string? text = Show(setting);
-        return type == ConfigFieldType.JsonArray && TryReadArray(text, out JsonElement list)
+        return type == ConfigFieldType.Conditions && TryReadArray(text, out JsonElement list)
             ? $"[{string.Join(",\n ", list.EnumerateArray().Select(entry => JsonSerializer.Serialize(entry, AsTyped)))}]"
             : text;
     }
@@ -50,7 +50,7 @@ internal static class SettingText
         setting = null;
 
         // An emptied number or list box clears the setting; there is no other way to unset one.
-        if (text is null || (type is ConfigFieldType.Int or ConfigFieldType.JsonArray && string.IsNullOrWhiteSpace(text)))
+        if (text is null || (type is ConfigFieldType.Int or ConfigFieldType.Conditions && string.IsNullOrWhiteSpace(text)))
         {
             return true;
         }
@@ -63,10 +63,10 @@ internal static class SettingText
             case ConfigFieldType.Bool when bool.TryParse(text, out bool yes):
                 setting = JsonSerializer.SerializeToElement(yes);
                 return true;
-            case ConfigFieldType.JsonArray when TryReadArray(text, out JsonElement list):
+            case ConfigFieldType.Conditions when TryReadArray(text, out JsonElement list):
                 setting = list;
                 return true;
-            case ConfigFieldType.Int or ConfigFieldType.Bool or ConfigFieldType.JsonArray:
+            case ConfigFieldType.Int or ConfigFieldType.Bool or ConfigFieldType.Conditions:
                 return false;
             default:
                 setting = JsonSerializer.SerializeToElement(text);
@@ -76,13 +76,13 @@ internal static class SettingText
 
     /// <summary>What to say under a box of the inspector whose text was refused.</summary>
     public static string Refused(ConfigFieldType type, IDictionary<string, JsonElement> config, string key) =>
-        $"{WhatItTakes(type)} The pipeline keeps {(!config.TryGetValue(key, out JsonElement kept) ? "no value" : type == ConfigFieldType.JsonArray ? "what it had" : kept.GetRawText())}.";
+        $"{WhatItTakes(type)} The pipeline keeps {(!config.TryGetValue(key, out JsonElement kept) ? "no value" : type == ConfigFieldType.Conditions ? "what it had" : kept.GetRawText())}.";
 
     /// <summary>The same on a job's page, for someone who has never seen a pipeline.</summary>
     public static string RefusedOnPage(ConfigFieldType type, IDictionary<string, JsonElement> config, string key) =>
-        $"{WhatItTakes(type)} It stays {(!config.TryGetValue(key, out JsonElement kept) ? "empty" : type == ConfigFieldType.JsonArray ? "as it was" : kept.GetRawText())}.";
+        $"{WhatItTakes(type)} It stays {(!config.TryGetValue(key, out JsonElement kept) ? "empty" : type == ConfigFieldType.Conditions ? "as it was" : kept.GetRawText())}.";
 
-    private static string WhatItTakes(ConfigFieldType type) => type == ConfigFieldType.JsonArray
+    private static string WhatItTakes(ConfigFieldType type) => type == ConfigFieldType.Conditions
         ? "This is not a whole list: check its quotes, commas and brackets."
         : "Whole numbers only.";
 

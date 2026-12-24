@@ -82,9 +82,19 @@ public partial class PropertiesViewModel : ViewModelBase
         IReadOnlyList<ConfigField> schema = registry.GetConfigSchema(node.TypeKey);
         foreach (ConfigField field in schema)
         {
-            var shown = new ConfigFieldViewModel(field, node.Config, _dialogService, onConfigChanged);
+            var shown = new ConfigFieldViewModel(field, node.Config, _dialogService, Changed);
             shown.PropertyChanged += OnFieldPropertyChanged;
             Fields.Add(shown);
+        }
+
+        // Whether an empty form is in order depends on the setting above it.
+        void Changed(IUndoableCommand command)
+        {
+            onConfigChanged?.Invoke(command);
+            foreach (ConfigFieldViewModel shown in Fields)
+            {
+                shown.Form?.CheckAgain();
+            }
         }
     }
 

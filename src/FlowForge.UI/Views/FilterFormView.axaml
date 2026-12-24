@@ -1,0 +1,148 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:FlowForge.UI.ViewModels"
+             xmlns:views="using:FlowForge.UI.Views"
+             mc:Ignorable="d"
+             d:DesignWidth="242" d:DesignHeight="420"
+             x:Class="FlowForge.UI.Views.FilterFormView"
+             x:DataType="vm:FilterFormViewModel">
+
+    <UserControl.Styles>
+        <Style Selector="Border.condition">
+            <Setter Property="BorderBrush" Value="{DynamicResource MwIronDark}" />
+            <Setter Property="BorderThickness" Value="0,1,0,0" />
+            <Setter Property="Padding" Value="0,9" />
+        </Style>
+        <Style Selector="Border.condition.first">
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0,2,0,9" />
+        </Style>
+        <Style Selector="ComboBox">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Padding" Value="9,0,0,0" />
+            <Setter Property="FontFamily" Value="{DynamicResource MwBody}" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style Selector="TextBox">
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="9,0" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style Selector="Button.remove">
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource MwAsh}" />
+            <Setter Property="FontSize" Value="15" />
+        </Style>
+        <Style Selector="Button.add">
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Margin" Value="0,8,0,0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{DynamicResource MwIron}" />
+            <Setter Property="CornerRadius" Value="3" />
+            <Setter Property="Foreground" Value="{DynamicResource MwCyan}" />
+            <Setter Property="FontSize" Value="13" />
+        </Style>
+        <Style Selector="TextBlock.note">
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="LineHeight" Value="16" />
+            <Setter Property="Foreground" Value="{DynamicResource MwAsh}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="TextBlock.problem">
+            <Setter Property="Foreground" Value="{DynamicResource ForgeError}" />
+        </Style>
+    </UserControl.Styles>
+
+    <StackPanel>
+        <TextBlock Classes="note"
+                   FontSize="12.5"
+                   LineHeight="18"
+                   IsVisible="{Binding !HasRows}"
+                   Text="No conditions yet. Add one to say which files to keep." />
+
+        <ItemsControl Name="RowList"
+                      ItemsSource="{Binding Rows}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:FilterRowViewModel">
+                    <Border Classes="condition"
+                            Classes.first="{Binding IsFirst}"
+                            AutomationProperties.Name="{Binding Name}"
+                            AutomationProperties.ControlTypeOverride="Group">
+                        <StackPanel Spacing="6">
+                            <!-- Shared out so that the longest entry of each list, "File ending" and "fits the pattern", is shown whole. -->
+                            <Grid ColumnDefinitions="9*,11*"
+                                  ColumnSpacing="6">
+                                <views:SteadyComboBox ItemsSource="{Binding FieldChoices}"
+                                                      SelectedItem="{Binding FieldChoice}"
+                                                      PlaceholderText="{Binding FieldNote}"
+                                                      Classes.offList="{Binding IsFieldOffList}"
+                                                      AutomationProperties.Name="{Binding FieldName}"
+                                                      AutomationProperties.ItemStatus="{Binding FieldNote}"
+                                                      AutomationProperties.HelpText="{Binding FieldHelp}" />
+                                <views:SteadyComboBox Grid.Column="1"
+                                                      ItemsSource="{Binding OperatorChoices}"
+                                                      SelectedItem="{Binding OperatorChoice}"
+                                                      PlaceholderText="{Binding OperatorNote}"
+                                                      Classes.offList="{Binding IsOperatorOffList}"
+                                                      AutomationProperties.Name="{Binding OperatorName}"
+                                                      AutomationProperties.ItemStatus="{Binding OperatorNote}"
+                                                      AutomationProperties.HelpText="{Binding OperatorHelp}" />
+                            </Grid>
+                            <Grid ColumnDefinitions="*,Auto"
+                                  ColumnSpacing="6">
+                                <!-- The box's own undo would step through keys; the app's takes the typing back as one step. -->
+                                <TextBox Text="{Binding Value}"
+                                         Watermark="{Binding Example}"
+                                         IsUndoEnabled="False"
+                                         Classes.error="{Binding IsValueWrong}"
+                                         AutomationProperties.Name="{Binding ValueName}"
+                                         AutomationProperties.HelpText="{Binding ValueHelp}" />
+                                <Button Grid.Column="1"
+                                        Classes="remove"
+                                        Content="×"
+                                        Command="{Binding RemoveCommand}"
+                                        ToolTip.Tip="Remove this condition"
+                                        AutomationProperties.Name="{Binding RemoveName}" />
+                            </Grid>
+                            <TextBlock Classes="note"
+                                       Classes.problem="{Binding !IsHint}"
+                                       IsVisible="{Binding HasMessage}"
+                                       Text="{Binding Message}" />
+                        </StackPanel>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <TextBlock Classes="note problem"
+                   Margin="0,5,0,0"
+                   IsVisible="{Binding Problem, Converter={x:Static ObjectConverters.IsNotNull}}"
+                   Text="{Binding Problem}" />
+
+        <Button Name="AddButton"
+                Classes="add"
+                Content="+ Add a condition"
+                Command="{Binding AddCommand}"
+                AutomationProperties.Name="Add a condition"
+                AutomationProperties.HelpText="{Binding Problem}" />
+
+        <TextBlock Classes="note"
+                   Margin="0,6,0,0"
+                   IsVisible="{Binding HasRows}"
+                   Text="A date means midnight UTC at the start of that day. Files that do not match are skipped and stay where they are." />
+    </StackPanel>
+</UserControl>

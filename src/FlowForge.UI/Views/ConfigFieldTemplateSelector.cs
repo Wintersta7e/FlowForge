@@ -50,13 +50,15 @@ public class ConfigFieldTemplateSelector : IDataTemplate
             ConfigFieldType.FolderPath => BuildPathEditor(field, "Select folder..."),
             ConfigFieldType.Select => BuildSelectEditor(field),
             ConfigFieldType.MultiLine => BuildMultiLineEditor(field),
-            ConfigFieldType.JsonArray => WithRefusal(BuildListEditor(field)),
+            ConfigFieldType.Conditions when field.Form is not null => new FilterFormView { DataContext = field.Form },
+            ConfigFieldType.Conditions => WithRefusal(BuildListEditor(field)),
             _ => new TextBlock { Text = $"Unsupported field type: {field.FieldType}" }
         };
 
         panel.Children.Add(editor);
 
-        if (field.Tooltip is not null)
+        // The form says in words what the tooltip says about the list in the file, and would lie under it.
+        if (field.Tooltip is not null && field.Form is null)
         {
             ToolTip.SetTip(cardBorder, field.Tooltip);
         }
@@ -152,13 +154,14 @@ public class ConfigFieldTemplateSelector : IDataTemplate
         return dock;
     }
 
-    private static ComboBox BuildSelectEditor(ConfigFieldViewModel field)
+    private static SteadyComboBox BuildSelectEditor(ConfigFieldViewModel field)
     {
-        ComboBox comboBox = new()
+        SteadyComboBox comboBox = new()
         {
             ItemsSource = field.Options,
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
+        Avalonia.Automation.AutomationProperties.SetName(comboBox, field.Label);
         comboBox.Bind(ComboBox.SelectedItemProperty,
             new Avalonia.Data.Binding(nameof(ConfigFieldViewModel.Choice)));
 
@@ -176,6 +179,7 @@ public class ConfigFieldTemplateSelector : IDataTemplate
     {
         TextBox textBox = BuildMultiLineEditor(field);
         textBox.IsUndoEnabled = false;
+        Avalonia.Automation.AutomationProperties.SetName(textBox, field.Label);
         return textBox;
     }
 

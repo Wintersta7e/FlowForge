@@ -200,7 +200,8 @@ The other operators compare text, and `size` is then the number of bytes: `equal
 <!-- node-fields:Filter -->
 | Field | Label | Required | Default | Options | Example | Description |
 |---|---|---|---|---|---|---|
-| `conditions` | Conditions (JSON) | yes | — | — | `[{"field":"extension","operator":"equals","value":".jpg"}]` | JSON array of conditions; a file must meet all of them, the rest are skipped. Fields: extension, filename, size, createdAt, modifiedAt. Operators: equals, notequals, contains, startswith, endswith, greaterthan, lessthan, matches. With greaterthan and lessthan, a size is a number of bytes or a number with KB, MB or GB (10MB), and a date is written 2026-05-01 or 2026-05-01T14:30 |
+| `match` | How many must be true | no | `all` | `all`, `any`, `none` | — | all: keep a file when every condition is true, any: when at least one is, none: when not a single one is |
+| `conditions` | Conditions | yes | — | — | `[{"field":"extension","operator":"equals","value":".jpg"}]` | What to look at, how to compare it, and with what. In the pipeline file this is a list. Fields: extension, filename, size, createdAt, modifiedAt. Operators: equals, notequals, contains, startswith, endswith, matches; for sizes and dates greaterthan and lessthan. A size is a number of bytes or a number with KB, MB or GB (10MB), and a date is written 2026-05-01 or 2026-05-01T14:30. For dates, greaterthan means at or after |
 <!-- /node-fields -->
 
 ### Sort (Process)

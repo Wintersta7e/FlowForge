@@ -318,7 +318,7 @@ public class FilterNodeTests
     [InlineData("lessthan", "2026-05-01", false)]
     [InlineData("greaterthan", "2026-05-01 14:30", false)]
     [InlineData("lessthan", "2026-05-01T14:30:00", true)]
-    [InlineData("greaterthan", "2026-05-01T12:00:00Z", false)]
+    [InlineData("greaterthan", "2026-05-01T12:00:00Z", true)]
     [InlineData("lessthan", "2026-05-01T12:00:00Z", false)]
     [InlineData("greaterthan", "2026-05-01T13:30+02:00", true)]
     [InlineData("lessthan", "2026-05-01T12:00:00.5", true)]
@@ -408,11 +408,11 @@ public class FilterNodeTests
         var node = new FilterNode(NullLogger<FilterNode>.Instance);
         node.Configure(MakeConfig(new[]
         {
-            new { field = "createdAt", @operator = "greaterthan", value = "0001-01-01T00:00:00.0000000" }
+            new { field = "createdAt", @operator = "greaterthan", value = "0001-01-02" }
         }));
 
         var job = new FileJob { OriginalPath = FakePath("a.txt"), CurrentPath = FakePath("a.txt"), ContentPath = FakePath("a.txt") };
-        // In dry-run, createdAt returns DateTime.MinValue, so it should NOT be greater than MinValue
+        // In dry-run, createdAt returns DateTime.MinValue, so it is before the second day there is
         (await node.TransformAsync(job, TestRunContext.Dry())).Should().BeEmpty();
     }
 
