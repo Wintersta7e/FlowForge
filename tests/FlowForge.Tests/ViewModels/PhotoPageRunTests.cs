@@ -55,6 +55,43 @@ public sealed class PhotoPageRunTests
         await AssertNextRunWritesNothingAsync(vm, input, export);
     }
 
+    [AvaloniaFact]
+    public async Task Photo_import_shows_the_real_names_once_the_dates_are_read_and_the_run_writes_them()
+    {
+        using MainWindowFixture fixture = await MainWindowFixture.CreateAsync();
+        MainWindowViewModel vm = fixture.ViewModel;
+        (string input, string export) = Folders(fixture);
+        AddPhotos(input);
+        var photos = TreeSnapshot.Take(input);
+        await vm.LoadTemplateCommand.ExecuteAsync("photo-import-by-date");
+        Question(vm, "From").Text = input;
+        Question(vm, "To").Text = export;
+
+        await vm.DryRunCommand.ExecuteAsync(null);
+
+        vm.ExecutionLog.Summary.Should().Be("Dry run: 3 photos, 3 files would be written, dates taken not read, 3 names decided at the run");
+        vm.ExecutionLog.OffersDates.Should().BeTrue();
+        string[] guessed = Shown(vm);
+
+        await vm.ReadDatesCommand.ExecuteAsync(null);
+
+        vm.ExecutionLog.Summary.Should().Be("Dry run: 3 photos, 3 files would be written, 2 without a date taken");
+        vm.ExecutionLog.OffersDates.Should().BeFalse("the dates are read");
+        string[] shown = Shown(vm);
+        shown.Should().NotEqual(guessed);
+        Names(export).Should().BeEmpty("a dry run writes nothing");
+
+        await RunAsync(vm);
+
+        Shown(vm).Should().Equal(shown);
+        string[] written = Names(export);
+        written.Should().HaveCount(3).And.Contain(Path.Combine("2026", "05", "2026-05-01_10-20-30_dated.jpg"));
+        shown.Should().Equal(written.Select(file => Path.Combine("export", file)), "the names it showed are those on the disk");
+        TreeSnapshot.AssertUnchanged(photos, TreeSnapshot.Take(input), _output, "photos");
+
+        await AssertNextRunWritesNothingAsync(vm, input, export);
+    }
+
     [AvaloniaTheory]
     [InlineData("copy")]
     [InlineData("move")]
@@ -133,6 +170,9 @@ public sealed class PhotoPageRunTests
 
     private static string[] Names(string folder) => [.. Directory.GetFiles(folder, "*", SearchOption.AllDirectories)
         .Select(file => Path.GetRelativePath(folder, file)).Order(StringComparer.Ordinal)];
+
+    private static string[] Shown(MainWindowViewModel vm) =>
+        [.. vm.ExecutionLog.Entries.Select(entry => entry.DestinationText).OfType<string>().Order(StringComparer.Ordinal)];
 
     private static void SetMode(MainWindowViewModel vm, string mode) =>
         vm.Editor.Nodes.Single(node => node.TypeKey is "FolderOutput").Config["mode"] = JsonSerializer.SerializeToElement(mode);
