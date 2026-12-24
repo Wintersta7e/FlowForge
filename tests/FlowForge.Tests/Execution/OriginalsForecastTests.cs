@@ -252,8 +252,9 @@ public class OriginalsForecastTests
 
         foreach (ExecutionResult result in new[] { forecast.Dry, forecast.Live })
         {
-            result.Jobs.Where(j => j.Status == FileJobStatus.Failed).Select(j => j.ErrorMessage).Should().HaveCount(fileFirst ? 1 : 0)
-                .And.OnlyContain(message => message!.Contains("is a file this run saves, so no folder can be made there", StringComparison.Ordinal));
+            string?[] refusals = [.. result.Jobs.Where(j => j.Status == FileJobStatus.Failed).Select(j => j.ErrorMessage)];
+            refusals.Should().HaveCount(fileFirst ? 1 : 0, "a folder made first is no obstacle to a file, which gets a number");
+            refusals.Where(message => !message!.Contains("is a file this run saves, so no folder can be made there", StringComparison.Ordinal)).Should().BeEmpty();
         }
 
         Directory.GetFiles(output, "*", SearchOption.AllDirectories).Select(path => Path.GetRelativePath(output, path))

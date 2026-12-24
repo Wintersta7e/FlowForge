@@ -123,7 +123,9 @@ public static class PipelineSerializer
                 writer.WriteStartObject();
                 foreach (JsonProperty part in document.RootElement.EnumerateObject().Where(p => !p.NameEquals(PageKey)))
                 {
-                    part.WriteTo(writer);
+                    // The text as it stands: reading it would stop at half a character, and the page would get the blame.
+                    writer.WritePropertyName(part.Name);
+                    writer.WriteRawValue(part.Value.GetRawText(), skipInputValidation: true);
                 }
 
                 writer.WriteEndObject();

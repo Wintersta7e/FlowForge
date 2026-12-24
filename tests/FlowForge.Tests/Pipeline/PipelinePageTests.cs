@@ -80,13 +80,16 @@ public class PipelinePageTests
         int tried = 0;
         foreach ((string name, string json, string[] named) in BrokenPipelineFileTests.Shapes.Where(s => s.Json.StartsWith("{ ", StringComparison.Ordinal)))
         {
+            Func<Task> withoutPage = () => LoadAsync(dir, $$"""{ "version": "2.0", {{json[2..]}}""");
+            string expected = (await withoutPage.Should().ThrowAsync<PipelineLoadException>("{0} alone", name)).Which.Message;
             foreach (string page in new[] { "5", """{ "title": "T", "title": "U" }""", PageShapes.Good })
             {
                 tried++;
                 Func<Task> act = () => LoadAsync(dir, $$"""{ "version": "2.0", "page": {{page}}, {{json[2..]}}""");
 
                 string message = (await act.Should().ThrowAsync<PipelineLoadException>("{0} beside page {1}", name, page)).Which.Message;
-                named.Should().OnlyContain(part => message.Contains(part, StringComparison.Ordinal), "{0} beside page {1} says: {2}", name, page, message);
+                message.Should().Be(expected, "{0} beside page {1} is the same mistake", name, page);
+                named.Where(part => !message.Contains(part, StringComparison.Ordinal)).Should().BeEmpty("{0} beside page {1} says: {2}", name, page, message);
             }
         }
 
