@@ -408,6 +408,16 @@
             </Grid>
         </Border>
 
+        <!-- Said during and after a run whose working copies may not fit on their drive -->
+        <TextBlock DockPanel.Dock="Top"
+                   Text="{Binding RoomWarning}"
+                   AutomationProperties.AutomationId="RoomWarning"
+                   IsVisible="{Binding RoomWarning, Converter={x:Static ObjectConverters.IsNotNull}}"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource ForgeWarning}"
+                   FontSize="12"
+                   Margin="14,6" />
+
         <!-- Said when a tab leaves rows out -->
         <TextBlock DockPanel.Dock="Top"
                    Text="{Binding CutRowsText}"

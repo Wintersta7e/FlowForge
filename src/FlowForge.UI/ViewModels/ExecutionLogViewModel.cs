@@ -60,6 +60,10 @@ public partial class ExecutionLogViewModel : ViewModelBase
     [ObservableProperty]
     private string? _refusal;
 
+    // That the staging drive may be too small for the run on show; stays until the log is emptied.
+    [ObservableProperty]
+    private string? _roomWarning;
+
     [ObservableProperty]
     private int _selectedTabIndex;
 
@@ -257,6 +261,7 @@ public partial class ExecutionLogViewModel : ViewModelBase
         IsPreviewShown = false;
         IsPreviewOutOfDate = false;
         Refusal = null;
+        RoomWarning = null;
         _completedOriginals = 0;
         _sourceCounted = false;
         _elapsedAtLastTerminal = TimeSpan.Zero;
@@ -315,6 +320,10 @@ public partial class ExecutionLogViewModel : ViewModelBase
                 DiscoveredFiles = discovered.TotalCount;
                 OnPropertyChanged(nameof(SourceCountText));
                 PhaseLabel = $"Scanning... {discovered.TotalCount} files found";
+                break;
+
+            case StagingRoomShort roomShort:
+                RoomWarning = roomShort.Message;
                 break;
 
             case StageProgress stage:

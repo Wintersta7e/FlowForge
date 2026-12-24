@@ -104,7 +104,7 @@ public class PipelineRunner
             result.TotalFiles = await DiscoverJobsAsync(sources, leadsToMove, router, context, space, progress, ct).ConfigureAwait(false);
 
             progress?.Report(new PhaseChanged(ExecutionPhase.Processing));
-            WarnWhenRoomIsShort(space);
+            WarnWhenRoomIsShort(space, progress);
 
             int stage = 0;
             foreach ((Guid id, ITransformNode transform) in transforms)
@@ -203,26 +203,29 @@ public class PipelineRunner
     /// Says so when the staging drive has less room than the files that may be staged take. It never refuses the run and
     /// never ends it: nothing is known for certain, and a drive that does not tell its free space is passed over.
     /// </summary>
-    private void WarnWhenRoomIsShort(StagingSpace? space)
+    private void WarnWhenRoomIsShort(StagingSpace? space, IProgress<PipelineProgressEvent>? progress)
     {
         if (space is not { Needed: > 0 } || _stagingRoot is null)
         {
             return;
         }
 
+        long? free;
         try
         {
-            if (FreeSpace(_stagingRoot) is { } free && free < space.Needed)
-            {
-                (string neededText, string freeText) = StagingSpace.Describe(space.Needed, free);
-                _logger.LogWarning(
-                    "This run may need up to {Needed} for working copies in the staging folder '{Folder}', and its drive has {Free} free. The run goes on; a file that finds no room there fails and is not saved.",
-                    neededText, _stagingRoot, freeText);
-            }
+            free = FreeSpace(_stagingRoot);
         }
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "Free space for {Folder} is not known", _stagingRoot);
+            return;
+        }
+
+        if (free < space.Needed)
+        {
+            string message = StagingSpace.ShortMessage(space.Needed, free.Value, _stagingRoot);
+            progress?.Report(new StagingRoomShort(message));
+            _logger.LogWarning("{Message}", message);
         }
     }
 

@@ -95,6 +95,14 @@ internal sealed class StagingSpace
     public static string FullMessage(string? stagingRoot) =>
         $"The staging folder '{stagingRoot}' has no room left, so this file was not saved. Free some space on its drive and run again.";
 
+    /// <summary>What a run says before its first step when the drive may be too small.</summary>
+    public static string ShortMessage(long needed, long free, string stagingRoot)
+    {
+        (string neededText, string freeText) = Describe(needed, free);
+        return $"This run may need up to {neededText} for working copies in the staging folder '{stagingRoot}', and its drive has {freeText} free. "
+            + "The run goes on; a file that finds no room there fails and is not saved.";
+    }
+
     /// <summary>
     /// The two numbers in the largest unit the needed one fills, the needed one rounded up and the free one down, so that
     /// they never read the same when there is too little room.

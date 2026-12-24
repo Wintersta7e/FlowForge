@@ -57,7 +57,7 @@ internal sealed class VisualSession : IDisposable
         Avalonia.Controls.Window.WindowClosedEvent.AddClassHandler<Window>((window, _) => OpenWindows.Remove(window));
     }
 
-    private VisualSession(ITestOutputHelper output, Size? window, ILoggerProvider? loggerProvider)
+    private VisualSession(ITestOutputHelper output, Size? window, ILoggerProvider? loggerProvider, Func<string, long?>? freeSpace)
     {
         _output = output;
         Temp = new TempDirectory();
@@ -86,7 +86,7 @@ internal sealed class VisualSession : IDisposable
                 }
             });
             services.AddSingleton(sp => NodeRegistry.CreateDefault(sp.GetRequiredService<ILoggerFactory>()));
-            services.AddTransient(sp => new PipelineRunner(sp.GetRequiredService<NodeRegistry>(), sp.GetRequiredService<ILogger<PipelineRunner>>(), stagingRoot: Temp.StagingRoot));
+            services.AddTransient(sp => new PipelineRunner(sp.GetRequiredService<NodeRegistry>(), sp.GetRequiredService<ILogger<PipelineRunner>>(), stagingRoot: Temp.StagingRoot) { FreeSpace = freeSpace ?? StagingSpace.Free });
             _provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
 
             Dialogs = new StubDialogService();
@@ -134,8 +134,16 @@ internal sealed class VisualSession : IDisposable
 
     public TempDirectory Temp { get; }
 
-    public static VisualSession Open(ITestOutputHelper output, Size? window = null, ILoggerProvider? loggerProvider = null) =>
-        new(output, window, loggerProvider);
+    /// <param name="output">Where the session prints what it does.</param>
+    /// <param name="window">The window's size; its own when null.</param>
+    /// <param name="loggerProvider">Receives the log lines, if given.</param>
+    /// <param name="freeSpace">Answers how much room the staging drive has; the real drive when null.</param>
+    public static VisualSession Open(
+        ITestOutputHelper output,
+        Size? window = null,
+        ILoggerProvider? loggerProvider = null,
+        Func<string, long?>? freeSpace = null) =>
+        new(output, window, loggerProvider, freeSpace);
 
     public void Pump()
     {
