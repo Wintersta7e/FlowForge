@@ -88,6 +88,17 @@ public class DependabotConfigTests
             .Should().BeEmpty("a version cap must be deleted when its package is no longer referenced");
     }
 
+    // From 8.0.0 on, FluentAssertions is no longer under the Apache licence and asks for money for commercial work.
+    [Fact]
+    public async Task Fluent_assertions_stays_on_its_last_free_line()
+    {
+        string config = (await File.ReadAllTextAsync(RepoRoot.Combine(".github", "dependabot.yml"))).ReplaceLineEndings("\n");
+        config.Should().Contain("      - dependency-name: \"FluentAssertions\"\n        versions: [\">= 8.0.0\"]\n");
+
+        string project = await File.ReadAllTextAsync(RepoRoot.Combine("tests", "FlowForge.Tests", "FlowForge.Tests.csproj"));
+        project.Should().Contain("<PackageReference Include=\"FluentAssertions\" Version=\"7.");
+    }
+
     // A group without applies-to covers version updates only, so a security update
     // to a grouped package would still arrive as one pull request per package.
     [Fact]
