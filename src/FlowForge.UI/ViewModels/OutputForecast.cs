@@ -156,11 +156,25 @@ internal static class OutputForecast
         "ImageResize" => Resized(step),
         "ImageCompress" => Compressed(step),
         "ImageConvert" => [Text(step, "format") is { Length: > 0 } format ? $"converted to {format}" : "format not set"],
-        "RenamePattern" or "RenameRegex" or "RenameAddAffix" => ["renamed"],
+        "RenamePattern" or "RenameRegex" or "RenameAddAffix" => MakesFolders(step, registry) ? ["renamed", "sorted into folders"] : ["renamed"],
+        "MetadataRemove" => ["without the location and camera data stored in the photo"],
         "Filter" => ["only files that pass the filter"],
         "Sort" or "MetadataExtract" => [],
         _ => [$"changed by {(registry.IsRegistered(step.TypeKey) ? registry.GetDisplayName(step.TypeKey) : step.TypeKey)}"],
     };
+
+    // A step that refuses its settings stops the run, so it makes nothing.
+    private static bool MakesFolders(NodeDefinition step, NodeRegistry registry)
+    {
+        try
+        {
+            return registry.GetTransform(step).MakesFolders;
+        }
+        catch (Exception ex) when (ex is NodeConfigurationException or InvalidOperationException or FormatException)
+        {
+            return false;
+        }
+    }
 
     private static IEnumerable<string> Compressed(NodeDefinition step)
     {
