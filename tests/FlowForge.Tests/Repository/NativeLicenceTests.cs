@@ -230,6 +230,8 @@ public partial class NativeLicenceTests
             .ToList();
         manifest.BuildFiles.Should().NotBeEmpty("the sources include the scripts that build the file");
         sources.Should().OnlyContain(source => source.Url.StartsWith("https://", StringComparison.Ordinal));
+        // Such an address packs the files anew when asked, and then the same content can have another hash.
+        sources.Should().NotContain(source => source.Url.Contains("/-/archive/", StringComparison.Ordinal), "a release needs files that stay as they are");
         sources.Should().OnlyContain(source => source.Sha256.Length == 64 && source.Sha256.All(char.IsAsciiHexDigitLower));
         sources.Select(source => source.File).Should().OnlyHaveUniqueItems("a release puts them into one folder");
         sources.Select(source => source.Sha256).Should().OnlyHaveUniqueItems();
