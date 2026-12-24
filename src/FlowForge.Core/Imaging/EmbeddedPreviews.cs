@@ -8,7 +8,7 @@ namespace FlowForge.Core.Imaging;
 /// <summary>
 /// Takes out of the blocks beside a picture what spoke of the old file: the small previews, which would show what is
 /// no longer there, and the list of further pictures behind the first, such as the brightness map of a phone's HDR
-/// photo, which are not written. A block that cannot be read is dropped, since nobody knows what it says.
+/// photo or the film of a motion photo, which are not written. A block that cannot be read is dropped, since nobody knows what it says.
 /// </summary>
 internal static class EmbeddedPreviews
 {
@@ -23,6 +23,10 @@ internal static class EmbeddedPreviews
         "http://ns.google.com/photos/1.0/container/",
         "http://ns.google.com/photos/1.0/container/item/",
     ];
+
+    // This namespace also speaks of the picture itself, so only the names of its film go.
+    private const string PhoneCamera = "http://ns.google.com/photos/1.0/camera/";
+    private static readonly string[] Films = ["MotionPhoto", "MicroVideo"];
 
     // Ids of the two preview kinds in a Photoshop block.
     private const int OldPreview = 1033;
@@ -57,7 +61,7 @@ internal static class EmbeddedPreviews
     /// <summary>The XMP text without its previews and its list of further pictures; null when it has some and cannot be read.</summary>
     internal static byte[]? RemoveFromXmp(byte[] block)
     {
-        if (block.AsSpan().IndexOf("Thumbnails"u8) < 0 && !FurtherPictures.Any(name => block.AsSpan().IndexOf(Encoding.UTF8.GetBytes(name)) >= 0))
+        if (!FurtherPictures.Concat(Films).Append("Thumbnails").Any(name => block.AsSpan().IndexOf(Encoding.UTF8.GetBytes(name)) >= 0))
         {
             return block;
         }
@@ -66,9 +70,11 @@ internal static class EmbeddedPreviews
         {
             var document = XDocument.Parse(Encoding.UTF8.GetString(block).Trim('\0', '\uFEFF', ' ', '\r', '\n'), LoadOptions.PreserveWhitespace);
             document.Descendants(XName.Get("Thumbnails", AdobeNamespace)).Remove();
-            document.Descendants().Where(element => FurtherPictures.Contains(element.Name.NamespaceName, StringComparer.Ordinal)).Remove();
+            document.Descendants().Where(element => SpeaksOfWhatIsNotWritten(element.Name)).Remove();
             document.Descendants().Attributes()
-                .Where(attribute => FurtherPictures.Contains(attribute.IsNamespaceDeclaration ? attribute.Value : attribute.Name.NamespaceName, StringComparer.Ordinal))
+                .Where(attribute => attribute.IsNamespaceDeclaration
+                    ? FurtherPictures.Contains(attribute.Value, StringComparer.Ordinal)
+                    : SpeaksOfWhatIsNotWritten(attribute.Name))
                 .Remove();
             return Encoding.UTF8.GetBytes(document.ToString(SaveOptions.DisableFormatting));
         }
@@ -77,6 +83,11 @@ internal static class EmbeddedPreviews
             return null;
         }
     }
+
+    private static bool SpeaksOfWhatIsNotWritten(XName name) =>
+        FurtherPictures.Contains(name.NamespaceName, StringComparer.Ordinal)
+        || (string.Equals(name.NamespaceName, PhoneCamera, StringComparison.Ordinal)
+            && Films.Any(film => name.LocalName.StartsWith(film, StringComparison.Ordinal)));
 
     // "8BIM", an id, a name with its length before it, the size of the data and the data; name and data end on even places.
     private static int? ResourceLength(ReadOnlySpan<byte> resource)

@@ -111,6 +111,29 @@ public class ImageEngineTagTests
             .Should().Equal(["xmp:Label=Kept"], "the rest of the text is about this picture");
     }
 
+    // The film lies behind the picture and is not written. What else the phone notes there is about the picture.
+    [Fact]
+    public async Task A_motion_photo_stops_promising_its_film()
+    {
+        using var dir = new TempDirectory();
+        byte[] xmp = Encoding.UTF8.GetBytes("""
+            http://ns.adobe.com/xap/1.0/|<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+            <rdf:Description rdf:about="" xmlns:GCamera="http://ns.google.com/photos/1.0/camera/" GCamera:MotionPhoto="1" GCamera:MotionPhotoVersion="1"
+            GCamera:MicroVideo="1" GCamera:MicroVideoOffset="4711" GCamera:PortraitVersion="2">
+            <GCamera:MotionPhotoPresentationTimestampUs>5</GCamera:MotionPhotoPresentationTimestampUs></rdf:Description></rdf:RDF></x:xmpmeta>
+            """.Replace('|', '\0'));
+        byte[] photo = DamagedPictures.Fixture("photo-422.jpg");
+        byte[] segment = [0xFF, 0xE1, (byte)((xmp.Length + 2) >> 8), (byte)(xmp.Length + 2), .. xmp];
+        string source = Path.Combine(dir.Path, "motion.jpg");
+        await File.WriteAllBytesAsync(source, [.. photo[..2], .. segment, .. photo[2..]]);
+
+        string written = await EngineRun.WriteAsync(source, new ImageOutput(ImageFormat.Jpeg), dir.Path);
+
+        ImageMetadataReader.ReadMetadata(written).OfType<XmpDirectory>().Single().XmpMeta!.Properties
+            .Where(property => !string.IsNullOrEmpty(property.Path)).Select(property => $"{property.Path}={property.Value}")
+            .Should().Equal("GCamera:PortraitVersion=2");
+    }
+
     [Theory]
     [InlineData("photo.gif")]
     [InlineData("lossless.webp")]
