@@ -8,12 +8,13 @@ namespace FlowForge.UI.ViewModels;
 /// <summary>
 /// Molten Works metadata for each node type: a short code (e.g. "SHP.01"),
 /// a subtitle (e.g. "folder · input"), a category bucket (src/snk/shp/flt/hea/met),
-/// an icon name, and the resource keys that drive the per-category brushes.
+/// an icon name, and the resource keys that drive the per-category brushes. A step without settings
+/// also has a note, which the inspector shows where the fields would be.
 /// </summary>
 internal static class MwOpsMap
 {
     [StructLayout(LayoutKind.Auto)]
-    public readonly record struct OpMeta(string Code, string Sub, string Category, string Icon);
+    public readonly record struct OpMeta(string Code, string Sub, string Category, string Icon, string? Note = null);
 
     /// <summary>Theme-resource keys for a category's brushes and glow color.</summary>
     [StructLayout(LayoutKind.Auto)]
@@ -32,6 +33,12 @@ internal static class MwOpsMap
         ["ImageConvert"] = new("HEA.02", string.Join(" · ", ImageFormats.ConvertFormats), "hea", "Crucible"),
         ["ImageCompress"] = new("HEA.03", "quality · size", "hea", "Press"),
         ["MetadataExtract"] = new("MET.01", "exif · iptc", "met", "Loupe"),
+        ["MetadataRemove"] = new(
+            "MET.02",
+            "clean photo",
+            "met",
+            "Quench",
+            "Nothing to set. The picture, its colours and its rotation stay. The file name, folder and file dates are not touched."),
     };
 
     private static readonly Dictionary<string, CategoryKeys> CategoryKeyMap = new(StringComparer.Ordinal)

@@ -142,6 +142,8 @@ public sealed class EditorInteractionTests
         _output.WriteLine($"type-keys={RegisteredTypeKeys.Count}");
         session.ViewModel.Editor.SelectedNode!.TypeKey.Should().Be(typeKey);
         cards.Should().HaveCount(schema.Count, "the inspector shows one card per schema field");
+        session.InspectorNote()?.Text.Should().Be(MwOpsMap.Get(typeKey).Note);
+        (session.InspectorNote() is null).Should().Be(schema.Count > 0, "a note stands only where there are no fields");
         for (int i = 0; i < schema.Count; i++)
         {
             ConfigField field = schema[i];

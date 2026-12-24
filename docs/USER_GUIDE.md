@@ -282,6 +282,15 @@ Reads EXIF and file metadata into pipeline variables for use in downstream Renam
 | `keys` | Metadata Keys | yes | — | — | `EXIF:DateTaken, File:SizeBytes` | Comma-separated keys. File: SizeBytes, CreatedAt, ModifiedAt. EXIF: DateTaken, CameraModel, CameraMake, GPS, FocalLength, ISO |
 <!-- /node-fields -->
 
+### Remove Metadata (Process)
+
+Takes location, camera data, comments and previews out of JPEG, PNG and WebP. The picture itself is not changed.
+
+<!-- node-fields:MetadataRemove -->
+| Field | Label | Required | Default | Options | Example | Description |
+|---|---|---|---|---|---|---|
+<!-- /node-fields -->
+
 ### Folder Output (Save To)
 
 Copies or moves processed files to a destination.

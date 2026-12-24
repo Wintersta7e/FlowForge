@@ -21,6 +21,7 @@ public class NodeRegistryTests
         "ImageConvert",
         "ImageCompress",
         "MetadataExtract",
+        "MetadataRemove",
         "FolderOutput"
     ];
 
@@ -38,11 +39,11 @@ public class NodeRegistryTests
     }
 
     [Fact]
-    public void CreateDefault_registers_all_11_node_types()
+    public void CreateDefault_registers_all_12_node_types()
     {
         var registry = NodeRegistry.CreateDefault(NullLoggerFactory.Instance);
 
-        registry.GetRegisteredTypeKeys().Should().HaveCount(11);
+        registry.GetRegisteredTypeKeys().Should().HaveCount(12);
     }
 
     [Theory]
@@ -135,14 +136,14 @@ public class NodeRegistryTests
 
     [Theory]
     [MemberData(nameof(AllTypeKeysData))]
-    public void GetConfigSchema_returns_non_null_non_empty_list_for_all_keys(string typeKey)
+    public void GetConfigSchema_is_empty_only_for_the_step_without_settings(string typeKey)
     {
         var registry = NodeRegistry.CreateDefault(NullLoggerFactory.Instance);
 
         IReadOnlyList<ConfigField> schema = registry.GetConfigSchema(typeKey);
 
         schema.Should().NotBeNull();
-        schema.Should().NotBeEmpty();
+        (schema.Count == 0).Should().Be(typeKey is "MetadataRemove");
     }
 
     [Fact]

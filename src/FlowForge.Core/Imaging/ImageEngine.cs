@@ -23,6 +23,8 @@ internal sealed class ImageEngine
     private const string ResolutionUnit = "resolution-unit";
     private const string ExifPreviewField = "jpeg-thumbnail-data";
     private const string XmpField = "xmp-data";
+    private const string ProfileField = "icc-profile-data";
+    private const string OrientationField = "orientation";
     private const string LibraryLine = "Picture library: {Message}";
     private static readonly string[] PhotoshopFields = ["iptc-data", "photoshop-data"];
 
@@ -116,6 +118,40 @@ internal sealed class ImageEngine
             },
             ct);
     }
+
+    /// <summary>
+    /// True when two files show the same: every pixel, the colour profile and which way up. Both are read whole.
+    /// </summary>
+    /// <exception cref="ImageRefusedException">One of them is damaged.</exception>
+    public bool ShowTheSame(SourcePicture one, SourcePicture other, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(one);
+        ArgumentNullException.ThrowIfNull(other);
+        ct.ThrowIfCancellationRequested();
+        return InLibrary(
+            () =>
+            {
+                using Image first = Load(one.Bytes, one.Header.Format);
+                using Image second = Load(other.Bytes, other.Header.Format);
+                if ((first.Width, first.Height, first.Bands, first.Format, first.Interpretation)
+                    != (second.Width, second.Height, second.Bands, second.Format, second.Interpretation)
+                    || Orientation(first) != Orientation(second)
+                    || !Profile(first).AsSpan().SequenceEqual(Profile(second)))
+                {
+                    return false;
+                }
+
+                using Image differs = first.NotEqual(second);
+                differs.SetProgress(new WorkReport(Watcher), ct);
+                return differs.Max() == 0;
+            },
+            ct);
+    }
+
+    private static int Orientation(Image image) =>
+        image.Contains(OrientationField) && Convert.ToInt32(image.Get(OrientationField), CultureInfo.InvariantCulture) is >= 2 and <= 8 and int turn ? turn : 1;
+
+    private static byte[] Profile(Image image) => image.Contains(ProfileField) ? (byte[])image.Get(ProfileField) : [];
 
     private static Image Load(byte[] bytes, ImageFormat format) => format switch
     {

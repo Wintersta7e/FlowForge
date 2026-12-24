@@ -141,7 +141,7 @@ internal sealed partial record OriginalsForecast(
     /// </summary>
     private static IEnumerable<string> LostResults(PipelineGraph graph, ExecutionResult live, Dictionary<string, byte[]> before, IReadOnlyList<string> gone, StringComparison spelling)
     {
-        bool picturesRewritten = graph.Nodes.Any(n => n.TypeKey.StartsWith("Image", StringComparison.Ordinal));
+        bool picturesRewritten = graph.Nodes.Any(n => n.TypeKey.StartsWith("Image", StringComparison.Ordinal) || n.TypeKey is "MetadataRemove");
         foreach (string original in gone)
         {
             FileJob[] jobs = [.. live.Jobs.Where(j => PathGuard.ResolvePath(j.OriginalPath).Equals(original, spelling))];

@@ -123,6 +123,7 @@ public static class PreviewPipelineRows
             .AddTransform("RenameAddAffix", new { prefix = "web_" })
             .AddTransform("ImageResize", new { width = 32 })
             .AddTransform("ImageCompress", new { quality = 80 })
+            .AddTransform("MetadataRemove", new { })
             .AddTransform("ImageConvert", new { format = "png" })
             .AddOutput("FolderOutput", new { path = Path.Combine(root, "output") })
             .Build();

@@ -99,6 +99,18 @@
                            Margin="18,14"
                            Foreground="{DynamicResource MwAsh}" />
 
+                <!-- A step without settings: what it leaves alone, in place of fields -->
+                <TextBlock Name="NothingToSet"
+                           IsVisible="{Binding Note, Converter={x:Static ObjectConverters.IsNotNull}}"
+                           Text="{Binding Note}"
+                           FontFamily="{DynamicResource MwSerif}"
+                           FontSize="17"
+                           LineHeight="26"
+                           TextWrapping="Wrap"
+                           VerticalAlignment="Top"
+                           Margin="18,14"
+                           Foreground="{DynamicResource MwAsh}" />
+
                 <!-- Fields list. The inset is the list's margin, not the ScrollViewer's padding:
                      the padding moved the cards right without narrowing them, past the inspector's edge. -->
                 <ScrollViewer IsVisible="{Binding HasSelection}">

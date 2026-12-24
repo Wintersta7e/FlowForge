@@ -37,13 +37,19 @@ public class StagingSpaceTests
 
     [Theory]
     [InlineData("ImageConvert", true)]
+    [InlineData("MetadataRemove", true)]
     [InlineData("RenameAddAffix", false)]
     public async Task Run_that_stages_nothing_neither_names_the_folder_nor_asks_for_room(string step, bool dryRun)
     {
         using var dir = new TempDirectory();
         CreatePhotos(dir, ("a.jpg", 1));
         int asked = 0;
-        NodeDefinition transform = string.Equals(step, "ImageConvert", StringComparison.Ordinal) ? Convert() : Rename();
+        NodeDefinition transform = step switch
+        {
+            "ImageConvert" => Convert(),
+            "MetadataRemove" => PipelineBuilder.Node(step, new { }),
+            _ => Rename(),
+        };
 
         ExecutionResult result = await RunAsync(
             dir,
@@ -58,6 +64,17 @@ public class StagingSpaceTests
         result.Succeeded.Should().Be(1);
         asked.Should().Be(0);
         _log.All.Should().NotContain(l => l.Text.Contains("staging", StringComparison.OrdinalIgnoreCase), Lines());
+    }
+
+    [Fact]
+    public async Task Copies_without_metadata_count_too()
+    {
+        using var dir = new TempDirectory();
+        CreatePhotos(dir, ("a.jpg", 2));
+
+        await RunAsync(dir, Linear(dir, PipelineBuilder.Node("MetadataRemove", new { })), free: _ => (2 * Megabyte) - 1);
+
+        _log.Warnings.Should().ContainSingle(Lines()).Which.Should().StartWith("This run may need up to 2 MB for working copies");
     }
 
     [Fact]
