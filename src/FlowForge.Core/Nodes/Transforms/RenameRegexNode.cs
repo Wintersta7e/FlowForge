@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 
 namespace FlowForge.Core.Nodes.Transforms;
 
-public class RenameRegexNode : ITransformNode
+public partial class RenameRegexNode : ITransformNode
 {
     private const string NoReplacement = "Rename (Regex): no replacement is set. Write the new text under Replacement ('replacement' in the pipeline file); an empty text removes what the pattern finds.";
     private const string NothingSet = "Rename (Regex): no regex pattern is set. Write what to look for under Regex Pattern ('pattern' in the pipeline file).";
@@ -21,6 +21,9 @@ public class RenameRegexNode : ITransformNode
     }
 
     public string TypeKey => "RenameRegex";
+
+    public bool MakesFolders => IsFullPath(_scope)
+        && (NameRules.HasSeparator(_replacement) || RepeatsPath().IsMatch(_replacement) || References().Count(_replacement) > 1);
 
     public static IReadOnlyList<ConfigField> ConfigSchema { get; } = new[]
     {
@@ -75,9 +78,32 @@ public class RenameRegexNode : ITransformNode
             _scope = scopeElement.GetString() ?? "filename";
         }
 
+        if (IsFullPath(_scope))
+        {
+            _replacement = NameRules.WithSeparator(_replacement, Path.DirectorySeparatorChar);
+        }
+        else if (NameRules.HasSeparator(_replacement))
+        {
+            throw new NodeConfigurationException(@"Rename (Regex): the replacement must not contain / or \ while Scope is filename. Set Scope to fullpath to make folders.");
+        }
+
         _logger.LogDebug("RenameRegex: configured with Pattern={Pattern}, Replacement={Replacement}, Scope={Scope}",
             _regex.ToString(), _replacement, _scope);
     }
+
+    /// <summary>Whether the settings, as the user typed them, make folders with a separator of their own.</summary>
+    internal static bool HasTypedFolders(IDictionary<string, JsonElement> config) =>
+        IsFullPath(SettingValue.Of(config, "scope") ?? string.Empty) && NameRules.HasSeparator(SettingValue.Of(config, "replacement") ?? string.Empty);
+
+    private static bool IsFullPath(string scope) => scope.Equals("fullpath", StringComparison.OrdinalIgnoreCase);
+
+    // Puts in more than was matched, with the separators in it.
+    [GeneratedRegex(@"(?<!\$)(?:\$\$)*\$[_`']", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex RepeatsPath();
+
+    // One of these puts back what was matched; a second one can repeat a separator in it.
+    [GeneratedRegex(@"(?<!\$)(?:\$\$)*\$[0-9{&+]", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex References();
 
     public Task<IEnumerable<FileJob>> TransformAsync(FileJob job, RunContext context, CancellationToken ct = default)
     {
@@ -86,9 +112,10 @@ public class RenameRegexNode : ITransformNode
         try
         {
             string oldName = job.FileName;
+            string directory = job.DirectoryName;
             string newPath;
 
-            if (_scope.Equals("fullpath", StringComparison.OrdinalIgnoreCase))
+            if (IsFullPath(_scope))
             {
                 newPath = _regex.Replace(job.CurrentPath, _replacement);
                 string originalDir = Path.GetDirectoryName(job.CurrentPath) ?? string.Empty;
@@ -106,30 +133,30 @@ public class RenameRegexNode : ITransformNode
                     job.ErrorMessage = $"RenameRegex: path traversal blocked — '{resolvedNew}' escapes source directory '{resolvedDir}'.";
                     return Task.FromResult<IEnumerable<FileJob>>(new[] { job });
                 }
+
+                // Both come from GetDirectoryName, which writes separators in one way.
+                string newDir = Path.GetDirectoryName(newPath) ?? string.Empty;
+                string folders = newDir.Length > originalDir.Length ? newDir[PathGuard.NormalizedRootPrefix(originalDir).Length..] : string.Empty;
+                newPath = NameRules.Check(originalDir, oldName, Path.Join(folders, Path.GetFileName(newPath)));
             }
             else
             {
-                string directory = job.DirectoryName;
                 string fileName = Path.GetFileName(job.CurrentPath);
                 string newFileName = _regex.Replace(fileName, _replacement);
 
-                // Reject path separators injected via replacement (filename scope should produce a filename, not a path)
-                if (newFileName.Contains(Path.DirectorySeparatorChar) ||
-                    newFileName.Contains(Path.AltDirectorySeparatorChar) ||
-                    newFileName.Contains("..", StringComparison.Ordinal))
+                if (newFileName.Contains("..", StringComparison.Ordinal))
                 {
                     job.Status = FileJobStatus.Failed;
                     job.ErrorMessage = $"RenameRegex: replacement produced a path-like filename '{newFileName}'. Use fullpath scope for directory changes.";
                     return Task.FromResult<IEnumerable<FileJob>>(new[] { job });
                 }
 
-                newPath = Path.Combine(directory, newFileName);
-                PathGuard.EnsureWithinDirectory(newPath, directory);
+                newPath = NameRules.Check(directory, oldName, newFileName);
             }
 
             // The rename is logical: only the name changes; the output resolves name clashes.
             job.CurrentPath = newPath;
-            job.NodeLog.Add($"RenameRegex: '{oldName}' → '{job.FileName}'");
+            job.NodeLog.Add($"RenameRegex: '{oldName}' → '{Path.GetRelativePath(directory, newPath)}'");
 
             IEnumerable<FileJob> result = new[] { job };
             return Task.FromResult(result);

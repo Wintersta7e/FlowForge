@@ -37,6 +37,26 @@ public class LineageCounterTests
         lineages.Complete(undelivered).MovedOriginals.Should().Equal(job.OriginalPath);
     }
 
+    /// <summary>The original stays, so its result does not take its place: no run saves a file under its name.</summary>
+    [Fact]
+    public async Task Dry_run_result_that_cannot_take_its_originals_place_is_not_said_to_be_saved_there()
+    {
+        using var dir = new TempDirectory();
+        string path = Path.Combine(dir.Path, "a.png");
+        await File.WriteAllTextAsync(path, "x");
+        var lineages = new LineageCounter(new DestinationRegistry(dryRun: true), dryRun: true);
+        var job = new FileJob { OriginalPath = path, CurrentPath = path, KeepsOriginal = KeepReason.Claimed };
+        var failed = new FileJob { OriginalPath = path, Status = FileJobStatus.Failed };
+        lineages.AddOriginal(job);
+        lineages.Branch(job, failed);
+        lineages.Complete(failed);
+        var claim = new DestinationClaim(path, ClaimKind.MayReplace, BackupPath: null);
+
+        new InputReplacements([new Delivery(job, new RefusingOutputNode(), claim)], lineages).Settle(_ => { });
+
+        job.KeepsOriginal.Should().Be(KeepReason.NotReplaced);
+    }
+
     [Fact]
     public async Task Failure_of_the_first_branch_to_end_keeps_the_original_when_the_last_succeeds()
     {

@@ -34,6 +34,12 @@ internal sealed class CliProgressReporter(TextWriter status, TextWriter error, b
                     status.WriteLine();
                     break;
 
+                // The detailed output has the same line from the log.
+                case FilesLeftOut leftOut when !verbose:
+                    status.WriteLine();
+                    status.Write(leftOut.Message);
+                    break;
+
                 case FileProcessed { Job: var job }:
                     PrintFileResult(job);
                     break;

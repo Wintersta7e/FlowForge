@@ -387,7 +387,7 @@ public partial class SecondRunTests
             foreach (string source in sources)
             {
                 using RunContext context = TestRunContext.Live();
-                var job = new FileJob { OriginalPath = source, ContentPath = source, CurrentPath = $"r{round}.txt" };
+                var job = new FileJob { OriginalPath = source, ContentPath = source, CurrentPath = Path.Combine(dir.Path, $"r{round}.txt") };
                 DestinationClaim? claim = await node.ClaimDestinationAsync(job, context);
                 deliveries.Add(Task.Factory.StartNew(
                     async () =>

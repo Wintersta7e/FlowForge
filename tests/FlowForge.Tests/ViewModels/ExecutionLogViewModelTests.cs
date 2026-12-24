@@ -26,6 +26,16 @@ public class ExecutionLogViewModelTests
     }
 
     [Fact]
+    public void Files_left_out_and_a_full_staging_drive_are_both_said()
+    {
+        _vm.ReportProgressEvent(new FilesLeftOut(1));
+        _vm.RoomWarning.Should().Be("1 file in the output folder was left out.");
+
+        _vm.ReportProgressEvent(new StagingRoomShort("No room."));
+        _vm.RoomWarning.Should().Be("1 file in the output folder was left out.\nNo room.");
+    }
+
+    [Fact]
     public void ReportProgressEvent_FilesDiscovered_UpdatesCount()
     {
         _vm.ReportProgressEvent(new PhaseChanged(ExecutionPhase.Enumerating));

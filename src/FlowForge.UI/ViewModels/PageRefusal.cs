@@ -1,4 +1,5 @@
 using FlowForge.Core.Nodes.Base;
+using FlowForge.Core.Nodes.Transforms;
 
 namespace FlowForge.UI.ViewModels;
 
@@ -28,11 +29,11 @@ internal static class PageRefusal
         ("ImageCompress", "quality") => "Write a number from 1 to 100.",
         ("RenamePattern", "pattern") => isEmpty
             ? $"Write the new name, for example {field!.Placeholder}."
-            : "The date in the new name cannot be read. Write it like {date:yyyy-MM-dd}.",
+            : RenamePatternNode.WhyRefused(answer!) ?? "The date in the new name cannot be read. Write it like {date:yyyy-MM-dd}.",
         ("RenameRegex", "pattern") => isEmpty
             ? "Write the text to look for."
             : @"This text to look for cannot be read. Letters and digits always work; put \ before any other sign.",
-        ("RenameRegex", "replacement") => "Write the text to put in its place.",
+        ("RenameRegex", "replacement") => NameRules.HasSeparator(answer ?? string.Empty) ? "Leave out slashes." : "Write the text to put in its place.",
         ("RenameAddAffix", "prefix" or "suffix") => isEmpty
             ? "Write the text to add to each name."
             : "Leave out slashes and double dots.",

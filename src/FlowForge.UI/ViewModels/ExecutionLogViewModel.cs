@@ -60,7 +60,7 @@ public partial class ExecutionLogViewModel : ViewModelBase
     [ObservableProperty]
     private string? _refusal;
 
-    // That the staging drive may be too small for the run on show; stays until the log is emptied.
+    // What the run on show says beside its results: files left out, a staging drive that may be too small. Stays until the log is emptied.
     [ObservableProperty]
     private string? _roomWarning;
 
@@ -323,7 +323,11 @@ public partial class ExecutionLogViewModel : ViewModelBase
                 break;
 
             case StagingRoomShort roomShort:
-                RoomWarning = roomShort.Message;
+                AddNote(roomShort.Message);
+                break;
+
+            case FilesLeftOut leftOut:
+                AddNote(leftOut.Message);
                 break;
 
             case StageProgress stage:
@@ -416,4 +420,6 @@ public partial class ExecutionLogViewModel : ViewModelBase
             ThroughputRate = $"{rate:F1} files/sec";
         }
     }
+
+    private void AddNote(string note) => RoomWarning = RoomWarning is null ? note : $"{RoomWarning}\n{note}";
 }

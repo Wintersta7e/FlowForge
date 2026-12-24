@@ -40,7 +40,7 @@ public class ClashedNamesSecondRunTests
         FileJob job = forecast.Live.Jobs.Should().ContainSingle().Subject;
         job.AlreadyThere.Should().BeTrue(job.ErrorMessage);
         job.FileName.Should().Be(result);
-        job.NodeLog.Should().NotContain(line => line.Contains("already delivered in this run", StringComparison.Ordinal));
+        job.NodeLog.Should().NotContain(line => line.Contains("already taken", StringComparison.Ordinal));
         if (string.Equals(mode, "move", StringComparison.Ordinal))
         {
             forecast.Said.Values.Should().Equal(overwrite ? OriginalsForecast.Undecided : OriginalsForecast.Keep);

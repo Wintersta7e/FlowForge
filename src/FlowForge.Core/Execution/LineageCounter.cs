@@ -18,7 +18,7 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
     private readonly Dictionary<Guid, Discovery> _discoveryOf = [];
 
     /// <summary>
-    /// Keyed by the path resolved through links, so two paths to one file share an original. Paths that differ only in
+    /// Keyed by the one form of the path (<see cref="FolderMap"/>), so two paths to one file share an original. Paths that differ only in
     /// case share a key, not an original: the disk tells whether they are one file.
     /// </summary>
     private readonly Dictionary<string, List<Original>> _originals = new(StringComparer.OrdinalIgnoreCase);
@@ -36,7 +36,7 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
     public long? AddOriginal(FileJob job, bool moveAhead = false)
     {
         string path = job.OriginalPath;
-        string? resolved = PathGuard.TryResolvePath(path);
+        string? resolved = destinations.Folders.TryResolve(path);
         FileStamp? stamp = TryStamp(path);
         lock (_lock)
         {
@@ -110,7 +110,7 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
     /// </summary>
     public Original? OriginalNamed(string path)
     {
-        string? resolved = PathGuard.TryResolvePath(path);
+        string? resolved = destinations.Folders.TryResolve(path);
         lock (_lock)
         {
             Original? found = resolved is not null && _originals.TryGetValue(resolved, out List<Original>? variants)

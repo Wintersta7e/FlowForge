@@ -203,28 +203,13 @@ public class RenamePatternNodeTests
     }
 
     [Fact]
-    public async Task TransformAsync_path_traversal_blocked()
+    public void Pattern_that_leads_out_of_the_folder_is_refused()
     {
-        // A rename pattern that encodes '..' segments tries to escape the
-        // job's containing directory and write outside it. PathGuard should
-        // reject before any File.Move happens.
-        using var dir = new TempDirectory();
-        dir.CreateFiles("photo.jpg");
-
-        string filePath = Path.Combine(dir.Path, "photo.jpg");
         var node = new RenamePatternNode(NullLogger<RenamePatternNode>.Instance);
-        node.Configure(MakeConfig("../../{name}{ext}"));
 
-        var job = new FileJob
-        {
-            OriginalPath = filePath,
-            CurrentPath = filePath,
-            ContentPath = filePath
-        };
+        Action act = () => node.Configure(MakeConfig("../../{name}{ext}"));
 
-        Func<Task> act = () => node.TransformAsync(job, TestRunContext.Live());
-        await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*Path traversal blocked*");
+        act.Should().Throw<NodeConfigurationException>().WithMessage("*cannot be named \"..\"*");
     }
 
     [Fact]

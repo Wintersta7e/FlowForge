@@ -14,4 +14,7 @@ public enum GraphIssueKind
 
     /// <summary>A step refuses its own settings; reported by <see cref="NodeConfigCheck"/>, not by the graph check.</summary>
     NodeNotConfigured,
+
+    /// <summary>The next run would read what this one saves; reported by <see cref="FolderPatternCheck"/>.</summary>
+    ResultsReadAgain,
 }

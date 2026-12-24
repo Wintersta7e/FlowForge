@@ -46,7 +46,7 @@ internal static class HardLink
     }
 
     /// <summary>The form of a path Windows takes at any length; .NET does the same for its own calls.</summary>
-    private static string AnyLength(string path)
+    internal static string AnyLength(string path)
     {
         string full = Path.GetFullPath(path);
         return full.StartsWith(@"\\?\", StringComparison.Ordinal) || full.StartsWith(@"\\.\", StringComparison.Ordinal) ? full

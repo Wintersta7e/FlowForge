@@ -41,12 +41,12 @@ public class RenameAddAffixNode : ITransformNode
             _suffix = suffixElement.GetString() ?? string.Empty;
         }
 
-        if (_prefix.Contains(Path.DirectorySeparatorChar) || _prefix.Contains(Path.AltDirectorySeparatorChar) || _prefix.Contains("..", StringComparison.Ordinal))
+        if (NameRules.HasSeparator(_prefix) || _prefix.Contains("..", StringComparison.Ordinal))
         {
             throw new NodeConfigurationException("Rename (Add Affix): 'prefix' must not contain path separators or '..' sequences.");
         }
 
-        if (_suffix.Contains(Path.DirectorySeparatorChar) || _suffix.Contains(Path.AltDirectorySeparatorChar) || _suffix.Contains("..", StringComparison.Ordinal))
+        if (NameRules.HasSeparator(_suffix) || _suffix.Contains("..", StringComparison.Ordinal))
         {
             throw new NodeConfigurationException("Rename (Add Affix): 'suffix' must not contain path separators or '..' sequences.");
         }
@@ -69,13 +69,11 @@ public class RenameAddAffixNode : ITransformNode
         string extension = Path.GetExtension(job.CurrentPath);
 
         string newFileName = $"{_prefix}{nameWithoutExt}{_suffix}{extension}";
-        string newPath = Path.Combine(directory, newFileName);
-
-        PathGuard.EnsureWithinDirectory(newPath, directory);
+        string newPath = NameRules.Check(directory, oldName, newFileName);
 
         // The rename is logical: only the name changes; the output resolves name clashes.
         job.CurrentPath = newPath;
-        job.NodeLog.Add($"RenameAddAffix: '{oldName}' → '{newFileName}'");
+        job.NodeLog.Add($"RenameAddAffix: '{oldName}' → '{Path.GetFileName(newPath)}'");
 
         IEnumerable<FileJob> result = new[] { job };
         return Task.FromResult(result);

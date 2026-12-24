@@ -32,9 +32,9 @@ public sealed class RunContext : IDisposable
 
     /// <summary>
     /// A context whose claims open the two files they compare with <paramref name="openForComparing"/>, and which tells
-    /// <paramref name="logger"/> about its staging folder.
+    /// <paramref name="logger"/> about its staging folder. <paramref name="folders"/> tells which paths are one folder.
     /// </summary>
-    internal RunContext(bool dryRun, string? stagingRoot, Func<string, Stream> openForComparing, ILogger? logger = null)
+    internal RunContext(bool dryRun, string? stagingRoot, Func<string, Stream> openForComparing, ILogger? logger = null, FolderMap? folders = null)
     {
         if (stagingRoot is not null && !Path.IsPathFullyQualified(stagingRoot))
         {
@@ -45,7 +45,7 @@ public sealed class RunContext : IDisposable
         DryRun = dryRun;
         StagingRoot = stagingRoot;
         RunId = Guid.NewGuid().ToString("N");
-        Destinations = new DestinationRegistry(dryRun, openForComparing);
+        Destinations = new DestinationRegistry(dryRun, openForComparing) { Folders = folders ?? new FolderMap() };
         Lineages = new LineageCounter(Destinations, dryRun);
     }
 
