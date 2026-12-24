@@ -27,7 +27,10 @@ public partial class DryRunPreviewTests
 
         var before = TreeSnapshot.Take(root);
         PipelineGraph dryGraph = await LoadReplacingAsync(row, root);
-        ExecutionResult dry = await CreateRunner(dir.StagingRoot).RunAsync(dryGraph, dryRun: true);
+
+        // Without its dates a row that names files by them has no names to compare.
+        bool namesByDate = Mentions(dryGraph, "{taken");
+        ExecutionResult dry = await CreateRunner(dir.StagingRoot).RunAsync(dryGraph, dryRun: true, readDates: namesByDate, progress: null, CancellationToken.None);
         TreeSnapshot.AssertUnchanged(before, TreeSnapshot.Take(root), _output, row);
         ExecutionResult live = await CreateRunner(dir.StagingRoot).RunAsync(await LoadReplacingAsync(row, root));
 
@@ -72,8 +75,10 @@ public partial class DryRunPreviewTests
 
         // A dry run reads no tags, so a row naming files by metadata may compare nothing if it marks each job;
         // any other row must compare, or a regression marking every job unresolved would pass it unnoticed.
-        bool namesByMetadata = dryGraph.Nodes.Any(n => n.Config.Values.Any(v => v.GetRawText().Contains("{meta:", StringComparison.Ordinal)));
-        (namesByMetadata ? compared + unresolved : compared).Should().BePositive("the row must preview at least one job");
+        (Mentions(dryGraph, "{meta:") ? compared + unresolved : compared).Should().BePositive("the row must preview at least one job");
+
+        static bool Mentions(PipelineGraph graph, string part) =>
+            graph.Nodes.Any(n => n.Config.Values.Any(v => v.GetRawText().Contains(part, StringComparison.Ordinal)));
     }
 
     [Fact]

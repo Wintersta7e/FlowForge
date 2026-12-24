@@ -4,8 +4,6 @@ namespace FlowForge.Core.Pipeline.Templates;
 
 public static class PipelineTemplateLibrary
 {
-    private static readonly string[] PhotoImportMetadataKeys = ["EXIF:DateTaken"];
-
     /// <summary>Every template; those with a card come first, in the order of the cards.</summary>
     public static IReadOnlyList<PipelineTemplate> Templates { get; } = new[]
     {
@@ -123,24 +121,24 @@ public static class PipelineTemplateLibrary
         PipelineGraph graph = BuildLinearGraph(
             "Photo Import — Rename by EXIF Date",
             Node("FolderInput", new { path = "", recursive = true, filter = "*.jpg;*.jpeg;*.png;*.heic" }),
-            Node("MetadataExtract", new { keys = PhotoImportMetadataKeys }),
-            Node("RenamePattern", new { pattern = "{meta:EXIF:DateTaken}_{name}{ext}" }),
+            Node("RenamePattern", new { pattern = "{taken:yyyy/MM}/{taken:yyyy-MM-dd_HH-mm-ss}_{name}{ext}", dateTakenFallback = "modified" }),
             Node("FolderOutput", new { path = "", mode = "copy" })
         );
         graph.Page = new PipelinePage(
             "Photo Import",
-            "Copies every photo and puts the date it was taken in front of its name.",
+            "Copies every photo into folders by month and puts the date it was taken in front of its name.",
             [
                 From(graph.Nodes[0]),
-                To(graph.Nodes[3]),
-                new PageQuestion("New name", "{meta:EXIF:DateTaken} is the date taken, {name} the old name, {ext} its ending", [new(graph.Nodes[2].Id, "pattern")]),
+                To(graph.Nodes[2]),
+                new PageQuestion("Folders and names", "{taken:yyyy-MM-dd} is the date taken, {name} the old name, {ext} its ending. A / starts a folder.", [new(graph.Nodes[1].Id, "pattern")]),
+                new PageQuestion("Photos without a date taken", "modified: use the day the file was last changed. fail: leave the photo where it is and say so.", [new(graph.Nodes[1].Id, "dateTakenFallback")]),
             ]);
 
         return new PipelineTemplate(
             "photo-import-by-date",
             "Photo Import — Rename by EXIF Date",
             "Photo Import",
-            "Prefixes each photo's name with its EXIF date taken.",
+            "Files photos into a folder for each month, with the date taken in front of each name.",
             graph);
     }
 
@@ -172,19 +170,25 @@ public static class PipelineTemplateLibrary
 
     private static PipelineTemplate ImageWebExport()
     {
+        // About the step and not about the result, so it stays true when the step is taken out.
+        const string description = "Copies every JPEG and PNG photo as a WebP file in a size fit for a web page. The step Remove Metadata takes out "
+            + "author and copyright too. To keep them, and the location with them, delete that step and connect the two beside it.";
+
+        NodeDefinition output = Node("FolderOutput", new { path = "", mode = "copy" });
         PipelineGraph graph = BuildLinearGraph(
             "Image Web Export (Resize + Convert to WebP)",
             Node("FolderInput", new { path = "", filter = "*.jpg;*.jpeg;*.png" }),
             Node("ImageResize", new { width = 1920, mode = "max" }),
             Node("ImageConvert", new { format = "webp" }),
-            Node("FolderOutput", new { path = "", mode = "copy" })
+            Node("MetadataRemove", new { }),
+            output
         );
         graph.Page = new PipelinePage(
             "Web Export",
-            "Copies every JPEG and PNG photo as a WebP file in a size fit for a web page.",
+            description,
             [
                 From(graph.Nodes[0]),
-                To(graph.Nodes[3]),
+                To(output),
                 new PageQuestion("Width", "px, at most", [new(graph.Nodes[1].Id, "width")]),
             ]);
 
@@ -192,7 +196,7 @@ public static class PipelineTemplateLibrary
             "image-web-export",
             "Image Web Export (Resize + Convert to WebP)",
             "Web Export",
-            "Resizes images to 1920 px wide and converts them to WebP.",
+            "Photos as WebP, at most 1920 px wide, without the location and camera data stored in the photo.",
             graph);
     }
 

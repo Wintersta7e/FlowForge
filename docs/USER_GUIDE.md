@@ -474,8 +474,8 @@ FlowForge includes these pipeline templates:
 | Template | Nodes |
 |---|---|
 | Several versions (full size, web size, thumbnails) | Folder Input → Folder Output<br>Folder Input → Image Resize → Image Compress → Folder Output<br>Folder Input → Image Resize → Folder Output |
-| Image Web Export (Resize + Convert to WebP) | Folder Input → Image Resize → Image Convert → Folder Output |
-| Photo Import — Rename by EXIF Date | Folder Input → Metadata Extract → Rename (Pattern) → Folder Output |
+| Image Web Export (Resize + Convert to WebP) | Folder Input → Image Resize → Image Convert → Remove Metadata → Folder Output |
+| Photo Import — Rename by EXIF Date | Folder Input → Rename (Pattern) → Folder Output |
 | Batch Sequential Rename | Folder Input → Rename (Pattern) → Folder Output |
 | Bulk Image Compress | Folder Input → Image Compress → Folder Output |
 <!-- /templates -->

@@ -41,10 +41,19 @@
       }
     },
     {
+      "id": "7c1f0f57-9a3e-4f0c-8f57-2b6c4d1e9a83",
+      "typeKey": "MetadataRemove",
+      "position": {
+        "x": 850,
+        "y": 200
+      },
+      "config": {}
+    },
+    {
       "id": "d2aa102c-ba8a-4e04-a520-124bfce03c90",
       "typeKey": "FolderOutput",
       "position": {
-        "x": 850,
+        "x": 1100,
         "y": 200
       },
       "config": {
@@ -68,6 +77,12 @@
     },
     {
       "fromNode": "be0d22b9-ee9f-43c1-8f2a-f71475cd324e",
+      "fromPin": "out",
+      "toNode": "7c1f0f57-9a3e-4f0c-8f57-2b6c4d1e9a83",
+      "toPin": "in"
+    },
+    {
+      "fromNode": "7c1f0f57-9a3e-4f0c-8f57-2b6c4d1e9a83",
       "fromPin": "out",
       "toNode": "d2aa102c-ba8a-4e04-a520-124bfce03c90",
       "toPin": "in"
