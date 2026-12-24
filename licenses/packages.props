@@ -83,6 +83,12 @@
                     Packages="XmpCore"
                     Source="https://web.archive.org/web/20160116104103id_/http://www.adobe.com/devnet/xmp/library/eula-xmp-library-java.html"
                     Sha256="0f995e23825b96db50b88882cd4b7ea8063895fe6066801925a3a736de12e664" />
+    <!-- Microsoft's page about .NET on Windows puts coreclr.dll and Microsoft.DiaSymReader.Native under these terms, while the
+         package says MIT for all it holds. So this text goes along although the package brings a licence. -->
+    <PackageTerms Include="packages/Microsoft.NETCore.App.Runtime/dotnet_library_license.htm"
+                  Packages="Microsoft.NETCore.App.Runtime.win-arm64;Microsoft.NETCore.App.Runtime.win-x64;Microsoft.NETCore.App.Runtime.win-x86"
+                  Source="https://dotnet.microsoft.com/en-us/dotnet_library_license.htm"
+                  Sha256="0f69be2c8ac44c3980047664c3347ff22cba5842dc9d8b0a88a4f0914645a780" />
   </ItemGroup>
 
 </Project>

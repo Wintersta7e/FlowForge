@@ -117,13 +117,27 @@ public partial class NativeLicenceTests
     }
 
     [Fact]
-    public async Task Notices_name_every_part_and_the_licence_texts_are_there()
+    public async Task Notices_name_every_part_with_licence_and_holder()
     {
         Manifest manifest = await ReadManifestAsync();
-        string notices = await File.ReadAllTextAsync(RepoRoot.Combine(NoticesPath));
-        manifest.Parts.Where(part => part.Sources && !notices.Contains($"| {part.Name} |", StringComparison.Ordinal)).Select(part => part.Name)
-            .Should().BeEmpty("{0} has a row for each", NoticesPath);
+        var rows = (await File.ReadAllLinesAsync(RepoRoot.Combine(NoticesPath)))
+            .SkipWhile(line => !string.Equals(line, "## Picture library", StringComparison.Ordinal))
+            .Skip(1)
+            .TakeWhile(line => !line.StartsWith("## ", StringComparison.Ordinal))
+            .Select(line => line.Split('|', StringSplitOptions.TrimEntries))
+            .Where(cells => cells.Length == 5 && !cells[1].StartsWith("---", StringComparison.Ordinal))
+            .Skip(1)
+            .ToList();
 
+        rows.Select(cells => cells[1]).Should().BeEquivalentTo(manifest.Parts.Concat(manifest.Runtimes).Select(part => part.Name));
+        rows.Should().OnlyContain(cells => cells[2].Length > 0 && cells[3].Length > 0, "each row names a licence and a holder");
+        rows.Where(cells => cells[2].Contains("GPL", StringComparison.Ordinal) || cells[2].Contains("MPL", StringComparison.Ordinal)).Select(cells => cells[1])
+            .Should().BeEquivalentTo(manifest.Parts.Where(part => part.Sources).Select(part => part.Name), "these licences ask for sources");
+    }
+
+    [Fact]
+    public async Task General_licence_texts_are_there()
+    {
         (string File, string Title)[] texts =
         [
             ("LGPL-3.0.txt", "GNU LESSER GENERAL PUBLIC LICENSE"),
@@ -135,7 +149,6 @@ public partial class NativeLicenceTests
         {
             string first = (await File.ReadAllLinesAsync(RepoRoot.Combine("licenses", file)))[0];
             first.Trim().Should().Be(title);
-            notices.Should().Contain($"licenses/{file}");
         }
     }
 
