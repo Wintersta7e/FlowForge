@@ -29,7 +29,7 @@ internal static class PageRefusal
         ("ImageCompress", "quality") => "Write a number from 1 to 100.",
         ("RenamePattern", "pattern") => isEmpty
             ? $"Write the new name, for example {field!.Placeholder}."
-            : RenamePatternNode.WhyRefused(answer!) ?? "The date in the new name cannot be read. Write it like {date:yyyy-MM-dd}.",
+            : RenamePatternNode.WhyRefused(answer!) ?? InGeneral(field, answer, isEmpty),
         ("RenameRegex", "pattern") => isEmpty
             ? "Write the text to look for."
             : @"This text to look for cannot be read. Letters and digits always work; put \ before any other sign.",

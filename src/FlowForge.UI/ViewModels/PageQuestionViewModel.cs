@@ -114,8 +114,10 @@ public sealed partial class PageQuestionViewModel : ViewModelBase
         }
 
         PageTarget refused = _question.Targets.First(target => target.Node == refusal.NodeId);
-        return PageRefusal.For(refusal.TypeKey ?? string.Empty, FieldOf(refused), ShownText(refused));
+        return SentenceFor(refusal, refused);
     }
+
+    private string SentenceFor(GraphIssue refusal, PageTarget target) => PageRefusal.For(refusal.TypeKey ?? string.Empty, FieldOf(target), ShownText(target));
 
     // Whether the refusal is about a setting this question asks for.
     private bool IsAbout(GraphIssue refusal)
@@ -131,9 +133,9 @@ public sealed partial class PageQuestionViewModel : ViewModelBase
             return targets.Exists(target => string.Equals(target.Key, "path", StringComparison.Ordinal));
         }
 
-        // A node names the setting it refuses, or quotes the part of it that it could not read.
+        // A node names the setting it refuses, says of it what this page says, or quotes the part of it that it could not read.
         string[] words = refusal.Message.Split([' ', '\'', '.', ',', ':', '(', ')'], StringSplitOptions.RemoveEmptyEntries);
-        if (targets.Exists(target => words.Contains(target.Key, StringComparer.Ordinal)))
+        if (targets.Exists(target => words.Contains(target.Key, StringComparer.Ordinal) || refusal.Message.EndsWith($": {SentenceFor(refusal, target)}", StringComparison.Ordinal)))
         {
             return true;
         }

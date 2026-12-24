@@ -324,4 +324,91 @@ public class MetadataExtractNodeTests
             .WhoseValue.Should().Be(new FileInfo(filePath).Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
         resultJob.Metadata.Should().NotContainKey("EXIF:DateTaken", "a dry run opens no file content");
     }
+
+    // A camera may write any character into its tags; the same file must give the same name everywhere.
+    [Fact]
+    public async Task Tag_becomes_text_every_system_takes_in_a_name()
+    {
+        using var dir = new TempDirectory();
+        string photo = Path.Combine(dir.Path, "photo.jpg");
+        TestFileFactory.CreateTaggedImage(photo, 8, 8, camera: "A/B:C\\D|\"E\"<F>?*\u0001 ", dateTaken: "2024:05:06 07:08:09");
+
+        FileJob job = await ReadAsync(photo, "EXIF:CameraModel", "EXIF:DateTaken");
+
+        job.Metadata["EXIF:CameraModel"].Should().Be("A_B_C_D__E__F____");
+        job.Metadata["EXIF:DateTaken"].Should().Be("2024_05_06 07_08_09");
+    }
+
+    [Theory]
+    [InlineData("de-DE")]
+    [InlineData("")]
+    public async Task Number_in_a_tag_is_written_the_same_in_every_language(string language)
+    {
+        using var dir = new TempDirectory();
+        string focal = Path.Combine(dir.Path, "photo.jpg");
+        TestFileFactory.CreateTestImage(focal, 8, 8);
+        byte[] picture = await File.ReadAllBytesAsync(focal);
+
+        // A directory that points to that of the exposure, whose one entry is a focal length of 42/10.
+        byte[] exif =
+        [
+            .. "Exif\0\0II*\0"u8, 8, 0, 0, 0,
+            1, 0, 0x69, 0x87, 4, 0, 1, 0, 0, 0, 26, 0, 0, 0, 0, 0, 0, 0,
+            1, 0, 0x0A, 0x92, 5, 0, 1, 0, 0, 0, 44, 0, 0, 0, 0, 0, 0, 0,
+            42, 0, 0, 0, 10, 0, 0, 0,
+        ];
+        await File.WriteAllBytesAsync(focal, [.. picture[..2], 0xFF, 0xE1, 0, (byte)(exif.Length + 2), .. exif, .. picture[2..]]);
+        System.Globalization.CultureInfo before = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo(language);
+
+            FileJob located = await ReadAsync(TestFileFactory.ImageFixturePath("photo-tagged.jpg"), "EXIF:GPS");
+            FileJob close = await ReadAsync(focal, "EXIF:FocalLength");
+
+            located.Metadata["EXIF:GPS"].Should().Be("10.500000,-130.250000");
+            close.Metadata["EXIF:FocalLength"].Should().Be("4.2 mm");
+            System.Globalization.CultureInfo.CurrentCulture.Name.Should().Be(language, "the rest of the app keeps its own");
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = before;
+        }
+    }
+
+    [Theory]
+    [InlineData("http://ns.adobe.com/xap/1.0/\0<not xml")]
+    [InlineData("http://ns.adobe.com/xmp/extension/\00123456789ABCDEF0123456789ABCDEF\0\0\0\u0008\0\0\0\0<not xml")]
+    public async Task Xmp_block_that_cannot_be_read_costs_only_its_own_tags(string block)
+    {
+        using var dir = new TempDirectory();
+        string photo = Path.Combine(dir.Path, "photo.jpg");
+        TestFileFactory.CreateTaggedImage(photo, 8, 8, camera: "Plain", dateTaken: "2024:05:06 07:08:09");
+        byte[] picture = await File.ReadAllBytesAsync(photo);
+        byte[] xmp = System.Text.Encoding.Latin1.GetBytes(block);
+        await File.WriteAllBytesAsync(photo, [.. picture[..2], 0xFF, 0xE1, 0, (byte)(xmp.Length + 2), .. xmp, .. picture[2..]]);
+
+        FileJob job = await ReadAsync(photo, "EXIF:CameraModel", "EXIF:DateTaken", "File:SizeBytes", "EXIF:File Name", "EXIF:Detected File Type Name");
+
+        job.Metadata["EXIF:CameraModel"].Should().Be("Plain");
+        job.Metadata["EXIF:DateTaken"].Should().Be("2024_05_06 07_08_09");
+        job.Metadata["EXIF:File Name"].Should().Be("photo.jpg");
+        job.Metadata["EXIF:Detected File Type Name"].Should().Be("JPEG");
+        job.NodeLog.Should().ContainSingle(line => line == "MetadataExtract: WARNING — the XMP data of 'photo.jpg' could not be read; the other tags were");
+    }
+
+    [Fact]
+    public async Task Photo_with_readable_xmp_says_nothing_of_it()
+    {
+        FileJob job = await ReadAsync(TestFileFactory.ImageFixturePath("photo-tagged.jpg"), "EXIF:GPS");
+
+        job.NodeLog.Should().NotContain(line => line.Contains("XMP", StringComparison.Ordinal));
+    }
+
+    private static async Task<FileJob> ReadAsync(string photo, params string[] keys)
+    {
+        var node = new MetadataExtractNode(NullLogger<MetadataExtractNode>.Instance);
+        node.Configure(MakeConfig(new { keys }));
+        return (await node.TransformAsync(new FileJob { OriginalPath = photo, CurrentPath = photo, ContentPath = photo }, TestRunContext.Live())).Single();
+    }
 }

@@ -5,7 +5,12 @@ using FlowForge.Core.Models;
 using FlowForge.Core.Nodes.Base;
 using MetadataExtractor;
 using MetadataExtractor.Formats.Exif;
+using MetadataExtractor.Formats.FileType;
+using MetadataExtractor.Formats.Jpeg;
+using MetadataExtractor.Formats.Xmp;
+using MetadataExtractor.Util;
 using Microsoft.Extensions.Logging;
+using XmpCore;
 
 namespace FlowForge.Core.Nodes.Transforms;
 
@@ -79,12 +84,12 @@ public class MetadataExtractNode : ITransformNode
         IReadOnlyList<MetadataExtractor.Directory>? exifDirectories = null;
         if (hasExifKeys)
         {
-            exifDirectories = ReadExifDirectories(job.ContentPath);
+            exifDirectories = ReadExifDirectories(job);
         }
 
         foreach (string key in _keys)
         {
-            string? value = ExtractValue(key, job.ContentPath, exifDirectories);
+            string? value = ExtractValue(key, job, exifDirectories);
             if (value != null)
             {
                 job.Metadata[key] = value;
@@ -102,49 +107,54 @@ public class MetadataExtractNode : ITransformNode
 
     /// <summary>
     /// A dry run opens no file content, so it reads only the <c>File:</c> keys, from a stat. A marked job's
-    /// content was not rewritten as the real run would, so its keys are not read and its preview is unresolved.
+    /// content was not rewritten as the real run would, so its size is not read and its preview is unresolved.
     /// </summary>
     private void ReadFileKeysOnly(FileJob job)
     {
-        string[] fileKeys = _keys.Where(k => k.StartsWith("File:", StringComparison.OrdinalIgnoreCase)).ToArray();
-        if (job.PreviewMarker is not null)
+        bool sizeUnknown = job.PreviewMarker is not null;
+        foreach (string key in _keys.Where(k => k.StartsWith("File:", StringComparison.OrdinalIgnoreCase)))
         {
-            if (fileKeys.Length > 0)
+            if (sizeUnknown && key.Equals("File:SizeBytes", StringComparison.OrdinalIgnoreCase))
             {
                 job.PreviewMarker = PreviewMarker.Unresolved;
             }
-        }
-        else
-        {
-            foreach (string key in fileKeys)
+            else if (ExtractFileMetadata(key, job) is { } value)
             {
-                if (ExtractFileMetadata(key, job.ContentPath) is { } value)
-                {
-                    job.Metadata[key] = value;
-                }
+                job.Metadata[key] = value;
             }
         }
 
         job.NodeLog.Add($"MetadataExtract: read {job.Metadata.Count} file keys, no file content [dry-run]");
     }
 
-    private static string? ExtractValue(string key, string filePath, IReadOnlyList<MetadataExtractor.Directory>? exifDirectories)
+    private static string? ExtractValue(string key, FileJob job, IReadOnlyList<MetadataExtractor.Directory>? exifDirectories)
     {
         if (key.StartsWith("File:", StringComparison.OrdinalIgnoreCase))
         {
-            return ExtractFileMetadata(key, filePath);
+            return ExtractFileMetadata(key, job);
         }
 
         if (key.StartsWith("EXIF:", StringComparison.OrdinalIgnoreCase) && exifDirectories != null)
         {
-            return ExtractExifFromDirectories(key, exifDirectories);
+            // Numbers in a tag are written the way of the current language, and a name must not depend on that.
+            CultureInfo language = CultureInfo.CurrentCulture;
+            CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+            try
+            {
+                return ExtractExifFromDirectories(key, exifDirectories);
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = language;
+            }
         }
 
         return null;
     }
 
-    private IReadOnlyList<MetadataExtractor.Directory>? ReadExifDirectories(string filePath)
+    private IReadOnlyList<MetadataExtractor.Directory>? ReadExifDirectories(FileJob job)
     {
+        string filePath = job.ContentPath;
         if (!File.Exists(filePath))
         {
             return null;
@@ -152,7 +162,13 @@ public class MetadataExtractNode : ITransformNode
 
         try
         {
-            return ImageMetadataReader.ReadMetadata(filePath);
+            IReadOnlyList<MetadataExtractor.Directory> directories = ReadTags(filePath, out bool xmpUnreadable);
+            if (xmpUnreadable || directories.OfType<XmpDirectory>().Any(xmp => xmp.HasError))
+            {
+                job.NodeLog.Add($"MetadataExtract: WARNING — the XMP data of '{Path.GetFileName(job.CurrentPath)}' could not be read; the other tags were");
+            }
+
+            return directories;
         }
         catch (ImageProcessingException ex)
         {
@@ -162,21 +178,35 @@ public class MetadataExtractNode : ITransformNode
         }
     }
 
-    private static string? ExtractFileMetadata(string key, string filePath)
+    /// <summary>
+    /// All tags of a file. One block of XMP that a JPEG has spread over several segments stops the library when it is
+    /// damaged, so that file is read once more without XMP.
+    /// </summary>
+    private static IReadOnlyList<MetadataExtractor.Directory> ReadTags(string filePath, out bool xmpUnreadable)
     {
-        if (!File.Exists(filePath))
+        xmpUnreadable = false;
+        try
         {
-            return null;
+            return ImageMetadataReader.ReadMetadata(filePath);
+        }
+        catch (XmpException)
+        {
+            xmpUnreadable = true;
         }
 
-        var fileInfo = new FileInfo(filePath);
+        IJpegSegmentMetadataReader[] readers = [.. JpegMetadataReader.AllReaders.Where(reader => reader is not XmpReader)];
+        return [.. JpegMetadataReader.ReadMetadata(filePath, readers), new FileTypeDirectory(FileType.Jpeg)];
+    }
+
+    private static string? ExtractFileMetadata(string key, FileJob job)
+    {
         string fieldName = key["File:".Length..];
 
         return fieldName.ToLowerInvariant() switch
         {
-            "sizebytes" => fileInfo.Length.ToString(CultureInfo.InvariantCulture),
-            "createdat" => fileInfo.CreationTimeUtc.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture),
-            "modifiedat" => fileInfo.LastWriteTimeUtc.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture),
+            "sizebytes" => File.Exists(job.ContentPath) ? new FileInfo(job.ContentPath).Length.ToString(CultureInfo.InvariantCulture) : null,
+            "createdat" => OriginalDates.CreatedUtc(job)?.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture),
+            "modifiedat" => OriginalDates.ModifiedUtc(job)?.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture),
             _ => null
         };
     }
@@ -207,7 +237,7 @@ public class MetadataExtractNode : ITransformNode
                 string? description = directory.GetDescription(tagType);
                 if (!string.IsNullOrEmpty(description))
                 {
-                    return SanitizeForFilename(description);
+                    return NameRules.CleanValue(description).Trim();
                 }
             }
         }
@@ -234,22 +264,10 @@ public class MetadataExtractNode : ITransformNode
             {
                 if (tag.Name.Equals(tagName, StringComparison.OrdinalIgnoreCase))
                 {
-                    return tag.Description != null ? SanitizeForFilename(tag.Description) : null;
+                    return tag.Description != null ? NameRules.CleanValue(tag.Description).Trim() : null;
                 }
             }
         }
         return null;
-    }
-
-    private static readonly HashSet<char> InvalidFileNameCharsSet = new(Path.GetInvalidFileNameChars());
-
-    private static string SanitizeForFilename(string value)
-    {
-        var sb = new System.Text.StringBuilder(value.Length);
-        foreach (char c in value)
-        {
-            sb.Append(InvalidFileNameCharsSet.Contains(c) ? '_' : c);
-        }
-        return sb.ToString().Trim();
     }
 }
