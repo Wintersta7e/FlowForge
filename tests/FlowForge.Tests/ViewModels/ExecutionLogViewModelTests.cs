@@ -36,6 +36,29 @@ public class ExecutionLogViewModelTests
     }
 
     [Fact]
+    public async Task The_dates_are_offered_once_the_dry_run_is_over_and_until_the_next_begins()
+    {
+        var offered = new List<bool>();
+        _vm.PropertyChanged += (_, args) =>
+        {
+            if (string.Equals(args.PropertyName, nameof(ExecutionLogViewModel.OffersDates), StringComparison.Ordinal) && (offered.Count == 0 || offered[^1] != _vm.OffersDates))
+            {
+                offered.Add(_vm.OffersDates);
+            }
+        };
+
+        _vm.BeginRun();
+        _vm.FinishPreview("results", datesNotRead: true);
+        _vm.OffersDates.Should().BeFalse("its rows are still being put in order");
+        await _vm.EndRunAsync();
+        _vm.OffersDates.Should().BeTrue();
+        _vm.BeginRun();
+        _vm.OffersDates.Should().BeFalse();
+
+        offered.Should().Equal(false, true, false);
+    }
+
+    [Fact]
     public void ReportProgressEvent_FilesDiscovered_UpdatesCount()
     {
         _vm.ReportProgressEvent(new PhaseChanged(ExecutionPhase.Enumerating));

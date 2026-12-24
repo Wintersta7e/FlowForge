@@ -12,6 +12,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using FlowForge.Core.Execution;
+using FlowForge.Core.Imaging;
 using FlowForge.Core.Settings;
 using FlowForge.Tests.Helpers;
 using FlowForge.UI;
@@ -57,7 +58,7 @@ internal sealed class VisualSession : IDisposable
         Avalonia.Controls.Window.WindowClosedEvent.AddClassHandler<Window>((window, _) => OpenWindows.Remove(window));
     }
 
-    private VisualSession(ITestOutputHelper output, Size? window, ILoggerProvider? loggerProvider, Func<string, long?>? freeSpace)
+    private VisualSession(ITestOutputHelper output, Size? window, ILoggerProvider? loggerProvider, Func<string, long?>? freeSpace, Func<string, Stream>? openForDates)
     {
         _output = output;
         Temp = new TempDirectory();
@@ -86,7 +87,7 @@ internal sealed class VisualSession : IDisposable
                 }
             });
             services.AddSingleton(sp => NodeRegistry.CreateDefault(sp.GetRequiredService<ILoggerFactory>()));
-            services.AddTransient(sp => new PipelineRunner(sp.GetRequiredService<NodeRegistry>(), sp.GetRequiredService<ILogger<PipelineRunner>>(), stagingRoot: Temp.StagingRoot) { FreeSpace = freeSpace ?? StagingSpace.Free });
+            services.AddTransient(sp => new PipelineRunner(sp.GetRequiredService<NodeRegistry>(), sp.GetRequiredService<ILogger<PipelineRunner>>(), stagingRoot: Temp.StagingRoot) { FreeSpace = freeSpace ?? StagingSpace.Free, OpenForDates = openForDates ?? PhotoDate.Open });
             _provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
 
             Dialogs = new StubDialogService();
@@ -138,12 +139,14 @@ internal sealed class VisualSession : IDisposable
     /// <param name="window">The window's size; its own when null.</param>
     /// <param name="loggerProvider">Receives the log lines, if given.</param>
     /// <param name="freeSpace">Answers how much room the staging drive has; the real drive when null.</param>
+    /// <param name="openForDates">Opens a photo for the date it was taken; the real file when null.</param>
     public static VisualSession Open(
         ITestOutputHelper output,
         Size? window = null,
         ILoggerProvider? loggerProvider = null,
-        Func<string, long?>? freeSpace = null) =>
-        new(output, window, loggerProvider, freeSpace);
+        Func<string, long?>? freeSpace = null,
+        Func<string, Stream>? openForDates = null) =>
+        new(output, window, loggerProvider, freeSpace, openForDates);
 
     public void Pump()
     {

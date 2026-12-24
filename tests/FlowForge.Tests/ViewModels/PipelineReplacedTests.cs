@@ -29,6 +29,7 @@ public sealed class PipelineReplacedTests
         ExecutionLogViewModel log = vm.ExecutionLog;
         log.Summary.Should().BeNull();
         log.IsPreviewShown.Should().BeFalse();
+        log.OffersDates.Should().BeFalse();
         log.Entries.Should().BeEmpty();
         log.ErrorEntries.Should().BeEmpty();
         log.WarningEntries.Should().BeEmpty();
@@ -75,7 +76,7 @@ public sealed class PipelineReplacedTests
         }
 
         vm.ExecutionLog.RecordRunError("a line of the job before");
-        vm.ExecutionLog.FinishPreview("results");
+        vm.ExecutionLog.FinishPreview("results", datesNotRead: true);
         ShouldHoldResults(vm);
     }
 
@@ -84,6 +85,7 @@ public sealed class PipelineReplacedTests
         ExecutionLogViewModel log = vm.ExecutionLog;
         (log.Entries.Count, log.ErrorEntries.Count, log.WarningEntries.Count).Should().Be((1, 2, 1));
         (log.TotalFiles, log.Succeeded, log.Failed, log.ErrorCount, log.Skipped).Should().Be((3, 1, 1, 2, 1));
+        log.OffersDates.Should().BeTrue();
     }
 
     private static async Task<string> SaveOtherAsync(MainWindowFixture fixture)

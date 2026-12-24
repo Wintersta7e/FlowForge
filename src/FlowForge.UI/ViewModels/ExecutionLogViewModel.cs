@@ -36,6 +36,7 @@ public partial class ExecutionLogViewModel : ViewModelBase
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ProcessIdHex))]
+    [NotifyPropertyChangedFor(nameof(OffersDates))]
     private bool _isRunning;
 
     // The editor's DEMO mode: the canvas animates, but no run touches any file.
@@ -54,7 +55,13 @@ public partial class ExecutionLogViewModel : ViewModelBase
     // The pipeline is no longer the one the dry run on show was made from.
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SummaryText))]
+    [NotifyPropertyChangedFor(nameof(OffersDates))]
     private bool _isPreviewOutOfDate;
+
+    // The dry run on show opened no photo, so its names use the file dates for now.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OffersDates))]
+    private bool _isWithoutDates;
 
     // Why a command was refused while a run is going; shown beside the phase.
     [ObservableProperty]
@@ -142,6 +149,9 @@ public partial class ExecutionLogViewModel : ViewModelBase
     public string? SummaryText => IsPreviewOutOfDate && Summary is not null && ReferenceEquals(Summary, _previewSummary)
         ? "Preview out of date. " + Summary
         : Summary;
+
+    /// <summary>Whether a dry run that reads the dates taken would show better names than the one on show.</summary>
+    public bool OffersDates => IsWithoutDates && !IsPreviewOutOfDate && !IsRunning;
 
     public string IdleCaption => IsPreviewShown ? "// dry run finished, nothing was written" : "// awaiting ignition signal";
 
@@ -232,11 +242,15 @@ public partial class ExecutionLogViewModel : ViewModelBase
     /// <summary>The folders of the run that began, for the paths in its rows.</summary>
     internal void ShowPathsBelow(RunFolders folders) => _folders = folders;
 
-    /// <summary>Shows how a dry run went; <paramref name="summary"/> is marked once the pipeline changes.</summary>
-    public void FinishPreview(string summary)
+    /// <summary>
+    /// Shows how a dry run went; <paramref name="summary"/> is marked once the pipeline changes.
+    /// <paramref name="datesNotRead"/> is true when names use the file dates for now.
+    /// </summary>
+    public void FinishPreview(string summary, bool datesNotRead)
     {
         _previewSummary = summary;
         Summary = summary;
+        IsWithoutDates = datesNotRead;
         IsPreviewShown = true;
     }
 
@@ -259,6 +273,7 @@ public partial class ExecutionLogViewModel : ViewModelBase
         _previewSummary = null;
         _runErrors = 0;
         IsPreviewShown = false;
+        IsWithoutDates = false;
         IsPreviewOutOfDate = false;
         Refusal = null;
         RoomWarning = null;
