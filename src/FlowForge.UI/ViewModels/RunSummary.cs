@@ -31,6 +31,11 @@ internal static class RunSummary
         };
 
         // Said early: the line is cut off at its end when the window is narrow.
+        if (result.DatesNotRead)
+        {
+            parts.Add("dates taken not read");
+        }
+
         int withBackup = Claimed(result, ClaimKind.ReplaceWithBackup);
         AddIfAny(parts, Claimed(result, ClaimKind.Replace) + withBackup, count => count == 1 ? "1 replaces a file" : $"{count} replace files");
         AddIfAny(parts, withBackup, count => $"{count} with a backup");

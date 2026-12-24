@@ -418,6 +418,29 @@
                    FontSize="12"
                    Margin="14,6" />
 
+        <!-- Offered after a dry run whose names wait for the dates taken; the only place to ask for them, below the page and the canvas alike -->
+        <Grid DockPanel.Dock="Top"
+              AutomationProperties.AutomationId="ReadDatesStrip"
+              IsVisible="{Binding OffersDates}"
+              ColumnDefinitions="Auto,*"
+              Margin="14,5">
+            <Button AutomationProperties.AutomationId="ReadDates"
+                    Content="Read the dates"
+                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ReadDatesCommand}"
+                    BorderBrush="{DynamicResource MwIron}"
+                    FontSize="12"
+                    Padding="12,4"
+                    VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1"
+                       Text="These names use the file dates for now. Reading the dates taken opens each photo. Photos that are only online are downloaded for that."
+                       AutomationProperties.AutomationId="ReadDatesNote"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource MwBone}"
+                       FontSize="12"
+                       VerticalAlignment="Center"
+                       Margin="12,0,0,0" />
+        </Grid>
+
         <!-- Said when a tab leaves rows out -->
         <TextBlock DockPanel.Dock="Top"
                    Text="{Binding CutRowsText}"

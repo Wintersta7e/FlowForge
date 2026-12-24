@@ -701,7 +701,14 @@ public partial class MainWindowViewModel : ViewModelBase
         await ExecutePipelineAsync(dryRun: true);
     }
 
-    private async Task ExecutePipelineAsync(bool dryRun)
+    // The dry run once more, this time opening the photos for the date they were taken.
+    [RelayCommand]
+    private async Task ReadDatesAsync()
+    {
+        await ExecutePipelineAsync(dryRun: true, readDates: true);
+    }
+
+    private async Task ExecutePipelineAsync(bool dryRun, bool readDates = false)
     {
         if (ExecutionLog.IsRunning)
         {
@@ -732,12 +739,12 @@ public partial class MainWindowViewModel : ViewModelBase
                 ExecutionLog.ReportProgressEvent(evt);
             });
 
-            ExecutionResult result = await runner.RunAsync(graph, dryRun, progress, _cts.Token);
+            ExecutionResult result = await runner.RunAsync(graph, dryRun, readDates, progress, _cts.Token);
 
             if (dryRun)
             {
                 // Counts through every file, which takes too long for the window after a long run.
-                ExecutionLog.FinishPreview(await Task.Run(() => RunSummary.OfDryRun(result)));
+                ExecutionLog.FinishPreview(await Task.Run(() => RunSummary.OfDryRun(result)), result.DatesNotRead);
                 _previewedSetup = setup;
                 ShowWhetherPreviewIsCurrent();
             }

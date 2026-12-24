@@ -94,6 +94,31 @@ public class RunSummaryTests
     }
 
     [Fact]
+    public void Dry_run_that_read_no_dates_says_so_before_what_may_be_cut_off()
+    {
+        ExecutionResult result = Result(files: 2, succeeded: 2, names: ["a.jpg", "b.jpg"]);
+        result.DatesNotRead = true;
+        result.Jobs[0].PreviewClaim = ClaimKind.Replace;
+        result.Jobs[1].PreviewMarker = PreviewMarker.Unresolved;
+
+        RunSummary.OfDryRun(result).Should().Be("Dry run: 2 photos, 2 files would be written, dates taken not read, 1 replaces a file, 1 name decided at the run");
+    }
+
+    [Fact]
+    public void Photos_without_a_date_taken_are_counted_in_both_lines()
+    {
+        ExecutionResult result = Result(files: 3, succeeded: 3, names: ["a.jpg", "b.jpg", "c.jpg"]);
+        result.WithoutDateTaken = 2;
+
+        RunSummary.OfDryRun(result).Should().Be("Dry run: 3 photos, 3 files would be written, 2 without a date taken");
+        RunSummary.OfRun(result).Should().StartWith("Run complete: 3 files, 3 OK, 0 failed, 0 skipped, 2 without a date taken (");
+
+        result.WithoutDateTaken = 0;
+        RunSummary.OfDryRun(result).Should().NotContain("date taken");
+        RunSummary.OfRun(result).Should().NotContain("date taken");
+    }
+
+    [Fact]
     public void Dry_run_without_files_says_so()
     {
         RunSummary.OfDryRun(new ExecutionResult { IsDryRun = true }).Should().Be("Dry run: no files found");

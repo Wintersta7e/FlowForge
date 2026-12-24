@@ -107,6 +107,10 @@ internal static class VisualFrames
 
     public const string RoomWarning = "room-warning";
 
+    public const string MinReadDates = "w-min-read-dates";
+
+    public const string MinReadDatesPage = "w-min-read-dates-page";
+
     public const string OldFileNotices = "old-file-notices";
 
     public const string OldFileNoticesPage = "old-file-notices-page";
