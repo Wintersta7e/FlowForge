@@ -39,6 +39,7 @@ internal static class RunSummary
         AddIfAny(parts, result.OriginalsUndecided, count => $"{Count(count, "original")} deleted or kept, decided at the run");
         AddIfAny(parts, result.Failed, count => $"{count} failed");
         AddIfAny(parts, result.Skipped, _ => Skipped(result));
+        AddIfAny(parts, result.WithoutDateTaken, WithoutDate);
         AddIfAny(parts, Marked(result, PreviewMarker.CheckedAtRun), count => $"{count} checked at the run");
         AddIfAny(parts, Marked(result, PreviewMarker.Unresolved), count => $"{Count(count, "name")} decided at the run");
         return "Dry run: " + string.Join(", ", parts);
@@ -50,8 +51,10 @@ internal static class RunSummary
             ? result.TotalFiles / result.Duration.TotalSeconds
             : 0;
         string throughput = filesPerSec > 0 ? $", {filesPerSec:F1} files/sec" : string.Empty;
-        return $"Run complete: {result.TotalFiles} files, {result.Succeeded} OK, {result.Failed} failed, {Skipped(result)} ({result.Duration.TotalMilliseconds:F0}ms{throughput})";
+        return $"Run complete: {result.TotalFiles} files, {result.Succeeded} OK, {result.Failed} failed, {Skipped(result)}{(result.WithoutDateTaken > 0 ? ", " + WithoutDate(result.WithoutDateTaken) : string.Empty)} ({result.Duration.TotalMilliseconds:F0}ms{throughput})";
     }
+
+    private static string WithoutDate(int count) => $"{count} without a date taken";
 
     private static string Skipped(ExecutionResult result) => result.AlreadyThere > 0
         ? $"{result.Skipped} skipped, {result.AlreadyThere} of them already there"

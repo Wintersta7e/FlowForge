@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using FlowForge.Core.Execution;
+using FlowForge.Core.Imaging;
 using FlowForge.Core.Models;
 using FlowForge.Core.Nodes.Base;
 using Microsoft.Extensions.Logging;
@@ -16,10 +17,10 @@ public class RenamePatternNode : ITransformNode
     // A typed separator while a date or number is written; a character no format gives a meaning to.
     private const char TypedSeparator = '\uE000';
 
-    // What a dry run calls a folder or file that is named after data it does not read.
-    private const string UnknownName = "unknown";
+    private const string KnownParts = "{name}, {ext}, {counter}, {taken}, {modified}, {parent}, {date} and {meta:KEY}";
 
-    private const string KnownParts = "{name}, {ext}, {counter}, {modified}, {parent}, {date} and {meta:KEY}";
+    private const string UseModified = "modified";
+    private const string Fail = "fail";
 
     private readonly ILogger<RenamePatternNode> _logger;
 
@@ -35,20 +36,23 @@ public class RenamePatternNode : ITransformNode
 
     public static IReadOnlyList<ConfigField> ConfigSchema { get; } = new[]
     {
-        new ConfigField("pattern", ConfigFieldType.String, Label: "Rename Pattern", Required: true, Placeholder: "{name}_{counter:000}{ext}", Description: "{name}, {ext}, {counter:000}, {modified:yyyy-MM-dd}, {parent}, {date:yyyy-MM-dd} (today), {meta:KEY}. A / starts a folder."),
+        new ConfigField("pattern", ConfigFieldType.String, Label: "Rename Pattern", Required: true, Placeholder: "{name}_{counter:000}{ext}", Description: "{name}, {ext}, {counter:000}, {taken:yyyy-MM-dd}, {modified:yyyy-MM-dd}, {parent}, {date:yyyy-MM-dd} (today), {meta:KEY}. A / starts a folder."),
         new ConfigField("startIndex", ConfigFieldType.Int, Label: "Counter Start", DefaultValue: "1", Description: "Starting number for {counter} token"),
+        new ConfigField("dateTakenFallback", ConfigFieldType.Select, Label: "Photos without a date taken", DefaultValue: UseModified, Options: new[] { UseModified, Fail }, Description: "modified: use the day the file was last changed. fail: leave the photo where it is and say so."),
     };
 
     private string _pattern = string.Empty;
     private int _startIndex = 1;
     private int _counter;
     private bool _numbersFiles;
+    private bool _namesByDateTaken;
+    private bool _failsWithoutDateTaken;
 
     /// <summary>Dry run only: true once a file was numbered that the real run may refuse, which shifts the numbers after it.</summary>
     private bool _numbersUnresolved;
 
     private static readonly Regex TokenRegex = new(
-        @"\{(?:(?<token>name|ext|parent)|(?<token>counter|date|modified)(?::(?<format>[^}]+))?|(?<token>meta):(?<format>[^}]+))\}",
+        @"\{(?:(?<token>name|ext|parent)|(?<token>counter|date|modified|taken)(?::(?<format>[^}]+))?|(?<token>meta):(?<format>[^}]+))\}",
         RegexOptions.Compiled | RegexOptions.ExplicitCapture,
         TimeSpan.FromSeconds(5));
 
@@ -82,11 +86,19 @@ public class RenamePatternNode : ITransformNode
             _startIndex = startIndexElement.GetInt32();
         }
 
+        string fallback = SettingValue.Of(config, "dateTakenFallback") ?? UseModified;
+        _failsWithoutDateTaken = fallback.Equals(Fail, StringComparison.OrdinalIgnoreCase);
+        if (!_failsWithoutDateTaken && !fallback.Equals(UseModified, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new NodeConfigurationException($"Rename (Pattern): 'dateTakenFallback' cannot be '{fallback}'. It must be '{UseModified}' or '{Fail}'.");
+        }
+
         _counter = _startIndex - 1;
 
         _logger.LogDebug("RenamePattern: configured with Pattern={Pattern}, StartIndex={StartIndex}", _pattern, _startIndex);
 
         _numbersFiles = TokenRegex.Matches(_pattern).Any(m => m.Groups["token"].Value is "counter");
+        _namesByDateTaken = TokenRegex.Matches(_pattern).Any(m => m.Groups["token"].Value is "taken");
     }
 
     /// <summary>Whether a pattern, as the user typed it, puts files into folders.</summary>
@@ -105,7 +117,7 @@ public class RenamePatternNode : ITransformNode
 
     /// <summary>Whether a date in the pattern is one letter, which .NET takes for a whole date or time of its own form.</summary>
     internal static bool HasOneLetterDate(string pattern) =>
-        WhyPartRefused(pattern) is null && TokenRegex.Matches(pattern).Any(match => match.Groups["token"].Value is "date" && match.Groups["format"].Value is "y" or "M" or "d" or "f" or "s" or "t");
+        WhyPartRefused(pattern) is null && TokenRegex.Matches(pattern).Any(match => match.Groups["token"].Value is "date" && match.Groups["format"].Value is "y" or "M" or "d");
 
     /// <summary>What is wrong with a pattern, in one sentence; null when nothing is.</summary>
     public static string? WhyRefused(string pattern) => WhyPartRefused(pattern) ?? WhyFoldersRefused(pattern);
@@ -152,7 +164,9 @@ public class RenamePatternNode : ITransformNode
 
     private static string? WhyFormatRefused(Match token) => (token.Groups["token"].Value, token.Groups["format"].Value) switch
     {
-        ("date" or "modified", { Length: > 0 } format) => NameRules.CheckDateFormat(format),
+        ("date", { Length: > 0 } format) => NameRules.CheckDateFormat(format)
+            ?? (NameRules.HasTime(format) ? "{date} is the day of the run and has no time. Use {modified} or {taken} for a time." : null),
+        ("modified" or "taken", { Length: > 0 } format) => NameRules.CheckDateFormat(format),
 
         // A format without a digit gives every file the same name.
         ("counter", { Length: > 0 } format) when Text(token, _ => string.Empty) is not { } one || string.Equals(one, Text(token, _ => string.Empty, number: 2), StringComparison.Ordinal) =>
@@ -208,7 +222,7 @@ public class RenamePatternNode : ITransformNode
         return result.Append(outside(pattern[end..])).ToString();
     }
 
-    public Task<IEnumerable<FileJob>> TransformAsync(FileJob job, RunContext context, CancellationToken ct = default)
+    public async Task<IEnumerable<FileJob>> TransformAsync(FileJob job, RunContext context, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
 
@@ -218,6 +232,7 @@ public class RenamePatternNode : ITransformNode
         string nameWithoutExt = Path.GetFileNameWithoutExtension(job.CurrentPath);
         string extension = Path.GetExtension(job.CurrentPath);
 
+        DateTime taken = _namesByDateTaken ? await DateTakenAsync(job, context, ct).ConfigureAwait(false) : default;
         int currentCounter = Interlocked.Increment(ref _counter);
 
         bool unknownData = false;
@@ -235,6 +250,7 @@ public class RenamePatternNode : ITransformNode
                     : Formatted(currentCounter.ToString(format, CultureInfo.InvariantCulture)),
                 "date" => DateValue(DateTime.Today, format),
                 "modified" => DateValue(ModifiedOf(job), format),
+                "taken" => DateValue(taken, format),
                 "parent" => originalFolder,
                 "meta" => ResolveMetaToken(job, format, context, ref unknownData),
                 _ => match.Value
@@ -247,14 +263,45 @@ public class RenamePatternNode : ITransformNode
         }
 
         newName = CheckNotEmpty(job, newName, unknownData);
-        string newPath = NameRules.Check(directory, oldName, newName);
+        string newPath = NameRules.Check(job, directory, oldName, newName);
 
         // The rename is logical: only the name changes; the output resolves name clashes.
         job.CurrentPath = newPath;
         job.NodeLog.Add($"RenamePattern: '{oldName}' → '{Path.GetRelativePath(directory, newPath)}'");
 
-        IEnumerable<FileJob> result = new[] { job };
-        return Task.FromResult(result);
+        return [job];
+    }
+
+    /// <summary>
+    /// When the photo was taken; without such a date the one its file was last changed, unless the user wants it left alone.
+    /// A plain dry run opens no file, so it takes the date of the file for now.
+    /// </summary>
+    private async Task<DateTime> DateTakenAsync(FileJob job, RunContext context, CancellationToken ct)
+    {
+        if (!context.ReadDates)
+        {
+            context.DatesNotRead = true;
+            job.PreviewMarker = PreviewMarker.Unresolved;
+            job.NameIsGuess = true;
+            job.MayFailAtRun |= _failsWithoutDateTaken;
+            job.NodeLog.Add("RenamePattern: The date taken was not read; the name uses the file's modified date for now [dry-run]");
+            return ModifiedOf(job);
+        }
+
+        PhotoDate date = await context.DateTakenAsync(job, ct).ConfigureAwait(false);
+        if (date.Taken is { } taken)
+        {
+            return taken;
+        }
+
+        context.CountWithoutDateTaken(job);
+        if (_failsWithoutDateTaken)
+        {
+            throw new InvalidOperationException(date.Unreadable ? "The date this photo was taken could not be read." : "This photo has no date taken.");
+        }
+
+        job.NodeLog.Add($"RenamePattern: {(date.Unreadable ? "The date taken could not be read" : "No date taken")}; used the file's modified date.");
+        return ModifiedOf(job);
     }
 
     /// <summary>
@@ -276,7 +323,7 @@ public class RenamePatternNode : ITransformNode
             bool isLast = i == parts.Length - 1;
             if (NameRules.Trimmed(parts[i]).Length == 0 || (isLast && onlyEnding))
             {
-                parts[i] = isLast ? UnknownName + last.TrimStart() : UnknownName;
+                parts[i] = isLast ? NameRules.Unknown + last.TrimStart() : NameRules.Unknown;
                 job.MayFailAtRun = true;
             }
         }

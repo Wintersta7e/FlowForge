@@ -33,14 +33,14 @@ internal sealed partial record OriginalsForecast(
     /// <summary>Deleted, replaced or kept.</summary>
     public const string Anything = "anything";
 
-    /// <summary>Runs the pipeline dry, with every file under <paramref name="trapped"/> closed to readers, then for real.</summary>
-    public static async Task<OriginalsForecast> CompareAsync(PipelineGraph graph, string stagingRoot, string? trapped = null, NodeRegistry? registry = null)
+    /// <summary>Runs the pipeline dry, with every file under <paramref name="trapped"/> closed to readers, then for real. One that reads dates opens photos, so nothing can be closed to it.</summary>
+    public static async Task<OriginalsForecast> CompareAsync(PipelineGraph graph, string stagingRoot, string? trapped = null, NodeRegistry? registry = null, bool readDates = false)
     {
         var runner = new PipelineRunner(registry ?? NodeRegistry.CreateDefault(NullLoggerFactory.Instance), NullLogger<PipelineRunner>.Instance, stagingRoot: stagingRoot);
         ExecutionResult dry;
         using (trapped is null ? null : ContentOpenTrap.Arm(Directory.GetFiles(trapped, "*", SearchOption.AllDirectories)))
         {
-            dry = await runner.RunAsync(graph, dryRun: true);
+            dry = await runner.RunAsync(graph, dryRun: true, readDates, progress: null, CancellationToken.None);
         }
 
         var said = new Dictionary<string, string>(StringComparer.Ordinal);

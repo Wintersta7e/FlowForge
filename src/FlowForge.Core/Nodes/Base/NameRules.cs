@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Globalization;
+using FlowForge.Core.Models;
 
 namespace FlowForge.Core.Nodes.Base;
 
@@ -9,6 +10,9 @@ namespace FlowForge.Core.Nodes.Base;
 /// </summary>
 public static class NameRules
 {
+    /// <summary>What a dry run calls a folder or file that is named after data it does not read.</summary>
+    internal const string Unknown = "unknown";
+
     private static readonly HashSet<string> Reserved = new(
         ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", .. Enumerable.Range(1, 9).SelectMany(n => new[] { $"COM{n}", $"LPT{n}" })],
         StringComparer.OrdinalIgnoreCase);
@@ -29,6 +33,39 @@ public static class NameRules
             parts = [.. parts.Select(Checked)];
         }
 
+        return PathOf(folder, parts);
+    }
+
+    /// <summary>
+    /// The same for a job. While its name is a guess, a part that is refused may be another one in the run, so it is called
+    /// unknown and the job goes on.
+    /// </summary>
+    internal static string Check(FileJob job, string folder, string oldName, string newName)
+    {
+        if (!job.NameIsGuess)
+        {
+            return Check(folder, oldName, newName);
+        }
+
+        string[] parts = newName.Split(Path.DirectorySeparatorChar);
+        for (int i = 0; i < parts.Length; i++)
+        {
+            try
+            {
+                parts[i] = Checked(parts[i]);
+            }
+            catch (InvalidOperationException)
+            {
+                job.MayFailAtRun = true;
+                parts[i] = i == parts.Length - 1 ? Unknown + Path.GetExtension(Trimmed(parts[i])) : Unknown;
+            }
+        }
+
+        return PathOf(folder, parts);
+    }
+
+    private static string PathOf(string folder, string[] parts)
+    {
         string path = Path.Combine([folder, .. parts]);
         PathGuard.EnsureWithinDirectory(path, folder);
         return path;
@@ -56,6 +93,29 @@ public static class NameRules
         }
 
         return typed.Any(c => c < ' ') ? "A name cannot contain a tab, a line break or another control character." : null;
+    }
+
+    /// <summary>Whether a date format writes a time.</summary>
+    public static bool HasTime(string format)
+    {
+        char quote = '\0';
+        foreach (char letter in format)
+        {
+            if (quote != '\0')
+            {
+                quote = letter == quote ? '\0' : quote;
+            }
+            else if (letter is '\'' or '"')
+            {
+                quote = letter;
+            }
+            else if (letter is 'H' or 'h' or 'm' or 's' or 'f' or 't')
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

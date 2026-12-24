@@ -14,10 +14,11 @@ namespace FlowForge.Tests.Nodes;
 /// <summary>One table for every system: what a pattern makes of one file, or the sentence it is refused with.</summary>
 public class RenamePatternTableTests
 {
-    private const string Known = "You can use {name}, {ext}, {counter}, {modified}, {parent}, {date} and {meta:KEY}.";
+    private const string Known = "You can use {name}, {ext}, {counter}, {taken}, {modified}, {parent}, {date} and {meta:KEY}.";
     private const string DateHelp = "Use yyyy for the year, MM for the month and dd for the day.";
     private const string NumberHelp = "Write one 0 for each digit, such as {counter:000}.";
     private const string Unpaired = "The { and } in the pattern do not fit together. Write each name part like {name}.";
+    private const string NoTime = "{date} is the day of the run and has no time. Use {modified} or {taken} for a time.";
     private const string Characters = "Windows does not allow < > : \" | ? *.";
 
     private static readonly NodeRegistry Registry = NodeRegistry.CreateDefault(NullLoggerFactory.Instance);
@@ -36,6 +37,10 @@ public class RenamePatternTableTests
     [InlineData(@"{modified:yyyy\MM}\{name}{ext}", "2026/01/photo.jpg")]
     [InlineData(@"{modified:yyyy\}{name}{ext}", "2026/photo.jpg")]
     [InlineData("{modified:M}{ext}", "1.jpg")]
+    [InlineData("{taken}{ext}", "2024-05-06.jpg")]
+    [InlineData("{taken:yyyy/MM}/{taken:yyyy-MM-dd_HH-mm-ss}{ext}", "2024/05/2024-05-06_23-58-59.jpg")]
+    [InlineData(@"{taken:yyyy\d}{ext}", "2024/6.jpg")]
+    [InlineData("{taken:HH:mm}{ext}", "23_58.jpg")]
     [InlineData("{modified:d}.{modified:M}.{modified:y}{ext}", "5.1.26.jpg")]
     [InlineData("{modified:H}-{modified:h}-{modified:s}{modified:t}{ext}", "9-9-7A.jpg")]
     [InlineData("{modified:MMMM dddd}{ext}", "January Monday.jpg")]
@@ -53,10 +58,10 @@ public class RenamePatternTableTests
         using var dir = new TempDirectory();
         string folder = Directory.CreateDirectory(Path.Combine(dir.Path, "Trips")).FullName;
         string file = Path.Combine(folder, "photo.jpg");
-        await File.WriteAllTextAsync(file, "one");
+        DatedPhoto.Jpeg(file, original: "2024:05:06 23:58:59+02:00");
         File.SetLastWriteTime(file, new DateTime(2026, 1, 5, 9, 8, 7, DateTimeKind.Local));
 
-        foreach (RunContext context in new[] { TestRunContext.Live(dir.StagingRoot), TestRunContext.Dry() })
+        foreach (RunContext context in new[] { TestRunContext.Live(dir.StagingRoot), new RunContext(dryRun: true, dir.StagingRoot) { ReadDates = true } })
         {
             using RunContext owned = context;
             FileJob job = Job(file);
@@ -83,6 +88,15 @@ public class RenamePatternTableTests
     [InlineData("{date:yyyy zzz}{ext}", "\"zzz\" is not part of a date. " + DateHelp)]
     [InlineData("{date:yyyy/mm}/{name}{ext}", "\"mm\" means minutes. Use MM for the month.")]
     [InlineData("{date:m}{ext}", "\"m\" means minutes. Use MM for the month.")]
+    [InlineData("{taken:YYYY}{ext}", "\"YYYY\" is not part of a date. " + DateHelp)]
+    [InlineData("{taken:yyyy-mm}{ext}", "\"mm\" means minutes. Use MM for the month.")]
+    [InlineData("{taken:-}{ext}", "\"-\" is not a way to write a date. Write it like yyyy-MM-dd.")]
+    [InlineData("{date:HH-mm}{ext}", NoTime)]
+    [InlineData("{date:yyyy-MM-dd h}{ext}", NoTime)]
+    [InlineData("{date:yyyyMMddTHH}{ext}", NoTime)]
+    [InlineData("{date:s}{ext}", NoTime)]
+    [InlineData("{date:yyyy'at'fff}{ext}", NoTime)]
+    [InlineData("{date:t}{ext}", NoTime)]
     [InlineData("{date:%}{ext}", "\"%\" is not a way to write a date. Write it like yyyy-MM-dd.")]
     [InlineData("{date:yyyy'}{ext}", "\"yyyy'\" is not a way to write a date. Write it like yyyy-MM-dd.")]
     [InlineData("{date:-}{ext}", "\"-\" is not a way to write a date. Write it like yyyy-MM-dd.")]
@@ -133,6 +147,42 @@ public class RenamePatternTableTests
         Directory.Exists(Path.Combine(dir.Path, "out")).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("RenameAddAffix", "prefix", "12:30 ", "A name cannot contain \":\". Windows does not allow < > : \" | ? *.")]
+    [InlineData("RenameAddAffix", "suffix", "?", "A name cannot contain \"?\". Windows does not allow < > : \" | ? *.")]
+    [InlineData("RenameRegex", "replacement", "$1|", "A name cannot contain \"|\". Windows does not allow < > : \" | ? *.")]
+    public async Task Typed_character_of_the_other_steps_is_refused_with_one_sentence_everywhere(string step, string key, string typed, string sentence)
+    {
+        using var dir = new TempDirectory();
+        string input = Directory.CreateDirectory(Path.Combine(dir.Path, "in")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(input, "a.txt"), "one");
+        PipelineGraph graph = PipelineBuilder.New()
+            .AddSource("FolderInput", new { path = input })
+            .AddTransform(step, new Dictionary<string, string>(StringComparer.Ordinal) { ["pattern"] = "(a)", [key] = typed })
+            .AddOutput("FolderOutput", new { path = Path.Combine(dir.Path, "out") })
+            .Build();
+        graph.Page = new PipelinePage("Names", "Names files.", [new PageQuestion("New text", null, [new PageTarget(graph.Nodes[1].Id, key, null)])]);
+        var before = TreeSnapshot.Take(dir.Path);
+
+        foreach (bool dryRun in new[] { true, false })
+        {
+            await Runner(dir).Invoking(r => r.RunAsync(graph, dryRun)).Should().ThrowAsync<NodeConfigurationException>().WithMessage($"*): {sentence}");
+        }
+
+        TreeSnapshot.AssertUnchanged(before, TreeSnapshot.Take(dir.Path), _output, "tree");
+        var editor = new EditorViewModel(NullLogger<EditorViewModel>.Instance, Registry);
+        editor.LoadGraph(graph, Registry);
+        editor.Nodes[1].ValidationMessage.Should().EndWith(sentence);
+        var page = new JobPageViewModel(editor, Registry, new StubDialogService());
+        page.InItsWords(editor.SettingRefusals()).Should().Equal($"New text: {sentence}");
+
+        string file = Path.Combine(dir.Path, "names.ffpipe");
+        await PipelineSerializer.SaveAsync(graph, file);
+        CliRun command = await CliProcess.RunAsync(["run", file], dir.Path, CancellationToken.None);
+        command.ExitCode.Should().NotBe(0);
+        command.StdErr.Should().Contain(sentence);
+    }
+
     // Whichever side of Greenwich the computer is on, one of the two is another day there.
     [Theory]
     [InlineData(0, 30)]
@@ -156,9 +206,9 @@ public class RenamePatternTableTests
         FileJob job = Job(Path.Combine(Path.GetTempPath(), "a.txt"));
         DateTime before = DateTime.Today;
 
-        await Registry.GetTransform(PipelineBuilder.Node("RenamePattern", new { pattern = "{date:d}_{date:yyyy'='MM}{ext}" })).TransformAsync(job, TestRunContext.Dry());
+        await Registry.GetTransform(PipelineBuilder.Node("RenamePattern", new { pattern = "{date:d}_{date:yyyy'='MM}{date:' this 'M}{ext}" })).TransformAsync(job, TestRunContext.Dry());
 
-        job.FileName.Should().BeOneOf(new[] { before, DateTime.Today }.Select(day => day.ToString("%d'_'yyyy'='MM", CultureInfo.InvariantCulture) + ".txt"));
+        job.FileName.Should().BeOneOf(new[] { before, DateTime.Today }.Select(day => day.ToString("%d'_'yyyy'='MM' this 'M", CultureInfo.InvariantCulture) + ".txt"));
     }
 
     [Fact]

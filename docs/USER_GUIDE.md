@@ -156,8 +156,9 @@ A `{meta:KEY}` token whose key the file does not carry expands to an empty strin
 <!-- node-fields:RenamePattern -->
 | Field | Label | Required | Default | Options | Example | Description |
 |---|---|---|---|---|---|---|
-| `pattern` | Rename Pattern | yes | — | — | `{name}_{counter:000}{ext}` | {name}, {ext}, {counter:000}, {modified:yyyy-MM-dd}, {parent}, {date:yyyy-MM-dd} (today), {meta:KEY}. A / starts a folder. |
+| `pattern` | Rename Pattern | yes | — | — | `{name}_{counter:000}{ext}` | {name}, {ext}, {counter:000}, {taken:yyyy-MM-dd}, {modified:yyyy-MM-dd}, {parent}, {date:yyyy-MM-dd} (today), {meta:KEY}. A / starts a folder. |
 | `startIndex` | Counter Start | no | `1` | — | — | Starting number for {counter} token |
+| `dateTakenFallback` | Photos without a date taken | no | `modified` | `modified`, `fail` | — | modified: use the day the file was last changed. fail: leave the photo where it is and say so. |
 <!-- /node-fields -->
 
 ### Rename (Regex) (Process)
@@ -396,6 +397,9 @@ flowforge run pipeline.ffpipe --input /photos/raw --output /photos/processed
 # Preview without changing files
 flowforge run pipeline.ffpipe --dry-run
 
+# Preview with the real names of photos named after the date they were taken
+flowforge run pipeline.ffpipe --dry-run --read-dates
+
 # Verbose logging
 flowforge run pipeline.ffpipe --verbose
 
@@ -406,6 +410,8 @@ flowforge run pipeline.ffpipe --format json
 A dry run's summary has a line such as `Originals to delete: 3 (2 more decided at run)`. The first number counts the originals the real run deletes once every copy of them is in place; the second counts those it may delete or keep, depending on files a dry run does not open. Both are 0 when no output is set to `move`. `--verbose` prints the reason for each file.
 
 The line above it has the form `Files to replace: 3 (1 with a backup), up to 2 more may be replaced`. The last part is there only when the real run has to compare files with the same name, or when an earlier file decides who gets a name. Each such file is named in the list too, for example `[OK] lake.jpg (replaces a file, keeps a backup)` or `[OK] lake.jpg (may replace a file)`.
+
+A dry run opens no file. Where a name uses `{taken}`, it shows the date the file was last changed instead, says so, and counts the file as unresolved. With `--read-dates` it opens each photo for the date it was taken, and for nothing else, and uses the names the run gives; `--verbose` lists them. Files that are only online are downloaded for it. A line such as `Photos      : 2 without a date taken` counts the files that have no such date, or none that can be read.
 
 The summary ends with a `Checked at run or unresolved: n` line: the number of files whose preview may still differ from the real run, because an image node opens them only in the real run, because a file with that name already exists and is compared only then, or because their name or order depends on something only the real run can read. With `--format json`, each such job's `previewMarker` says which (`checkedAtRun` or `unresolved`); it is `null` for every other job and in a real run. `previewClaim` says what the output would do under the file's name:
 
@@ -441,12 +447,14 @@ With `--format json`, the CLI writes structured JSON to stdout (logs go to stder
   "alreadyThere": 0,
   "originalsToDelete": 0,
   "originalsUndecided": 0,
+  "withoutDateTaken": 0,
+  "datesNotRead": false,
   "duration": "00:00:01.2340000",
   "jobs": []
 }
 ```
 
-`alreadyThere` says how many of the skipped files were already in the output folder with the same content; each such job has `"alreadyThere": true`. `originalsToDelete` and `originalsUndecided` are the two numbers of a dry run's `Originals to delete` line; in a real run both are 0. `duration` is a `TimeSpan` string, and `jobs` holds one entry per processed file (empty here).
+`alreadyThere` says how many of the skipped files were already in the output folder with the same content; each such job has `"alreadyThere": true`. `originalsToDelete` and `originalsUndecided` are the two numbers of a dry run's `Originals to delete` line; in a real run both are 0. `withoutDateTaken` counts the files a `{taken}` name found no date for, and `datesNotRead` is `true` when a dry run without `--read-dates` used the file's date in such a name. `duration` is a `TimeSpan` string, and `jobs` holds one entry per processed file (empty here).
 
 ## Templates
 

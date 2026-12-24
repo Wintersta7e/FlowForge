@@ -35,6 +35,11 @@ var dryRunOption = new Option<bool>("--dry-run")
     Description = "Simulate the pipeline without writing any files"
 };
 
+var readDatesOption = new Option<bool>("--read-dates")
+{
+    Description = "With --dry-run: open each photo to read the date it was taken. Files that are only online are downloaded."
+};
+
 var verboseOption = new Option<bool>("--verbose")
 {
     Description = "Print per-file log entries to stdout"
@@ -52,8 +57,17 @@ runCommand.Arguments.Add(pipelineArgument);
 runCommand.Options.Add(inputOption);
 runCommand.Options.Add(outputOption);
 runCommand.Options.Add(dryRunOption);
+runCommand.Options.Add(readDatesOption);
 runCommand.Options.Add(verboseOption);
 runCommand.Options.Add(formatOption);
+
+runCommand.Validators.Add(result =>
+{
+    if (result.GetValue(readDatesOption) && !result.GetValue(dryRunOption))
+    {
+        result.AddError("--read-dates works only with --dry-run; a run always reads the dates.");
+    }
+});
 
 runCommand.SetAction(async (parseResult, cancellationToken) =>
 {
@@ -61,12 +75,13 @@ runCommand.SetAction(async (parseResult, cancellationToken) =>
     DirectoryInfo? inputDir = parseResult.GetValue(inputOption);
     DirectoryInfo? outputDir = parseResult.GetValue(outputOption);
     bool dryRun = parseResult.GetValue(dryRunOption);
+    bool readDates = parseResult.GetValue(readDatesOption);
     bool verbose = parseResult.GetValue(verboseOption);
     string format = parseResult.GetValue(formatOption)!;
 
     try
     {
-        return await RunPipelineAsync(pipelineFile, inputDir, outputDir, dryRun, verbose, format, cancellationToken).ConfigureAwait(false);
+        return await RunPipelineAsync(pipelineFile, inputDir, outputDir, dryRun, readDates, verbose, format, cancellationToken).ConfigureAwait(false);
     }
     catch (Exception ex)
     {
@@ -103,6 +118,7 @@ static async Task<int> RunPipelineAsync(
     DirectoryInfo? inputDir,
     DirectoryInfo? outputDir,
     bool dryRun,
+    bool readDates,
     bool verbose,
     string format,
     CancellationToken cancellationToken)
@@ -142,7 +158,7 @@ static async Task<int> RunPipelineAsync(
 
         IProgress<PipelineProgressEvent> progress = new CliProgressReporter(statusWriter, Console.Error, verbose);
 
-        ExecutionResult result = await runner.RunAsync(graph, dryRun, progress, cancellationToken).ConfigureAwait(false);
+        ExecutionResult result = await runner.RunAsync(graph, dryRun, readDates, progress, cancellationToken).ConfigureAwait(false);
 
         PrintSummary(result, statusWriter, jsonMode);
 
@@ -314,6 +330,11 @@ static void PrintSummary(ExecutionResult result, TextWriter statusWriter, bool j
     statusWriter.WriteLine($"  Failed      : {result.Failed}");
     statusWriter.WriteLine($"  Skipped     : {result.Skipped}");
     statusWriter.WriteLine($"    {Program.AlreadyThereLabel}: {result.AlreadyThere}");
+    if (result.WithoutDateTaken > 0)
+    {
+        statusWriter.WriteLine($"  Photos      : {result.WithoutDateTaken} without a date taken");
+    }
+
     statusWriter.WriteLine($"  Duration    : {result.Duration.TotalMilliseconds:F0} ms");
     if (filesPerSec > 0)
     {
@@ -329,6 +350,11 @@ static void PrintSummary(ExecutionResult result, TextWriter statusWriter, bool j
         string more = compared > 0 ? $", up to {compared} more may be replaced" : string.Empty;
         statusWriter.WriteLine($"  {Program.ReplacedLabel}: {replaced} ({withBackup} with a backup){more}");
         statusWriter.WriteLine($"  {Program.OriginalsLabel}: {result.OriginalsToDelete} ({result.OriginalsUndecided} more {Program.UndecidedLabel})");
+        if (result.DatesNotRead)
+        {
+            statusWriter.WriteLine($"  {Program.DatesNotReadNote}");
+        }
+
         statusWriter.WriteLine($"  {Program.MarkedCountLabel}: {result.Jobs.Count(j => j.PreviewMarker is not null)}");
     }
 
@@ -344,6 +370,9 @@ internal partial class Program
 {
     /// <summary>Labels the dry-run summary's count of jobs whose preview may differ from the real run.</summary>
     internal const string MarkedCountLabel = "Checked at run or unresolved";
+
+    /// <summary>Says in a dry run's summary that some names are not the real ones, and how to see those.</summary>
+    internal const string DatesNotReadNote = "Some names use the file dates for now. With --read-dates, the dry run opens each photo for the date it was taken.";
 
     /// <summary>Labels the dry-run summary's count of originals the real run deletes.</summary>
     internal const string OriginalsLabel = "Originals to delete";

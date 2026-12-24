@@ -87,6 +87,11 @@ public partial class RenameRegexNode : ITransformNode
             throw new NodeConfigurationException(@"Rename (Regex): the replacement must not contain / or \ while Scope is filename. Set Scope to fullpath to make folders.");
         }
 
+        if (WhyRefused(_replacement, _scope) is { } reason)
+        {
+            throw new NodeConfigurationException($"Rename (Regex): {reason}");
+        }
+
         _logger.LogDebug("RenameRegex: configured with Pattern={Pattern}, Replacement={Replacement}, Scope={Scope}",
             _regex.ToString(), _replacement, _scope);
     }
@@ -94,6 +99,20 @@ public partial class RenameRegexNode : ITransformNode
     /// <summary>Whether the settings, as the user typed them, make folders with a separator of their own.</summary>
     internal static bool HasTypedFolders(IDictionary<string, JsonElement> config) =>
         IsFullPath(SettingValue.Of(config, "scope") ?? string.Empty) && NameRules.HasSeparator(SettingValue.Of(config, "replacement") ?? string.Empty);
+
+    /// <summary>Whether settings that ran where the system allowed it are refused now for a character Windows does not take in a name.</summary>
+    internal static bool RefusesCharacters(IDictionary<string, JsonElement> config) =>
+        WhyRefused(SettingValue.Of(config, "replacement") ?? string.Empty, SettingValue.Of(config, "scope") ?? string.Empty) is not null;
+
+    /// <summary>
+    /// What is wrong with the characters of a replacement, in one sentence; null when nothing is. A drive it starts with is
+    /// no part of a name when the whole path is replaced.
+    /// </summary>
+    public static string? WhyRefused(string replacement, string scope) =>
+        NameRules.CheckCharacters(IsFullPath(scope) && StartsWithDrive().IsMatch(replacement) ? replacement[2..] : replacement);
+
+    [GeneratedRegex(@"^[A-Za-z]:($|[/\\$])", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex StartsWithDrive();
 
     private static bool IsFullPath(string scope) => scope.Equals("fullpath", StringComparison.OrdinalIgnoreCase);
 
@@ -117,6 +136,13 @@ public partial class RenameRegexNode : ITransformNode
 
             if (IsFullPath(_scope))
             {
+                if (StartsWithDrive().IsMatch(_replacement) && _regex.Match(job.CurrentPath) is { Success: true } first && (first.Index > 0 || first.NextMatch().Success))
+                {
+                    // Not at the start of the path, so it is no drive.
+                    throw new InvalidOperationException(NameRules.CheckCharacters(_replacement));
+                }
+
+                job.MayMakeFoldersAtRun |= MakesFolders && job.PreviewMarker == PreviewMarker.Unresolved;
                 newPath = _regex.Replace(job.CurrentPath, _replacement);
                 string originalDir = Path.GetDirectoryName(job.CurrentPath) ?? string.Empty;
 
@@ -137,7 +163,7 @@ public partial class RenameRegexNode : ITransformNode
                 // Both come from GetDirectoryName, which writes separators in one way.
                 string newDir = Path.GetDirectoryName(newPath) ?? string.Empty;
                 string folders = newDir.Length > originalDir.Length ? newDir[PathGuard.NormalizedRootPrefix(originalDir).Length..] : string.Empty;
-                newPath = NameRules.Check(originalDir, oldName, Path.Join(folders, Path.GetFileName(newPath)));
+                newPath = NameRules.Check(job, originalDir, oldName, Path.Join(folders, Path.GetFileName(newPath)));
             }
             else
             {
@@ -151,7 +177,7 @@ public partial class RenameRegexNode : ITransformNode
                     return Task.FromResult<IEnumerable<FileJob>>(new[] { job });
                 }
 
-                newPath = NameRules.Check(directory, oldName, newFileName);
+                newPath = NameRules.Check(job, directory, oldName, newFileName);
             }
 
             // The rename is logical: only the name changes; the output resolves name clashes.

@@ -94,6 +94,15 @@ public class FileJob
     /// </summary>
     internal bool MayFailAtRun { get; set; }
 
+    /// <summary>
+    /// Dry run only: true once a step named the file after a date the dry run did not read. What a rule or the disk refuses
+    /// under that name is no refusal yet.
+    /// </summary>
+    internal bool NameIsGuess { get; set; }
+
+    /// <summary>Dry run only: true when a step made no folder of the unresolved name, but may of the one the run finds.</summary>
+    internal bool MayMakeFoldersAtRun { get; set; }
+
     /// <summary>Dry run only: why this job keeps its original, whatever the real run finds in the files it opens.</summary>
     internal KeepReason KeepsOriginal { get; set; }
 
@@ -136,6 +145,8 @@ public class FileJob
         PreviewMarker = PreviewMarker,
         ContentRewrittenAtRun = ContentRewrittenAtRun,
         MayFailAtRun = MayFailAtRun,
+        NameIsGuess = NameIsGuess,
+        MayMakeFoldersAtRun = MayMakeFoldersAtRun,
         OriginalNumber = OriginalNumber,
         Metadata = new Dictionary<string, string>(Metadata, StringComparer.Ordinal),
         NodeLog = new List<string>(NodeLog),

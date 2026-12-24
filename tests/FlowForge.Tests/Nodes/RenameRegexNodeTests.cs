@@ -96,6 +96,48 @@ public class RenameRegexNodeTests
         output.DirectoryName.Should().Be(tempDir.Path);
     }
 
+    /// <summary>A drive the whole path starts with is no part of a name; in the middle of it a colon is one.</summary>
+    [Theory]
+    [InlineData("^", "D:/x", "fullpath", true)]
+    [InlineData("^", @"D:\x", "fullpath", true)]
+    [InlineData("^.:", "D:$1", "fullpath", true)]
+    [InlineData("^.:", "D:", "fullpath", true)]
+    [InlineData("^.:", "D:", "filename", false)]
+    [InlineData("^", "D:x", "fullpath", false)]
+    [InlineData("^", "D:/x:y", "fullpath", false)]
+    [InlineData("^", "x/D:/y", "fullpath", false)]
+    [InlineData("(a)(?<n>b)", "$2_${n}_$&_$$", "filename", true)]
+    [InlineData("a", "a?", "filename", false)]
+    public void Drive_and_references_are_allowed_and_other_characters_are_not(string pattern, string replacement, string scope, bool allowed)
+    {
+        var node = new RenameRegexNode(NullLogger<RenameRegexNode>.Instance);
+        Action act = () => node.Configure(MakeConfig(new { pattern, replacement, scope }));
+
+        if (allowed)
+        {
+            act.Should().NotThrow();
+        }
+        else
+        {
+            act.Should().Throw<NodeConfigurationException>().WithMessage("Rename (Regex): A name cannot contain \"*\". Windows does not allow *");
+        }
+    }
+
+    [Theory]
+    [InlineData("klm")]
+    [InlineData("^|klm")]
+    public async Task Drive_that_lands_inside_the_path_fails_the_file(string pattern)
+    {
+        using var tempDir = new TempDirectory();
+        FileJob job = MakeJob(Path.Combine(tempDir.Path, "klm.txt"));
+        var node = new RenameRegexNode(NullLogger<RenameRegexNode>.Instance);
+        node.Configure(MakeConfig(new { pattern, replacement = "D:/x", scope = "fullpath" }));
+
+        Func<Task> act = () => node.TransformAsync(job, TestRunContext.Dry());
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("A name cannot contain \":\".*");
+    }
+
     [Fact]
     public async Task Fullpath_path_traversal_sets_failed_status()
     {

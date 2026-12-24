@@ -96,6 +96,7 @@ public sealed class PageRefusalTests
     [InlineData("ImageResize", "dpi", "70000", "Write a whole number from 0 to 65535. With 0, each picture keeps its own.")]
     [InlineData("RenameAddAffix", "prefix", "\"\"", "Write the text to add to each name.")]
     [InlineData("RenameAddAffix", "suffix", "\"a/b\"", "Leave out slashes and double dots.")]
+    [InlineData("RenameAddAffix", "suffix", "\"a:b\"", "A name cannot contain \":\". Windows does not allow < > : \" | ? *.")]
     [InlineData("RenameRegex", "pattern", "\"(\"", "This text to look for cannot be read. Letters and digits always work; put \\ before any other sign.")]
     [InlineData("MetadataExtract", "keys", "\"\"", "Write an answer here, for example EXIF:DateTaken, File:SizeBytes.")]
     [InlineData("Filter", "conditions", "[{\"field\":\"colour\",\"operator\":\"equals\",\"value\":\"red\"}]", "This answer cannot be used. Write it like [{\"field\":\"extension\",\"operator\":\"equals\",\"value\":\".jpg\"}].")]

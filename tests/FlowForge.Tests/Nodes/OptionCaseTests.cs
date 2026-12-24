@@ -60,6 +60,7 @@ public sealed class OptionCaseTests
         "FolderOutput" => """{ "path": "out" }""",
         "ImageCompress" => """{ "quality": 80 }""",
         "ImageResize" => """{ "width": 40 }""",
+        "RenamePattern" => """{ "pattern": "{taken}" }""",
         "RenameRegex" => """{ "pattern": "a", "replacement": "b" }""",
         _ => "{}",
     })!;

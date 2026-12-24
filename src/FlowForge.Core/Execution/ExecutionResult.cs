@@ -28,6 +28,18 @@ public class ExecutionResult
     /// </summary>
     public int OriginalsUndecided { get; set; }
 
+    /// <summary>
+    /// How many originals should have been named after the date they were taken and have none, or none that can be read.
+    /// A dry run counts them only when it reads the dates.
+    /// </summary>
+    public int WithoutDateTaken { get; set; }
+
+    /// <summary>
+    /// Dry run only: true when names use the date of the file for now, because the dry run did not open the photos for the
+    /// date they were taken. One that reads the dates shows the real names.
+    /// </summary>
+    public bool DatesNotRead { get; set; }
+
     public TimeSpan Duration { get; set; }
 
     /// <summary>

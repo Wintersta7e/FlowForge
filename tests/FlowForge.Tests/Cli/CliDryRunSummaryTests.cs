@@ -80,6 +80,62 @@ public class CliDryRunSummaryTests
         }
     }
 
+    /// <summary>A dry run says when it did not read the dates of photos, how to have it read them, and which have none.</summary>
+    [Theory]
+    [InlineData("text", true)]
+    [InlineData("text", false)]
+    [InlineData("json", true)]
+    [InlineData("json", false)]
+    public async Task Dry_run_reads_the_dates_of_photos_on_request(string format, bool readDates)
+    {
+        using var dir = new TempDirectory();
+        string input = Directory.CreateDirectory(Path.Combine(dir.Path, "in")).FullName;
+        DatedPhoto.Jpeg(Path.Combine(input, "a.jpg"), "2024:05:06 07:08:09");
+        DatedPhoto.Jpeg(Path.Combine(input, "b.jpg"));
+        string pipeline = await DatedPipelineAsync(dir, input);
+
+        string[] arguments = ["run", pipeline, "--dry-run", "--verbose", "--format", format, .. readDates ? ["--read-dates"] : Array.Empty<string>()];
+        CliRun run = await CliProcess.RunAsync(arguments, dir.Path, CancellationToken.None);
+
+        run.ExitCode.Should().Be(0, run.StdErr);
+        string summary = format is "json" ? run.StdErr : run.StdOut;
+        summary.Contains(Program.DatesNotReadNote, StringComparison.Ordinal).Should().Be(!readDates);
+        summary.Contains("1 without a date taken", StringComparison.Ordinal).Should().Be(readDates);
+        (run.StdOut + run.StdErr).Contains("2024-05-06.jpg", StringComparison.Ordinal).Should().Be(readDates);
+        if (format is "json")
+        {
+            using var doc = JsonDocument.Parse(run.StdOut);
+            doc.RootElement.GetProperty("datesNotRead").GetBoolean().Should().Be(!readDates);
+            doc.RootElement.GetProperty("withoutDateTaken").GetInt32().Should().Be(readDates ? 1 : 0);
+        }
+    }
+
+    [Fact]
+    public async Task Reading_dates_on_request_belongs_to_a_dry_run()
+    {
+        using var dir = new TempDirectory();
+        string input = Directory.CreateDirectory(Path.Combine(dir.Path, "in")).FullName;
+        DatedPhoto.Jpeg(Path.Combine(input, "a.jpg"));
+
+        CliRun run = await CliProcess.RunAsync(["run", await DatedPipelineAsync(dir, input), "--read-dates"], dir.Path, CancellationToken.None);
+
+        run.ExitCode.Should().Be(2);
+        run.StdErr.Should().Contain("--read-dates works only with --dry-run; a run always reads the dates.");
+        Directory.GetFiles(dir.OutputPath).Should().BeEmpty();
+    }
+
+    private static async Task<string> DatedPipelineAsync(TempDirectory dir, string input)
+    {
+        string pipeline = Path.Combine(dir.Path, "dated.ffpipe");
+        PipelineGraph graph = PipelineBuilder.New("Dated")
+            .AddSource("FolderInput", new { path = input })
+            .AddTransform("RenamePattern", new { pattern = "{taken}{ext}" })
+            .AddOutput("FolderOutput", new { path = dir.OutputPath })
+            .Build();
+        await PipelineSerializer.SaveAsync(graph, pipeline, CancellationToken.None);
+        return pipeline;
+    }
+
     /// <summary>What the run would replace is named beside the file and counted; a real run foretells nothing.</summary>
     [Theory]
     [InlineData(false, "(replaces a file)", ": 1 (0 with a backup)", "replace")]
