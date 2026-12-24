@@ -475,7 +475,7 @@ FlowForge uses structured logging via `Microsoft.Extensions.Logging` with Serilo
 - **UI app** — logs to console and to rolling files in a `logs` folder beside the executable: a new file each day, named by date (for example `flowforge20261014.log`), and a new numbered file (`flowforge20261014_001.log`, …) whenever one reaches 10 MB; the 7 newest files are kept
 - **CLI** — logs to console (stderr in `--format json` mode)
 
-Log files are useful for diagnosing issues — include them when reporting bugs.
+Log files help to find the cause of a problem. They hold the names and folders of your files, and reports are public: look through a log file, and remove what is private, before you attach it to one.
 
 ## Licences
 
