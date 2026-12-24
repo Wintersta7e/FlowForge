@@ -66,7 +66,7 @@ public class MetadataRemoveNodeTests
             ("phone.jpg", heic, OtherKind, false),
             ("scan.jpg", DamagedPictures.Fixture("photo-tagged.tiff"), NotFrom("TIFF"), false),
             ("empty.jpg", [], OtherKind, false),
-            ("photo.heic", heic, NotFrom(".heic"), true),
+            ("photo.heic", heic, "Location and camera data cannot be removed from a .heic file. Convert it to JPG, PNG or WebP with another program first.", true),
             ("photo.tiff", DamagedPictures.Fixture("photo-tagged.tiff"), NotFrom(".tiff"), true),
             ("photo.gif", DamagedPictures.Fixture("photo.gif"), NotFrom(".gif"), true),
             ("notes.txt", Text("notes"), OtherKind, true),

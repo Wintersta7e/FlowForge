@@ -407,13 +407,13 @@ public class MetadataExtractNodeTests
     }
 
     /// <summary>
-    /// XMP text with a stray control character, which the library repairs, and one it has an error of its own for. Neither
-    /// may stop the file.
+    /// XMP text with a stray control character, which the library repairs, and one of nothing but zeros. Neither may stop
+    /// the file or hide its other tags.
     /// </summary>
     [Theory]
-    [InlineData("<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description xmlns:dc='http://purl.org/dc/elements/1.1/' dc:source='Caf\u00e9\u0001'/></rdf:RDF></x:xmpmeta>", true)]
-    [InlineData("\0\0\0\0\0\0", false)]
-    public async Task Text_the_library_stumbles_over_does_not_stop_the_file(string xmp, bool readable)
+    [InlineData("<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description xmlns:dc='http://purl.org/dc/elements/1.1/' dc:source='Caf\u00e9\u0001'/></rdf:RDF></x:xmpmeta>")]
+    [InlineData("\0\0\0\0\0\0")]
+    public async Task Text_the_library_stumbles_over_does_not_stop_the_file(string xmp)
     {
         using var dir = new TempDirectory();
         string photo = Path.Combine(dir.Path, "photo.tif");
@@ -423,9 +423,9 @@ public class MetadataExtractNodeTests
         PhotoDate date = await PhotoDate.ReadAsync(photo, PhotoDate.Open, CancellationToken.None);
 
         job.Status.Should().NotBe(FileJobStatus.Failed);
-        job.Metadata.ContainsKey("EXIF:DateTaken").Should().Be(readable);
-        job.Metadata.ContainsKey("EXIF:Detected File Type Name").Should().Be(readable);
-        date.Unreadable.Should().Be(!readable);
+        job.Metadata.ContainsKey("EXIF:DateTaken").Should().BeTrue();
+        job.Metadata.ContainsKey("EXIF:Detected File Type Name").Should().BeTrue();
+        date.Unreadable.Should().BeFalse();
     }
 
     private static async Task<FileJob> ReadAsync(string photo, params string[] keys)

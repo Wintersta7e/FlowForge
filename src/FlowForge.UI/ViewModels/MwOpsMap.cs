@@ -38,7 +38,7 @@ internal static class MwOpsMap
             "clean photo",
             "met",
             "Quench",
-            "Nothing to set. The picture, its colours and its rotation stay. The file name, folder and file dates are not touched."),
+            "Nothing to set. The picture, its colours and its rotation stay. The file name, folder and modified date are not touched."),
     };
 
     private static readonly Dictionary<string, CategoryKeys> CategoryKeyMap = new(StringComparer.Ordinal)

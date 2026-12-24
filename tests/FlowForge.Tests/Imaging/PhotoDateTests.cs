@@ -104,7 +104,7 @@ public class PhotoDateTests
     [InlineData("a cut-off png", "unreadable")]
     [InlineData("a cut-off tiff", "unreadable")]
     [InlineData("a heic with a damaged block", "unreadable")]
-    [InlineData("a cut-off heic", "none")] // The library does not say that it is cut off.
+    [InlineData("a cut-off heic", "unreadable")]
     [InlineData("a cut-off webp", "unreadable")]
     [InlineData("a webp with a length out of the file", "unreadable")]
     [InlineData("a webp with the largest length", "unreadable")]

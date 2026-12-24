@@ -114,9 +114,9 @@ internal static class RandomMovePipeline
         var feeds = new List<NodeDefinition> { Add(graph, "FolderInput", new { path = folder }) };
         int[] steps = shape switch
         {
-            0 => [4, 3, .. Enumerable.Range(0, random.Next(2)).Select(_ => random.Next(10))],
+            0 => [4, 3, .. Enumerable.Range(0, random.Next(2)).Select(_ => random.Next(13))],
             1 => [6, 0, 1, 2],
-            _ => [.. Enumerable.Range(0, 1 + random.Next(4)).Select(_ => random.Next(10))],
+            _ => [.. Enumerable.Range(0, 1 + random.Next(4)).Select(_ => random.Next(13))],
         };
         foreach (int step in steps)
         {
@@ -131,6 +131,9 @@ internal static class RandomMovePipeline
                 5 => ("Sort", new { field = "size", direction = "asc" }),
                 6 => ("Filter", Condition("size", "greaterthan", "3")),
                 7 => ("Filter", Condition("extension", "equals", ".txt")),
+                10 => ("MetadataRemove", new { }),
+                11 => ("Filter", Either("any")),
+                12 => ("Filter", Either("none")),
                 _ => ("ImageResize", (object)new { width = 8 }),
             };
             NodeDefinition node = Add(graph, typeKey, config);
@@ -210,7 +213,7 @@ internal static class RandomMovePipeline
         }
     }
 
-    private static (string TypeKey, object Config) RandomTransform(Random random) => random.Next(16) switch
+    private static (string TypeKey, object Config) RandomTransform(Random random) => random.Next(19) switch
     {
         0 => ("RenamePattern", new { pattern = "x{ext}" }),
         1 => ("RenamePattern", new { pattern = "{counter}{ext}" }),
@@ -227,10 +230,20 @@ internal static class RandomMovePipeline
         12 => ("RenameRegex", new { pattern = "([^/\\\\]*)$", replacement = "sub/$1", scope = "fullpath" }),
         13 => ("RenamePattern", new { pattern = "{taken:yyyy/MM}/{name}{ext}" }),
         14 => ("RenamePattern", new { pattern = "{taken:yyyy}{ext}", dateTakenFallback = random.Next(2) == 0 ? "modified" : "fail" }),
+        15 => ("MetadataRemove", new { }),
+        16 => ("Filter", Either("any")),
+        17 => ("Filter", Either("none")),
         _ => ("MetadataExtract", new { keys = new[] { "EXIF:DateTaken", "File:SizeBytes" } }),
     };
 
     private static object Condition(string field, string @operator, string value) => new { conditions = new[] { new { field, @operator, value } } };
+
+    // Two conditions a file can meet one of, both of or neither.
+    private static object Either(string match) => new
+    {
+        match,
+        conditions = new[] { new { field = "extension", @operator = "equals", value = ".png" }, new { field = "size", @operator = "greaterthan", value = "4" } },
+    };
 
     private static NodeDefinition Add(PipelineGraph graph, string typeKey, object config)
     {

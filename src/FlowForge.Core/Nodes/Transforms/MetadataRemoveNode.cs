@@ -54,7 +54,7 @@ public class MetadataRemoveNode : ITransformNode
         // By the name the file has here, so that a dry run says the same.
         if (!ImageFormats.CanClean(ImageFormats.ByExtension(job.Extension)))
         {
-            PreDecodeChecks.Fail(job, TypeKey, ImageFormats.IsPictureName(job.CurrentPath) ? NotFrom(job.Extension) : OtherKind, _logger);
+            PreDecodeChecks.Fail(job, TypeKey, ImageFormats.IsPictureName(job.CurrentPath) ? NotFrom(job.Extension, ImageFormats.ByExtension(job.Extension) is not null) : OtherKind, _logger);
             return new[] { job };
         }
 
@@ -90,8 +90,9 @@ public class MetadataRemoveNode : ITransformNode
         return new[] { job };
     }
 
-    private static string NotFrom(string kind) =>
-        $"Location and camera data cannot be removed from a {kind} file. Convert it to {ImageFormats.OneOf(ImageFormats.CleanNames)} first.";
+    // What this step cannot open, Image Convert cannot either.
+    private static string NotFrom(string kind, bool canOpen) =>
+        $"Location and camera data cannot be removed from a {kind} file. Convert it to {ImageFormats.OneOf(ImageFormats.CleanNames)}{(canOpen ? string.Empty : " with another program")} first.";
 
     /// <summary>Judges the file by its content, whatever its name says.</summary>
     private static async Task RefuseOtherContentAsync(string path, CancellationToken ct)
@@ -104,7 +105,7 @@ public class MetadataRemoveNode : ITransformNode
             ImageFormat? format = ImageFormats.Sniff(start.AsSpan(0, read));
             if (!ImageFormats.CanClean(format))
             {
-                throw new ImageRefusedException(format is { } known ? NotFrom(ImageFormats.NameOf(known)) : OtherKind);
+                throw new ImageRefusedException(format is { } known ? NotFrom(ImageFormats.NameOf(known), canOpen: true) : OtherKind);
             }
         }
     }
@@ -136,9 +137,7 @@ public class MetadataRemoveNode : ITransformNode
             await WriteAsync(staged, parts, ct).ConfigureAwait(false);
             await RefuseUnlessCleanAsync(source, staged, ct).ConfigureAwait(false);
 
-            // Where no creation date can be set, the first line changes the other date, so the order matters.
-            File.SetCreationTimeUtc(staged, File.GetCreationTimeUtc(job.OriginalPath));
-            File.SetLastWriteTimeUtc(staged, File.GetLastWriteTimeUtc(job.OriginalPath));
+            OriginalDates.GiveTo(staged, job);
             context.SetContent(job, staged);
             passed = true;
         }
