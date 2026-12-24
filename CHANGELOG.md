@@ -21,7 +21,7 @@ For Windows, download `FlowForge-win-x64.zip`, unpack it and start `FlowForge.UI
 ### Before you update
 
 - **Older pipeline files still open** — many steps work differently now, and the app lists the changes that matter for the file you open. Read the list and do a dry run before the first real run.
-- **The command line waits for you** — `flowforge` does not run a file with such changes until you have opened and saved it in the app.
+- **The command line waits for you** — `flowforge` does not run a file with such changes until you have opened and saved it in the app. On a computer without a desktop, read the changes it prints and then set `version` in the file to `2.0`.
 - **Keep a copy of your pipeline files if you still use an older version** — saving writes the new file version, which older versions were not made for.
 - **Look for "Breaking" in the lists below** — these entries can change what a pipeline does or what it saves.
 

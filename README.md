@@ -58,7 +58,7 @@ The [latest release](https://github.com/Wintersta7e/FlowForge/releases/latest) h
 | Windows | `FlowForge-win-x64.zip` | `FlowForge.UI.exe` |
 | Linux | `FlowForge-linux-x64.tar.gz` | `FlowForge.UI` |
 
-Unpack the whole file, open the folder in it and start the program. You do not need to install .NET or anything else. The Linux version uses X11, Fontconfig and ICU, which desktop systems normally have. Both files are for 64-bit Intel and AMD processors.
+Unpack the whole file, open the folder in it and start the program. You do not need to install .NET or anything else. The Linux version needs glibc, X11, Fontconfig and ICU, which most desktop systems have. It does not start on systems that use musl instead of glibc. Both files are for 64-bit Intel and AMD processors.
 
 The programs are not signed, so Windows may warn you on the first start.
 
