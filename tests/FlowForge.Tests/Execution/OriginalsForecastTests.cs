@@ -5,9 +5,6 @@ using FlowForge.Core.Models;
 using FlowForge.Core.Pipeline;
 using FlowForge.Tests.Helpers;
 using FluentAssertions;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Metadata.Profiles.Exif;
-using SixLabors.ImageSharp.PixelFormats;
 using Xunit.Abstractions;
 
 namespace FlowForge.Tests.Execution;
@@ -588,13 +585,8 @@ public class OriginalsForecastTests
         (PipelineBuilder.Node("MetadataExtract", new { keys = new[] { "EXIF:CameraModel" } }),
             PipelineBuilder.Node("RenamePattern", new { pattern = "{meta:EXIF:CameraModel}{name}{ext}" }));
 
-    private static void CreatePictureOfCamera(string path, string model)
-    {
-        using var image = new Image<Rgba32>(16, 16);
-        image.Metadata.ExifProfile = new ExifProfile();
-        image.Metadata.ExifProfile.SetValue(ExifTag.Model, model);
-        image.SaveAsJpeg(path);
-    }
+    private static void CreatePictureOfCamera(string path, string model) =>
+        TestFileFactory.CreateTaggedImage(path, 16, 16, camera: model);
 
     private static NodeDefinition Resize() => PipelineBuilder.Node("ImageResize", new { width = 32 });
 

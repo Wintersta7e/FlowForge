@@ -6,14 +6,16 @@ using FlowForge.Core.Nodes.Transforms;
 using FlowForge.Core.Nodes.Base;
 using FlowForge.Tests.Helpers;
 using Microsoft.Extensions.Logging.Abstractions;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Metadata;
-using SixLabors.ImageSharp.PixelFormats;
 
 namespace FlowForge.Tests.Nodes;
 
 public class ImageResizeNodeTests
 {
+    // How the two formats number their units of resolution.
+    private const byte PngPerMetre = 1;
+    private const byte JpegPerInch = 1;
+    private const byte JpegPerCentimetre = 2;
+
     private static Dictionary<string, JsonElement> MakeConfig(object config)
     {
         string json = JsonSerializer.Serialize(config);
@@ -44,9 +46,7 @@ public class ImageResizeNodeTests
         IEnumerable<FileJob> result = await node.TransformAsync(job, ctx);
         result.Should().HaveCount(1);
 
-        using Image resized = await Image.LoadAsync(job.ContentPath);
-        resized.Width.Should().Be(400);
-        resized.Height.Should().Be(300); // Aspect ratio maintained
+        PictureReader.Size(job.ContentPath).Should().Be((400, 300), "the shape is kept");
         (await File.ReadAllBytesAsync(filePath)).Should().Equal(sourceBytes, "the source is never rewritten");
     }
 
@@ -72,9 +72,7 @@ public class ImageResizeNodeTests
         IEnumerable<FileJob> result = await node.TransformAsync(job, ctx);
         result.Should().HaveCount(1);
 
-        using Image resized = await Image.LoadAsync(job.ContentPath);
-        resized.Height.Should().Be(400);
-        resized.Width.Should().Be(300); // Aspect ratio maintained
+        PictureReader.Size(job.ContentPath).Should().Be((300, 400), "the shape is kept");
         (await File.ReadAllBytesAsync(filePath)).Should().Equal(sourceBytes, "the source is never rewritten");
     }
 
@@ -115,8 +113,7 @@ public class ImageResizeNodeTests
 
         await node.TransformAsync(job, ctx);
 
-        using Image resized = await Image.LoadAsync(job.ContentPath);
-        (resized.Width, resized.Height).Should().Be((expectedWidth, expectedHeight));
+        PictureReader.Size(job.ContentPath).Should().Be((expectedWidth, expectedHeight));
         bool untouched = mode is "max" or null && (sourceWidth, sourceHeight) == (expectedWidth, expectedHeight);
         job.NodeLog.Any(line => line.Contains("already fits", StringComparison.Ordinal))
             .Should().Be(untouched, "the log says when a picture was left at its size: {0}", string.Join("; ", job.NodeLog));
@@ -137,29 +134,31 @@ public class ImageResizeNodeTests
 
         await node.TransformAsync(job, ctx);
 
-        using Image kept = await Image.LoadAsync(job.ContentPath);
-        (kept.Width, kept.Height).Should().Be((800, 600));
-        kept.Metadata.DecodedImageFormat!.Name.Should().Be("PNG");
-        DotsPerInch(kept).Should().Be((300, 300));
+        PictureReader.Size(job.ContentPath).Should().Be((800, 600));
+        PictureReader.Format(job.ContentPath).Should().Be("PNG");
+        PictureReader.DotsPerInch(job.ContentPath).Should().Be((300, 300));
     }
 
     [Theory]
-    [InlineData("source.png", "out.png", PixelResolutionUnit.PixelsPerMeter)]
-    [InlineData("source.png", "out.jpg", PixelResolutionUnit.PixelsPerMeter)]
-    [InlineData("source.jpg", "out.jpg", PixelResolutionUnit.PixelsPerCentimeter)]
-    [InlineData("source.jpg", "out.png", PixelResolutionUnit.PixelsPerInch)]
-    public async Task Dpi_is_dots_per_inch_whatever_unit_the_source_uses(string source, string output, PixelResolutionUnit sourceUnit)
+    [InlineData("source.png", "out.png", PngPerMetre)]
+    [InlineData("source.png", "out.jpg", PngPerMetre)]
+    [InlineData("source.jpg", "out.jpg", JpegPerCentimetre)]
+    [InlineData("source.jpg", "out.png", JpegPerInch)]
+    public async Task Dpi_is_dots_per_inch_whatever_unit_the_source_uses(string source, string output, byte sourceUnit)
     {
         using var dir = new TempDirectory();
         using RunContext ctx = TestRunContext.Live(dir.StagingRoot);
         string filePath = Path.Combine(dir.Path, source);
-        using (var image = new Image<Rgba32>(400, 300, Color.CornflowerBlue))
+        if (source.EndsWith(".png", StringComparison.Ordinal))
         {
-            image.Metadata.ResolutionUnits = sourceUnit;
-            image.Metadata.HorizontalResolution = 100;
-            image.Metadata.VerticalResolution = 100;
-            await image.SaveAsync(filePath);
+            TestFileFactory.CreateTestPng(filePath, 400, 300);
         }
+        else
+        {
+            TestFileFactory.CreateTestImage(filePath, 400, 300);
+        }
+
+        TestFileFactory.SetResolution(filePath, sourceUnit, density: 100);
 
         var node = new ImageResizeNode(NullLogger<ImageResizeNode>.Instance);
         node.Configure(MakeConfig(new { width = 200, dpi = 300 }));
@@ -167,8 +166,7 @@ public class ImageResizeNodeTests
 
         await node.TransformAsync(job, ctx);
 
-        using Image resized = await Image.LoadAsync(job.ContentPath);
-        DotsPerInch(resized).Should().Be((300, 300));
+        PictureReader.DotsPerInch(job.ContentPath).Should().Be((300, 300));
     }
 
     [Fact]
@@ -207,9 +205,7 @@ public class ImageResizeNodeTests
 
         await node.TransformAsync(job, ctx);
 
-        using Image resized = await Image.LoadAsync(job.ContentPath);
-        resized.Width.Should().Be(200);
-        resized.Height.Should().Be(200);
+        PictureReader.Size(job.ContentPath).Should().Be((200, 200));
         (await File.ReadAllBytesAsync(filePath)).Should().Equal(sourceBytes, "the source is never rewritten");
     }
 
@@ -233,9 +229,7 @@ public class ImageResizeNodeTests
 
         await node.TransformAsync(job, TestRunContext.Dry());
 
-        using Image unchanged = await Image.LoadAsync(filePath);
-        unchanged.Width.Should().Be(800);
-        unchanged.Height.Should().Be(600);
+        PictureReader.Size(filePath).Should().Be((800, 600));
     }
 
     [Fact]
@@ -294,9 +288,7 @@ public class ImageResizeNodeTests
         var job = new FileJob { OriginalPath = filePath, CurrentPath = filePath, ContentPath = filePath };
         await node.TransformAsync(job, ctx);
 
-        using var image = Image.Load(job.ContentPath);
-        image.Width.Should().Be(50);
-        image.Height.Should().Be(50);
+        PictureReader.Size(job.ContentPath).Should().Be((50, 50));
         (await File.ReadAllBytesAsync(filePath)).Should().Equal(sourceBytes, "the source is never rewritten");
     }
 
@@ -386,18 +378,5 @@ public class ImageResizeNodeTests
         job.ErrorMessage.Should().Be($"ImageResize: {reason}");
         Directory.GetFiles(dir.Path).Should().Equal(filePath);
         (await File.ReadAllBytesAsync(filePath)).Should().Equal(originalBytes);
-    }
-
-    /// <summary>The stored resolution in dots per inch, whatever unit the format keeps it in.</summary>
-    private static (int Horizontal, int Vertical) DotsPerInch(Image image)
-    {
-        double perInch = image.Metadata.ResolutionUnits switch
-        {
-            PixelResolutionUnit.PixelsPerInch => 1,
-            PixelResolutionUnit.PixelsPerCentimeter => 2.54,
-            PixelResolutionUnit.PixelsPerMeter => 0.0254,
-            _ => throw new InvalidOperationException($"No absolute resolution: {image.Metadata.ResolutionUnits}"),
-        };
-        return ((int)Math.Round(image.Metadata.HorizontalResolution * perInch), (int)Math.Round(image.Metadata.VerticalResolution * perInch));
     }
 }

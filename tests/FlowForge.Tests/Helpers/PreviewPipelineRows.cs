@@ -1,8 +1,6 @@
 using System.Text.Json;
 using FlowForge.Core.Pipeline;
 using FlowForge.Core.Pipeline.Templates;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
 
 namespace FlowForge.Tests.Helpers;
 
@@ -106,10 +104,10 @@ public static class PreviewPipelineRows
     /// </summary>
     public static void CreateFixture(string input)
     {
-        CreateNoise(Path.Combine(input, "holiday.jpg"), seed: 1);
-        CreateNoise(Path.Combine(input, "scan.png"), seed: 2);
+        TestFileFactory.CreateNoise(Path.Combine(input, "holiday.jpg"), seed: 1);
+        TestFileFactory.CreateNoise(Path.Combine(input, "scan.png"), seed: 2);
         File.WriteAllText(Path.Combine(input, "notes.txt"), "notes");
-        CreateNoise(Path.Combine(input, "sub", "photo2.jpg"), seed: 3);
+        TestFileFactory.CreateNoise(Path.Combine(input, "sub", "photo2.jpg"), seed: 3);
         File.WriteAllText(Path.Combine(input, "sub", "readme.txt"), "readme");
     }
 
@@ -128,21 +126,4 @@ public static class PreviewPipelineRows
             .AddTransform("ImageConvert", new { format = "png" })
             .AddOutput("FolderOutput", new { path = Path.Combine(root, "output") })
             .Build();
-
-    private static void CreateNoise(string path, int seed)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        using var image = new Image<Rgba32>(64, 64);
-        uint state = (uint)seed;
-        for (int y = 0; y < image.Height; y++)
-        {
-            for (int x = 0; x < image.Width; x++)
-            {
-                state = (state * 1_664_525) + 1_013_904_223;
-                image[x, y] = new Rgba32((byte)(state >> 24), (byte)(state >> 16), (byte)(state >> 8));
-            }
-        }
-
-        image.Save(path);
-    }
 }

@@ -7,9 +7,6 @@ using FlowForge.Core.Nodes.Base;
 using FlowForge.Core.Pipeline;
 using FlowForge.Tests.Helpers;
 using Microsoft.Extensions.Logging.Abstractions;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Metadata.Profiles.Exif;
-using SixLabors.ImageSharp.PixelFormats;
 
 namespace FlowForge.Tests.Nodes;
 
@@ -305,12 +302,7 @@ public class MetadataExtractNodeTests
     {
         using var dir = new TempDirectory();
         string filePath = Path.Combine(dir.Path, "photo.jpg");
-        using (var image = new Image<Rgba32>(8, 8))
-        {
-            image.Metadata.ExifProfile = new ExifProfile();
-            image.Metadata.ExifProfile.SetValue(ExifTag.DateTimeOriginal, "2024:05:06 07:08:09");
-            await image.SaveAsJpegAsync(filePath);
-        }
+        TestFileFactory.CreateTaggedImage(filePath, 8, 8, dateTaken: "2024:05:06 07:08:09");
 
         var node = new MetadataExtractNode(NullLogger<MetadataExtractNode>.Instance);
         node.Configure(MakeConfig(new { keys = new[] { "File:SizeBytes", "EXIF:DateTaken" } }));
