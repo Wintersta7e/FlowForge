@@ -26,10 +26,33 @@ jobs:
         run: |
           Copy-Item LICENSE publish/win-x64/LICENSE.txt
           Copy-Item THIRD-PARTY-NOTICES.md publish/win-x64/
+          Copy-Item licenses publish/win-x64/licenses -Recurse
+          # Publishing leaves out what the picture library's package says about its own parts.
+          $version = ([xml](Get-Content src/FlowForge.Core/FlowForge.Core.csproj)).SelectSingleNode("//PackageReference[@Include='NetVips.Native']").Version
+          $packages = (dotnet nuget locals global-packages --list) -replace '^global-packages: '
+          $native = Join-Path $packages "netvips.native.win-x64/$version"
+          Copy-Item $native/THIRD-PARTY-NOTICES.md publish/win-x64/licenses/NetVips.Native-THIRD-PARTY-NOTICES.md
+          Copy-Item $native/versions.json publish/win-x64/licenses/NetVips.Native-versions.json
+
+      # Its licences ask that whoever gets the library can get the sources too, so without them there is no release.
+      - name: Fetch the picture library's sources
+        shell: pwsh
+        run: |
+          $manifest = Get-Content licenses/native-components.json -Raw | ConvertFrom-Json
+          New-Item -ItemType Directory sources | Out-Null
+          foreach ($source in $manifest.parts + $manifest.buildFiles) {
+            $file = "sources/$($source.file)"
+            Invoke-WebRequest $source.url -OutFile $file -MaximumRetryCount 3 -RetryIntervalSec 10
+            $hash = (Get-FileHash $file -Algorithm SHA256).Hash
+            if ($hash -ne $source.sha256) { throw "$($source.url) has the SHA-256 $hash instead of $($source.sha256)." }
+          }
+          Copy-Item licenses/native-components.json sources/
 
       - name: Zip release
         shell: pwsh
-        run: Compress-Archive -Path publish/win-x64/* -DestinationPath FlowForge-win-x64.zip
+        run: |
+          Compress-Archive -Path publish/win-x64/* -DestinationPath FlowForge-win-x64.zip
+          Compress-Archive -Path sources/* -DestinationPath FlowForge-picture-library-sources.zip
 
       - name: Create GitHub Release
         shell: bash
@@ -44,6 +67,7 @@ jobs:
           fi
           gh release create "$GITHUB_REF_NAME" \
             FlowForge-win-x64.zip \
+            FlowForge-picture-library-sources.zip \
             --title "FlowForge v${VERSION}" \
             --notes-file release-notes.md
         env:
