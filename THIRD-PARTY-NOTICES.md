@@ -21,7 +21,6 @@ Runtime and build-time dependencies are declared in the `*.csproj` files under [
 - CommunityToolkit.Mvvm (MIT)
 - NetVips (MIT)
 - NetVips.Native (LGPL-3.0-or-later)
-- SixLabors.ImageSharp (Apache 2.0 / Six Labors Split License)
 - MetadataExtractor (Apache 2.0)
 - Serilog (Apache 2.0)
 - Nodify.Avalonia (MIT)

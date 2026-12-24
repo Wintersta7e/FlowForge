@@ -53,6 +53,8 @@ public partial class RemovedMembersTests
         "TargetOffsetProperty",
         "ApplyOffset",
         "ConfigKey",
+        "BigTiffGuard",
+        "TiledFaxGuard",
     ];
 
     // Text that must not come back in one file; other files may still use it.

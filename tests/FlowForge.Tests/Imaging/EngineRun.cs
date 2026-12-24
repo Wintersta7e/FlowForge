@@ -14,10 +14,20 @@ internal static class EngineRun
     }
 
     /// <summary>Writes the picture beside the other files of a test and returns the path of the result.</summary>
-    internal static async Task<string> WriteAsync(string path, ImageOutput output, string folder, ILogger? logger = null)
+    internal static Task<string> WriteAsync(string path, ImageOutput output, string folder, ILogger? logger = null) =>
+        WriteAsync(path, _ => output, folder, logger);
+
+    /// <summary>The same in another size.</summary>
+    internal static Task<string> ResizeAsync(string path, ImageFormat format, int? width, int? height, ResizeMode mode, string folder) => WriteAsync(
+        path,
+        picture => new ImageOutput(format) { Size = ResizeGeometry.Plan(picture.Width, picture.Height, width, height, mode, keepAspect: true) },
+        folder);
+
+    private static async Task<string> WriteAsync(string path, Func<ImageHeader, ImageOutput> choose, string folder, ILogger? logger = null)
     {
         var engine = new ImageEngine(logger ?? NullLogger.Instance);
         using ImageEngine.SourcePicture source = await engine.OpenAsync(path, CancellationToken.None);
+        ImageOutput output = choose(source.Header);
         byte[] picture = engine.Write(source, output, CancellationToken.None);
         string written = Path.Combine(folder, Guid.NewGuid().ToString("N") + ImageFormats.ExtensionOf(output.Format));
         await File.WriteAllBytesAsync(written, picture);

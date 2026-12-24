@@ -17,6 +17,7 @@ internal sealed class ImageEngine
     private const double DefaultDpi = 96;
     private const double MaxDpi = 65_535;
     private const int DefaultQuality = 75;
+    private const int MostOnTheWay = 10_000_000;
 
     // Names under which the library keeps what it read beside the pixels.
     private const string ResolutionUnit = "resolution-unit";
@@ -69,7 +70,17 @@ internal sealed class ImageEngine
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(output);
         ct.ThrowIfCancellationRequested();
-        RefuseSidesTheFormatLacks(output.Format, source.Header.Width, source.Header.Height);
+        RefuseSidesTheFormatLacks(output.Format, output.Size?.Width ?? source.Header.Width, output.Size?.Height ?? source.Header.Height);
+        if (output.Size is { } size)
+        {
+            RefuseSizesOutOfReach(size);
+            if (size.CutsOff)
+            {
+                // Damage outside the crop would go unseen.
+                ReadWhole(source, ct);
+            }
+        }
+
         return InLibrary(() => WriteOnce(source, output, ct), ct);
     }
 
@@ -197,6 +208,12 @@ internal sealed class ImageEngine
     {
         using var stages = new Stages(source.TakeImage());
         ConvertInksToColours(stages, output.Format);
+        if (output.Size is { } size)
+        {
+            Scale(stages, size);
+            CutOrAddBars(stages, size);
+        }
+
         PutTransparencyOnWhite(stages, output.Format);
         SetResolution(stages, source.Header, output.Dpi);
         stages.Then(image => image.Mutate(RemovePreviews));
@@ -217,11 +234,92 @@ internal sealed class ImageEngine
         }
     }
 
+    // Calculated in fractions where the library's whole numbers would show: with transparency, and in 16 bits.
+    private static void Scale(Stages stages, ResizePlan size)
+    {
+        (int width, int height) = (size.ScaledWidth, size.ScaledHeight);
+        if ((stages.Current.Width, stages.Current.Height) == (width, height))
+        {
+            return;
+        }
+
+        Enums.BandFormat depth = stages.Current.Format;
+        if (stages.Current.HasAlpha())
+        {
+            // Each colour counts as much as its pixel is opaque. Else the colour hidden under transparent pixels,
+            // which can be any, would run into their neighbours.
+            stages.Then(image => image.Premultiply(maxAlpha: MostOf(depth)));
+            Shrink(stages, width, height);
+            Enlarge(stages, width, height);
+            stages.Then(image => image.Unpremultiply(maxAlpha: MostOf(depth)));
+        }
+        else
+        {
+            if (depth == Enums.BandFormat.Ushort)
+            {
+                stages.Then(image => image.Cast(Enums.BandFormat.Float));
+            }
+
+            Shrink(stages, width, height);
+            Enlarge(stages, width, height);
+        }
+
+        if (stages.Current.Format != depth)
+        {
+            stages.Then(image => image.Rint());
+            stages.Then(image => image.Cast(depth));
+        }
+    }
+
+    private static void Shrink(Stages stages, int width, int height)
+    {
+        if (width < stages.Current.Width || height < stages.Current.Height)
+        {
+            stages.Then(image => image.Resize(
+                Math.Min(1, (double)width / image.Width), kernel: Enums.Kernel.Lanczos3, vscale: Math.Min(1, (double)height / image.Height)));
+        }
+    }
+
+    // The call that shrinks can enlarge too, but it puts the picture half a pixel too far right and down.
+    private static void Enlarge(Stages stages, int width, int height)
+    {
+        if (width > stages.Current.Width || height > stages.Current.Height)
+        {
+            using var bicubic = Interpolate.NewFromName("bicubic");
+            stages.Then(image => image.Affine(
+                [(double)width / image.Width, 0, 0, (double)height / image.Height],
+                interpolate: bicubic,
+                oarea: [0, 0, width, height],
+                odx: -0.5,
+                ody: -0.5,
+                idx: 0.5,
+                idy: 0.5,
+                premultiplied: true,
+                extend: Enums.Extend.Copy));
+        }
+    }
+
+    // Bars are transparent where the picture can be, else black. For inks that is black alone: no ink at all is white.
+    private static void CutOrAddBars(Stages stages, ResizePlan size)
+    {
+        if (size.CutsOff)
+        {
+            stages.Then(image => image.ExtractArea(-size.Left, -size.Top, size.Width, size.Height));
+        }
+        else if (size.HasBars)
+        {
+            double[] bar = stages.Current.Interpretation == Enums.Interpretation.Cmyk ? [0, 0, 0, MostOf(stages.Current.Format)] : [0];
+            stages.Then(image => image.Embed(size.Left, size.Top, size.Width, size.Height, extend: Enums.Extend.Background, background: bar));
+        }
+    }
+
+    private static double MostOf(Enums.BandFormat depth) => depth == Enums.BandFormat.Ushort ? ushort.MaxValue : byte.MaxValue;
+
     private static void PutTransparencyOnWhite(Stages stages, ImageFormat target)
     {
         if (target == ImageFormat.Jpeg && stages.Current.HasAlpha())
         {
-            double white = stages.Current.Format == Enums.BandFormat.Ushort ? ushort.MaxValue : byte.MaxValue;
+            double white = MostOf(stages.Current.Format);
             stages.Then(image => image.Flatten(background: [white], maxAlpha: white));
         }
     }
@@ -275,7 +373,7 @@ internal sealed class ImageEngine
             keep: Enums.ForeignKeep.All),
         ImageFormat.Png => image.PngsaveBuffer(
             compression: output.PngLevel,
-            filter: source.Palette ? Enums.ForeignPngFilter.None : Enums.ForeignPngFilter.All,
+            filter: KeepsPalette(source, output.Size) ? Enums.ForeignPngFilter.None : Enums.ForeignPngFilter.All,
             keep: Enums.ForeignKeep.All),
         ImageFormat.WebP => image.WebpsaveBuffer(
             q: output.Quality ?? DefaultQuality,
@@ -285,6 +383,10 @@ internal sealed class ImageEngine
         ImageFormat.Gif => image.GifsaveBuffer(keep: Enums.ForeignKeep.All),
         _ => throw new InvalidOperationException($"No encoder for format '{output.Format}'"),
     };
+
+    // Between the few colours of a palette, scaling makes new ones.
+    private static bool KeepsPalette(ImageHeader source, ResizePlan? size) =>
+        source.Palette && (size is null || (size.ScaledWidth, size.ScaledHeight) == (source.Width, source.Height));
 
     private static void RefuseTooManyPixels(int width, int height)
     {
@@ -329,6 +431,20 @@ internal sealed class ImageEngine
         if (width > most || height > most)
         {
             throw new ImageRefusedException($"{ImageFormats.NameOf(format)} allows at most {most} pixels on a side; this picture would be {width}x{height}.");
+        }
+    }
+
+    // Far above this many pixels on a side the library gives up, and a crop can get there on the way to a small result.
+    private static void RefuseSizesOutOfReach(ResizePlan size)
+    {
+        if (Math.Max(size.ScaledWidth, size.ScaledHeight) > MostOnTheWay)
+        {
+            throw new ImageRefusedException($"the picture is too long and narrow to be cropped to {size.Width}x{size.Height}.");
+        }
+
+        if ((long)size.Width * size.Height > MaxPixels)
+        {
+            throw new ImageRefusedException($"this picture would be {size.Width}x{size.Height}; the limit is 268 million pixels.");
         }
     }
 

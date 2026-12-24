@@ -295,15 +295,19 @@ public class ImageStepOutputTests
     [InlineData("min", 1000, 750, 333, null, 333, 250)]
     [InlineData("min", 1000, 750, null, 333, 444, 333)]
     [InlineData("min", 300, 200, 1000, null, 300, 200)]
+    [InlineData("min", 262, 69, 235, 50, 235, 62)]
     [InlineData("crop", 300, 200, 1000, 1000, 1000, 1000)]
     [InlineData("crop", 1000, 750, 333, null, 333, 250)]
     [InlineData("crop", 1000, 750, null, 333, 444, 333)]
+    [InlineData("crop", 300, 200, 600, null, 600, 400)]
     [InlineData("pad", 640, 480, 401, 400, 401, 400)]
     [InlineData("pad", 300, 200, 1000, 1000, 1000, 1000)]
     [InlineData("pad", 1000, 750, 333, null, 333, 250)]
     [InlineData("pad", 1000, 750, null, 333, 444, 333)]
+    [InlineData("pad", 300, 200, null, 400, 600, 400)]
     [InlineData("stretch", 1000, 750, 333, null, 333, 250)]
     [InlineData("stretch", 1000, 750, null, 333, 444, 333)]
+    [InlineData("stretch", 300, 200, 600, null, 600, 400)]
     [InlineData("stretch", 1000, 750, 200, 400, 200, 400)]
     public async Task Resize_gives_the_size_of_its_mode(string mode, int width, int height, int? boxWidth, int? boxHeight, int newWidth, int newHeight)
     {
@@ -393,11 +397,14 @@ public class ImageStepOutputTests
         };
     }
 
-    /// <summary>Runs one image step on a file and returns the path of the content it leaves.</summary>
-    private static async Task<string> RunAsync(RunContext context, string typeKey, object config, string source)
+    /// <summary>
+    /// Runs one image step on a file, which an earlier step may have given the <paramref name="ending"/> of another
+    /// format, and returns the path of the content it leaves.
+    /// </summary>
+    internal static async Task<string> RunAsync(RunContext context, string typeKey, object config, string source, string? ending = null)
     {
         ITransformNode node = NodeRegistry.CreateDefault(NullLoggerFactory.Instance).GetTransform(PipelineBuilder.Node(typeKey, config));
-        var job = new FileJob { OriginalPath = source, CurrentPath = source, ContentPath = source };
+        var job = new FileJob { OriginalPath = source, CurrentPath = ending is null ? source : Path.ChangeExtension(source, ending), ContentPath = source };
         await node.TransformAsync(job, context);
         job.Status.Should().NotBe(FileJobStatus.Failed, job.ErrorMessage);
         return job.ContentPath;

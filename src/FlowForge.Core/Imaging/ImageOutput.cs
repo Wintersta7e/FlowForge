@@ -11,4 +11,7 @@ internal sealed record ImageOutput(ImageFormat Format)
 
     /// <summary>Dots per inch.</summary>
     public int? Dpi { get; init; }
+
+    /// <summary>The new size.</summary>
+    public ResizePlan? Size { get; init; }
 }

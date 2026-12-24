@@ -22,12 +22,18 @@ internal sealed class PictureStep
     /// Makes the new picture the job's content and returns its length. When the picture is refused, fails the job with
     /// the reason, stages nothing and returns null.
     /// </summary>
-    internal async Task<long?> RewriteAsync(FileJob job, RunContext context, ImageOutput output, CancellationToken ct)
+    /// <param name="job">The file; its content is read.</param>
+    /// <param name="context">The run, for the place of the new file.</param>
+    /// <param name="choose">Says how to write the picture, once its size is known.</param>
+    /// <param name="ct">Stops the work.</param>
+    internal async Task<long?> RewriteAsync(FileJob job, RunContext context, Func<ImageHeader, ImageOutput> choose, CancellationToken ct)
     {
+        ImageOutput output;
         byte[] picture;
         try
         {
             using ImageEngine.SourcePicture source = await _engine.OpenAsync(job.ContentPath, ct).ConfigureAwait(false);
+            output = choose(source.Header);
             picture = _engine.Write(source, output, ct);
         }
         catch (ImageRefusedException ex)
