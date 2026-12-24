@@ -94,6 +94,49 @@ public partial class NativeLicenceTests
             return;
         }
 
+        using var temp = new TempDirectory();
+        (string Label, string Folder)[] downloads = await WriteDownloadsWithStraysAsync(temp);
+        (int exitCode, string[] errors) = await CheckReleaseAsync(temp.OutputPath);
+
+        _output.WriteLine(string.Join('\n', errors));
+        exitCode.Should().Be(1);
+        errors.Where(line => line.Contains(" lies beside ", StringComparison.Ordinal)).Should().BeEquivalentTo(
+            downloads.SelectMany(download => new[] { "stray.txt", "stray folder" }
+                .Select(stray => $"FAIL {download.Label}: {stray} lies beside the folder {download.Folder}")));
+    }
+
+    // A listing that fails shows nothing, which must not pass for a download with nothing in it to complain about.
+    [Fact]
+    public async Task Release_check_fails_when_a_download_cannot_be_listed()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        using var temp = new TempDirectory();
+        await WriteDownloadsWithStraysAsync(temp);
+        string tools = Directory.CreateDirectory(Path.Combine(temp.Path, "tools")).FullName;
+        string find = Path.Combine(tools, "find");
+        await File.WriteAllTextAsync(find, "#!/bin/sh\nexit 1\n");
+        File.SetUnixFileMode(find, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        (int exitCode, string[] errors) = await CheckReleaseAsync(temp.OutputPath, tools);
+
+        _output.WriteLine(string.Join('\n', errors));
+        exitCode.Should().Be(1);
+        errors.Where(line => line.EndsWith(" could not be listed", StringComparison.Ordinal)).Should().BeEquivalentTo(
+        [
+            "FAIL win-x64: the unpacked download could not be listed",
+            "FAIL linux-x64: the unpacked download could not be listed",
+            "FAIL sources: the unpacked download could not be listed",
+            "FAIL sources: the folder could not be listed",
+        ]);
+    }
+
+    // Three archives, each with its folder and two things beside it.
+    private static async Task<(string Label, string Folder)[]> WriteDownloadsWithStraysAsync(TempDirectory temp)
+    {
         string product = ProductName();
         (string Label, string Folder, string Ending)[] downloads =
         [
@@ -101,7 +144,6 @@ public partial class NativeLicenceTests
             ("linux-x64", product + "-linux-x64", ".tar.gz"),
             ("sources", product + "-picture-library-sources", ".zip"),
         ];
-        using var temp = new TempDirectory();
         foreach ((string label, string folder, string ending) in downloads)
         {
             string content = Path.Combine(temp.Path, label);
@@ -122,13 +164,7 @@ public partial class NativeLicenceTests
             }
         }
 
-        (int exitCode, string[] errors) = await CheckReleaseAsync(temp.OutputPath);
-
-        _output.WriteLine(string.Join('\n', errors));
-        exitCode.Should().Be(1);
-        errors.Where(line => line.Contains(" lies beside ", StringComparison.Ordinal)).Should().BeEquivalentTo(
-            downloads.SelectMany(download => new[] { "stray.txt", "stray folder" }
-                .Select(stray => $"FAIL {download.Label}: {stray} lies beside the folder {download.Folder}")));
+        return [.. downloads.Select(download => (download.Label, download.Folder))];
     }
 
     [Fact]
@@ -253,9 +289,14 @@ public partial class NativeLicenceTests
             .Should().BeEmpty();
     }
 
-    private static async Task<(int ExitCode, string[] Errors)> CheckReleaseAsync(string downloads)
+    private static async Task<(int ExitCode, string[] Errors)> CheckReleaseAsync(string downloads, string? toolsFirst = null)
     {
         var startInfo = new ProcessStartInfo("bash", [RepoRoot.Combine("scripts", "release.sh"), "check", downloads]) { UseShellExecute = false, RedirectStandardError = true };
+        if (toolsFirst is not null)
+        {
+            startInfo.Environment["PATH"] = toolsFirst + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
+        }
+
         using Process process = Process.Start(startInfo)!;
         string errors = await process.StandardError.ReadToEndAsync();
         await process.WaitForExitAsync();
