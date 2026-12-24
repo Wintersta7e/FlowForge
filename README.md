@@ -145,7 +145,7 @@ flowchart TD
 
 | Folder | Contents | Main packages |
 | --- | --- | --- |
-| `src/FlowForge.Core` | Steps, pipeline runner, `.ffpipe` files | `NetVips`, `NetVips.Native`, `SixLabors.ImageSharp`, `MetadataExtractor`, `Microsoft.Extensions.*` |
+| `src/FlowForge.Core` | Steps, pipeline runner, `.ffpipe` files | `NetVips`, `NetVips.Native`, `MetadataExtractor`, `Microsoft.Extensions.*` |
 | `src/FlowForge.UI` | Desktop app | `Avalonia`, `Nodify.Avalonia`, `CommunityToolkit.Mvvm`, `Microsoft.Extensions.*`, `Serilog` |
 | `src/FlowForge.CLI` | Command-line tool | `System.CommandLine`, `Microsoft.Extensions.*`, `Serilog` |
 | `tests/FlowForge.Tests` | Tests for all three | `xunit`, `FluentAssertions`, `Avalonia.Headless.XUnit` |

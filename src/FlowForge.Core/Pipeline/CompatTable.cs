@@ -44,8 +44,8 @@ internal static class CompatTable
         + "Before, that number did nothing for pictures from files that keep every pixel, such as PNG.";
 
     private const string JpegTransparencyMessage =
-        "Pictures that Image Convert or Image Compress saves as JPG now get white where they were transparent, since JPG has no "
-        + "transparency. Before, whatever colour was hidden there showed.";
+        "Pictures that Image Convert, Image Compress or Image Resize saves as JPG now get white where they were transparent, since "
+        + "JPG has no transparency. Before, whatever colour was hidden there showed.";
 
     private const string ResizeDpiMessage =
         "The DPI number is now always dots per inch. Before, a picture that stored its resolution per metre or centimetre, as PNG "
@@ -57,6 +57,10 @@ internal static class CompatTable
 
     private const string ResizeMaxMessage =
         "With Resize Mode set to max, pictures are no longer enlarged. One that is smaller than the given width and height now keeps its size.";
+
+    private const string ResizeMinMessage =
+        "With Resize Mode set to min, a picture now always covers the given width and height, unless it was smaller to begin with. "
+        + "Before, some came out smaller than that on one side.";
 
     private const string ResizeModeMessage =
         "The Resize Mode of this step is a word it does not know, so the pipeline no longer runs. Before, the step worked as max, or "
@@ -71,6 +75,11 @@ internal static class CompatTable
     private const string RoutingMessage =
         "Files now go only where a pipe leads. Before, every file went through every step and into every output. A step that is not on "
         + "a way from an input to an output, or a pipe between steps that do not fit, now stops the pipeline before it runs.";
+
+    private static readonly string RefusedPicturesMessage =
+        "The image steps now refuse a picture they cannot keep whole: a damaged or cut-off one, one with several pages or frames, a "
+        + $"few rare kinds of TIFF, and any format other than {ImageFormats.OneOf(ImageFormats.Names)}, such as BMP. The file fails and "
+        + "stays where it is. Before, such a picture could come out partly grey, or with its first page or frame only.";
 
     private static readonly string CompressFormatMessage =
         "The Output Format of this step is not one it can write, so the pipeline no longer runs. Before, it ran and this step failed "
@@ -99,8 +108,10 @@ internal static class CompatTable
         new("move-after-all-deliveries", "1.0", "FolderOutput", null, IsMove, MoveAfterDeliveriesMessage),
         new("compress-override-renames", "1.0", "ImageCompress", null, config => HasText(config, "format") && !IsCompressFormatThatFailed(config), CompressRenameMessage),
         new("compress-webp-lossy", "1.0", "ImageCompress", null, MayWriteWebp, CompressWebpMessage),
+        new("image-input-refused", "1.0", null, HasImageStep, null, RefusedPicturesMessage),
         new("jpeg-alpha-flattened", "1.0", null, WritesJpeg, null, JpegTransparencyMessage),
         new("resize-max-never-enlarges", "1.0", "ImageResize", null, IsResizeMax, ResizeMaxMessage),
+        new("resize-min-covers", "1.0", "ImageResize", null, IsResizeMinWithBothSides, ResizeMinMessage),
         new("resize-dpi-per-inch", "1.0", "ImageResize", null, config => HasNumber(config, "dpi") && !ImageResizeNode.RefusesDpi(config), ResizeDpiMessage),
         new("resize-mode-unknown", "1.0", "ImageResize", null, ImageResizeNode.RefusesMode, ResizeModeMessage),
         new("resize-dpi-out-of-range", "1.0", "ImageResize", null, IsDpiThatRan, ResizeDpiRangeMessage),
@@ -162,6 +173,9 @@ internal static class CompatTable
     private static bool HasNode(PipelineGraph graph, string typeKey) =>
         graph.Nodes.Any(n => string.Equals(n.TypeKey, typeKey, StringComparison.Ordinal));
 
+    private static bool HasImageStep(PipelineGraph graph) =>
+        graph.Nodes.Any(n => n.TypeKey is "ImageConvert" or "ImageCompress" or "ImageResize");
+
     private static bool HasTransform(PipelineGraph graph) =>
         graph.Nodes.Any(n => BuiltInNodes.IsRegistered(n.TypeKey)
             && BuiltInNodes.GetCategoryForTypeKey(n.TypeKey) == NodeCategory.Transform);
@@ -204,6 +218,10 @@ internal static class CompatTable
         && !HasValue(config, "mode", "pad") && !HasValue(config, "mode", "stretch")
         && !(config.TryGetValue("maintainAspect", out JsonElement keepsAspect) && keepsAspect.ValueKind == JsonValueKind.False);
 
+    private static bool IsResizeMinWithBothSides(IDictionary<string, JsonElement> config) =>
+        HasValue(config, "mode", "min") && HasNumber(config, "width") && HasNumber(config, "height")
+        && !(config.TryGetValue("maintainAspect", out JsonElement keepsAspect) && keepsAspect.ValueKind == JsonValueKind.False);
+
     /// <summary>A refused 'dpi' the step ran with before. A number that is not whole, or too long, was refused all along.</summary>
     private static bool IsDpiThatRan(IDictionary<string, JsonElement> config) =>
         ImageResizeNode.RefusesDpi(config) && (config["dpi"].ValueKind != JsonValueKind.Number || config["dpi"].TryGetInt32(out _));
@@ -216,11 +234,20 @@ internal static class CompatTable
     private static bool MayWriteWebp(IDictionary<string, JsonElement> config) =>
         SettingValue.Of(config, "format") is not { } format || ImageFormats.CompressTarget(format) == ImageFormat.WebP;
 
-    /// <summary>True when a step turns pictures into JPG. A file that is a JPG already has no transparency to lose.</summary>
-    private static bool WritesJpeg(PipelineGraph graph) =>
-        graph.Nodes.Any(n => n.TypeKey is "ImageConvert" or "ImageCompress"
-            && SettingValue.Of(n.Config, "format") is { } format
-            && ImageFormats.ConvertTarget(format) == ImageFormat.Jpeg);
+    /// <summary>
+    /// True when a step can turn pictures into JPG. A file that is a JPG already has no transparency to lose, so a step
+    /// that keeps each file's own format counts only beside a rename that can give a file another ending.
+    /// </summary>
+    private static bool WritesJpeg(PipelineGraph graph)
+    {
+        bool endingsChange = HasNode(graph, "RenamePattern") || HasNode(graph, "RenameRegex");
+        return graph.Nodes.Any(n => n.TypeKey switch
+        {
+            "ImageConvert" or "ImageCompress" when SettingValue.Of(n.Config, "format") is { } format => ImageFormats.ConvertTarget(format) == ImageFormat.Jpeg,
+            "ImageCompress" or "ImageResize" => endingsChange,
+            _ => false,
+        });
+    }
 
     private static bool HasNumber(IDictionary<string, JsonElement> config, string key) =>
         config.TryGetValue(key, out JsonElement element) && element.ValueKind == JsonValueKind.Number;

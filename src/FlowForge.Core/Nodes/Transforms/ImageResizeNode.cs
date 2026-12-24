@@ -4,16 +4,6 @@ using FlowForge.Core.Imaging;
 using FlowForge.Core.Models;
 using FlowForge.Core.Nodes.Base;
 using Microsoft.Extensions.Logging;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats;
-using SixLabors.ImageSharp.Formats.Gif;
-using SixLabors.ImageSharp.Formats.Jpeg;
-using SixLabors.ImageSharp.Formats.Png;
-using SixLabors.ImageSharp.Formats.Tiff;
-using SixLabors.ImageSharp.Formats.Tiff.Constants;
-using SixLabors.ImageSharp.Formats.Webp;
-using SixLabors.ImageSharp.Metadata;
-using SixLabors.ImageSharp.Processing;
 
 namespace FlowForge.Core.Nodes.Transforms;
 
@@ -31,17 +21,14 @@ public class ImageResizeNode : ITransformNode
         ("stretch", ResizeMode.Stretch),
     ];
 
-    private static readonly DecoderOptions SafeDecoderOptions = new()
-    {
-        MaxFrames = 1
-    };
-
     private readonly ILogger<ImageResizeNode> _logger;
+    private readonly PictureStep _step;
 
     public ImageResizeNode(ILogger<ImageResizeNode> logger)
     {
         ArgumentNullException.ThrowIfNull(logger);
         _logger = logger;
+        _step = new PictureStep(TypeKey, logger);
     }
 
     public string TypeKey => "ImageResize";
@@ -135,8 +122,6 @@ public class ImageResizeNode : ITransformNode
     {
         ct.ThrowIfCancellationRequested();
 
-        ResizeMode effectiveMode = _maintainAspect ? _resizeMode : ResizeMode.Stretch;
-
         // The format the file's name asks for, never the staged file's.
         ImageFormat? target = ImageFormats.ResizeTarget(job.Extension);
         if (PreDecodeChecks.FailIfUnreadableByName(job, TypeKey, _logger)
@@ -149,98 +134,46 @@ public class ImageResizeNode : ITransformNode
         if (context.DryRun)
         {
             job.MarkContentRewrittenAtRun();
-            job.NodeLog.Add(effectiveMode == ResizeMode.Max
-                ? $"ImageResize: would shrink to fit {DescribeBox()}; a picture that already fits keeps its size"
-                : $"ImageResize: would resize to {_width ?? 0}x{_height ?? 0} ({_resizeMode})");
+            job.NodeLog.Add($"ImageResize: would {Forecast()}");
             return new[] { job };
         }
 
-        if (await BigTiffGuard.RejectIfBigTiffAsync(job, TypeKey, _logger, ct).ConfigureAwait(false)
-            || await TiledFaxGuard.RejectIfTiledFaxAsync(job, TypeKey, _logger, ct).ConfigureAwait(false))
+        string outcome = string.Empty;
+        long? written = await _step.RewriteAsync(
+            job,
+            context,
+            picture =>
+            {
+                ResizePlan size = ResizeGeometry.Plan(picture.Width, picture.Height, _width, _height, _resizeMode, _maintainAspect);
+                outcome = EffectiveMode == ResizeMode.Max && (size.Width, size.Height) == (picture.Width, picture.Height)
+                    ? $"already fits {DescribeBox()}, kept at {size.Width}x{size.Height}"
+                    : $"resized to {size.Width}x{size.Height} ({EffectiveMode})";
+
+                // Not null: an unresolved format failed the job above.
+                return new ImageOutput(target!.Value) { Size = size, Dpi = _dpi };
+            },
+            ct).ConfigureAwait(false);
+        if (written is not null)
         {
-            return new[] { job };
+            job.NodeLog.Add($"ImageResize: {outcome}");
         }
 
-        // Not null: an unresolved format failed the job above.
-        ImageFormat outputFormat = target!.Value;
-        IImageEncoder encoder = EncoderFor(outputFormat);
-        string staged = context.NewStagingPath(ImageFormats.ExtensionOf(outputFormat));
-        bool referenced = false;
-        try
-        {
-            using Image image = await Image.LoadAsync(SafeDecoderOptions, job.ContentPath, ct).ConfigureAwait(false);
-
-            bool fits = effectiveMode == ResizeMode.Max && AlreadyFits(image);
-            if (!fits)
-            {
-                Resize(image, effectiveMode);
-            }
-
-            if (_dpi.HasValue)
-            {
-                // PNG and some JPEG files count per metre or centimetre; the number alone would keep that unit.
-                image.Metadata.ResolutionUnits = PixelResolutionUnit.PixelsPerInch;
-                image.Metadata.HorizontalResolution = _dpi.Value;
-                image.Metadata.VerticalResolution = _dpi.Value;
-            }
-
-            await image.SaveAsync(staged, encoder, ct).ConfigureAwait(false);
-            context.SetContent(job, staged);
-            referenced = true;
-
-            job.NodeLog.Add(fits
-                ? $"ImageResize: already fits {DescribeBox()}, kept at {image.Width}x{image.Height}"
-                : $"ImageResize: resized to {image.Width}x{image.Height} ({_resizeMode})");
-            return new[] { job };
-        }
-        finally
-        {
-            if (!referenced)
-            {
-                try
-                {
-                    File.Delete(staged);
-                }
-                catch (IOException ex)
-                {
-                    _logger.LogWarning(ex, "ImageResize: failed to clean up staged file {StagedPath}", staged);
-                }
-            }
-        }
+        return new[] { job };
     }
 
-    /// <summary>A side that is not set limits nothing. The library's own Max would enlarge such a picture.</summary>
-    private bool AlreadyFits(Image image) =>
-        image.Width <= (_width ?? int.MaxValue) && image.Height <= (_height ?? int.MaxValue);
+    private ResizeMode EffectiveMode => _maintainAspect ? _resizeMode : ResizeMode.Stretch;
 
-    private void Resize(Image image, ResizeMode mode)
+    private string Forecast() => EffectiveMode switch
     {
-        // If only one dimension specified, set the other to 0 so ImageSharp auto-calculates
-        var options = new ResizeOptions
-        {
-            Size = new Size(_width ?? 0, _height ?? 0),
-            Mode = mode
-        };
-
-        image.Mutate(x => x.Resize(options));
-    }
+        ResizeMode.Max => $"shrink to fit {DescribeBox()}; a picture that already fits keeps its size",
+        ResizeMode.Min => $"shrink as far as it still covers {DescribeBox()}, and never enlarge",
+        ResizeMode mode => $"resize to {DescribeBox()} ({mode})",
+    };
 
     private string DescribeBox() => (_width, _height) switch
     {
         (int width, int height) => $"{width}x{height}",
         (int width, null) => $"width {width}",
         _ => $"height {_height}",
-    };
-
-    private static IImageEncoder EncoderFor(ImageFormat format) => format switch
-    {
-        ImageFormat.Jpeg => new JpegEncoder(),
-        ImageFormat.Png => new PngEncoder(),
-        ImageFormat.WebP => new WebpEncoder(),
-
-        // The image library's CCITT fax encoders are unsafe, so TIFF output is always LZW.
-        ImageFormat.Tiff => new TiffEncoder { Compression = TiffCompression.Lzw },
-        ImageFormat.Gif => new GifEncoder(),
-        _ => throw new InvalidOperationException($"No encoder for format '{format}'"),
     };
 }

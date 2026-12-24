@@ -49,6 +49,27 @@ public class ImageEngineDamageTests
         (await EngineRun.RefusalAsync(Broken[what](), dir.Path)).Should().Be(Damaged);
     }
 
+    // A smaller result may need few of the pixels, and a crop none of the damaged ones.
+    [Theory]
+    [MemberData(nameof(BrokenFiles))]
+    public async Task Damaged_pictures_never_come_back_in_another_size(string what)
+    {
+        using var dir = new TempDirectory();
+        string path = Path.Combine(dir.Path, "picture");
+        await File.WriteAllBytesAsync(path, Broken[what]());
+        (int Width, int Height, ResizeMode Mode)[] sizes =
+        [
+            (400, 4, ResizeMode.Crop), (4, 400, ResizeMode.Crop), (1, 1, ResizeMode.Crop), (1, 1, ResizeMode.Stretch), (31, 7, ResizeMode.Stretch),
+            (50, 50, ResizeMode.Max), (50, 50, ResizeMode.Min), (300, 300, ResizeMode.Pad), (1000, 1000, ResizeMode.Max),
+        ];
+
+        foreach ((int width, int height, ResizeMode mode) in sizes)
+        {
+            await FluentActions.Awaiting(() => EngineRun.ResizeAsync(path, ImageFormat.Png, width, height, mode, dir.Path))
+                .Should().ThrowAsync<ImageRefusedException>($"{mode} {width}x{height}").WithMessage(Damaged);
+        }
+    }
+
     // What is kept as it is, or cropped, has to be read to its end as well.
     [Theory]
     [MemberData(nameof(BrokenFiles))]

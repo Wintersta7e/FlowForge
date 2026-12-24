@@ -27,7 +27,12 @@ public class ImageStepRefusalTests
     [InlineData("ImageCompress", "jpg")]
     [InlineData("ImageCompress", "png")]
     [InlineData("ImageCompress", "webp")]
-    public async Task A_move_keeps_every_file_the_step_refuses(string typeKey, string format)
+    [InlineData("ImageResize", "max")]
+    [InlineData("ImageResize", "min")]
+    [InlineData("ImageResize", "crop")]
+    [InlineData("ImageResize", "pad")]
+    [InlineData("ImageResize", "stretch")]
+    public async Task A_move_keeps_every_file_the_step_refuses(string typeKey, string choice)
     {
         using var dir = new TempDirectory();
         string input = Path.Combine(dir.Path, "in");
@@ -41,7 +46,7 @@ public class ImageStepRefusalTests
         }
 
         Dictionary<string, string> before = Hashes(input);
-        PipelineGraph graph = Graph(input, dir.OutputPath, typeKey, format);
+        PipelineGraph graph = Graph(input, dir.OutputPath, typeKey, choice);
 
         ExecutionResult dry;
         using (ContentOpenTrap.Arm(Directory.GetFiles(input)))
@@ -62,13 +67,15 @@ public class ImageStepRefusalTests
         result.Failed.Should().Be(expected.Count - 1);
         before.Remove("healthy.png");
         Hashes(input).Should().BeEquivalentTo(before);
-        Directory.GetFiles(dir.OutputPath).Select(Path.GetFileName).Should().Equal($"healthy.{format}");
+        Directory.GetFiles(dir.OutputPath).Select(Path.GetFileName).Should().Equal(typeKey is "ImageResize" ? "healthy.png" : $"healthy.{choice}");
         Directory.GetFileSystemEntries(dir.StagingRoot).Should().BeEmpty();
     }
 
     private static List<(string Name, byte[] Bytes, string Sentence)> Refused() =>
     [
         ("cut.jpg", DamagedPictures.Cut("photo-tagged.jpg"), Damaged),
+        ("last-rows.jpg", DamagedPictures.JpegCutAndClosed("photo-tagged.jpg", lostBytes: 40), Damaged),
+        ("last-tile.tiff", DamagedPictures.Overwritten("tiled.tiff", at: 2457 - 60, count: 40), Damaged),
         ("closed.jpg", DamagedPictures.JpegCutAndClosed("photo-tagged.jpg", lostBytes: 500), Damaged),
         ("no-end.png", DamagedPictures.PngWithoutEnd("palette.png"), Damaged),
         ("cut.webp", DamagedPictures.Cut("lossless.webp"), Damaged),
@@ -98,11 +105,19 @@ public class ImageStepRefusalTests
     private static Dictionary<string, string> Hashes(string folder) => Directory.GetFiles(folder)
         .ToDictionary(path => Path.GetFileName(path), path => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))), StringComparer.Ordinal);
 
-    private static PipelineGraph Graph(string input, string output, string typeKey, string format) => PipelineBuilder.New()
+    private static PipelineGraph Graph(string input, string output, string typeKey, string choice) => PipelineBuilder.New()
         .AddSource("FolderInput", new { path = input })
-        .AddTransform(typeKey, string.Equals(typeKey, "ImageConvert", StringComparison.Ordinal) ? new { format } : new { quality = 80, format })
+        .AddTransform(typeKey, Config(typeKey, choice))
         .AddOutput("FolderOutput", new { path = output, mode = "move" })
         .Build();
+
+    // The crop is a strip through the middle, so what is damaged in the last rows lies far outside it.
+    private static object Config(string typeKey, string choice) => typeKey switch
+    {
+        "ImageConvert" => new { format = choice },
+        "ImageResize" => new { width = 64, height = 8, mode = choice },
+        _ => new { quality = 80, format = choice },
+    };
 
     private static PipelineRunner Runner(TempDirectory dir) =>
         new(NodeRegistry.CreateDefault(NullLoggerFactory.Instance), NullLogger<PipelineRunner>.Instance, stagingRoot: dir.StagingRoot);

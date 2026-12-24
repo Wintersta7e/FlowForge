@@ -203,6 +203,22 @@ public class PipelineCompatTests
         }
         """;
 
+    private const string ResizeToCoverVersion1 = $$"""
+        {
+          "name": "Resize to cover a size",
+          "version": "1.0",
+          "nodes": [
+            { "id": "{{InputId}}", "typeKey": "FolderInput", "config": { "path": "in" } },
+            { "id": "{{ResizeId}}", "typeKey": "ImageResize", "config": { "width": 640, "height": 480, "mode": "min" } },
+            { "id": "{{OutputId}}", "typeKey": "FolderOutput", "config": { "path": "out" } }
+          ],
+          "connections": [
+            { "fromNode": "{{InputId}}", "toNode": "{{ResizeId}}" },
+            { "fromNode": "{{ResizeId}}", "toNode": "{{OutputId}}" }
+          ]
+        }
+        """;
+
     private const string CompressToTiffVersion1 = $$"""
         {
           "name": "Compress to TIFF",
@@ -282,8 +298,10 @@ public class PipelineCompatTests
         ["move-after-all-deliveries|FolderOutput"] = MoveVersion1,
         ["compress-override-renames|ImageCompress"] = CompressToWebpVersion1,
         ["compress-webp-lossy|ImageCompress"] = CompressToWebpVersion1,
+        ["image-input-refused|graph"] = ResizeVersion1,
         ["jpeg-alpha-flattened|graph"] = ConvertToJpegVersion1,
         ["resize-max-never-enlarges|ImageResize"] = ResizeVersion1,
+        ["resize-min-covers|ImageResize"] = ResizeToCoverVersion1,
         ["resize-dpi-per-inch|ImageResize"] = ResizeWithDpiVersion1,
         ["resize-mode-unknown|ImageResize"] = ResizeToExactVersion1,
         ["resize-dpi-out-of-range|ImageResize"] = ResizeWithHugeDpiVersion1,
@@ -447,6 +465,48 @@ public class PipelineCompatTests
         PipelineGraph graph = await LoadAsync(dir, json);
 
         graph.LoadNotices.Select(n => n.Code).Where(code => codes.Contains(code, StringComparer.Ordinal)).Should().Equal(expected is null ? [] : [expected]);
+    }
+
+    [Theory]
+    [InlineData("ImageResize", """{ "width": 640 }""", "RenameRegex", true)]
+    [InlineData("ImageResize", """{ "width": 640 }""", "RenamePattern", true)]
+    [InlineData("ImageResize", """{ "width": 640 }""", "RenameAddAffix", false)]
+    [InlineData("ImageCompress", """{ "quality": 80 }""", "RenameRegex", true)]
+    [InlineData("ImageCompress", """{ "quality": 80, "format": "webp" }""", "RenameRegex", false)]
+    [InlineData("ImageConvert", """{ "format": "png" }""", "RenameRegex", false)]
+    public async Task Version_1_0_step_that_keeps_the_format_can_write_jpg_only_after_a_rename(string typeKey, string config, string renameKey, bool expected)
+    {
+        using var dir = new TempDirectory();
+        string image = $$"""{ "id": "{{ResizeId}}", "typeKey": "{{typeKey}}", "config": {{config}} }""";
+        string json = RenameVersion1
+            .Replace("\"RenameAddAffix\"", $"\"{renameKey}\"", StringComparison.Ordinal)
+            .Replace("\"nodes\": [", $"\"nodes\": [ {image},", StringComparison.Ordinal);
+
+        PipelineGraph graph = await LoadAsync(dir, json);
+
+        graph.LoadNotices.Any(n => string.Equals(n.Code, "jpeg-alpha-flattened", StringComparison.Ordinal)).Should().Be(expected);
+        graph.LoadNotices.Count(n => string.Equals(n.Code, "image-input-refused", StringComparison.Ordinal)).Should().Be(1, "it is about the whole file");
+    }
+
+    [Theory]
+    [InlineData("""{ "width": 640, "height": 480, "mode": "Min" }""", true)]
+    [InlineData("""{ "width": 640, "mode": "min" }""", false)]
+    [InlineData("""{ "width": 640, "height": 480, "mode": "min", "maintainAspect": false }""", false)]
+    [InlineData("""{ "width": 640, "height": 480, "mode": "max" }""", false)]
+    public async Task Version_1_0_resize_yields_the_min_notice_only_when_two_sides_could_be_missed(string config, bool expected)
+    {
+        using var dir = new TempDirectory();
+        string json = ResizeVersion1.Replace("""{ "width": 640 }""", config, StringComparison.Ordinal);
+
+        (await LoadAsync(dir, json)).LoadNotices.Any(n => string.Equals(n.Code, "resize-min-covers", StringComparison.Ordinal)).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task Version_1_0_file_without_an_image_step_hears_nothing_of_pictures()
+    {
+        using var dir = new TempDirectory();
+
+        (await LoadAsync(dir, RenameVersion1)).LoadNotices.Select(n => n.Code).Should().NotContain("image-input-refused").And.NotContain("jpeg-alpha-flattened");
     }
 
     // The window shows them to people who never saw the file from inside.

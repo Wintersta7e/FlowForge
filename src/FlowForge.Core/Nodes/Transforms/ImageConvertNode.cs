@@ -63,7 +63,7 @@ public class ImageConvertNode : ITransformNode
             return new[] { job };
         }
 
-        if (await _step.RewriteAsync(job, context, new ImageOutput(_target), ct).ConfigureAwait(false) is not null)
+        if (await _step.RewriteAsync(job, context, _ => new ImageOutput(_target), ct).ConfigureAwait(false) is not null)
         {
             string oldName = job.FileName;
             job.CurrentPath = newPath;

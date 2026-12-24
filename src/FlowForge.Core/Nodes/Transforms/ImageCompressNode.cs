@@ -79,7 +79,7 @@ public class ImageCompressNode : ITransformNode
 
         // Not null: an unresolved format failed the job above.
         var output = new ImageOutput(target!.Value) { Quality = _quality, PngLevel = QualityToPngLevel(_quality) };
-        if (await _step.RewriteAsync(job, context, output, ct).ConfigureAwait(false) is { } length)
+        if (await _step.RewriteAsync(job, context, _ => output, ct).ConfigureAwait(false) is { } length)
         {
             NameByFormat(job);
             job.NodeLog.Add($"ImageCompress: compressed to quality={_quality} ({length} bytes)");

@@ -21,8 +21,6 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "Nodify.Avalonia"
         update-types: ["version-update:semver-major"]
-      - dependency-name: "SixLabors.ImageSharp"
-        versions: [">= 3.2.0"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
