@@ -107,6 +107,12 @@ internal static class VisualFrames
 
     public const string RoomWarning = "room-warning";
 
+    public const string OldFileNotices = "old-file-notices";
+
+    public const string OldFileNoticesPage = "old-file-notices-page";
+
+    public const string MinOldFileNotices = "w-min-old-file-notices";
+
     public const string JobPage = "job-page";
 
     public const string JobPageResults = "job-page-results";

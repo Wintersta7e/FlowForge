@@ -86,6 +86,14 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     private GridLength _panelHeight = new(IdlePanel - SplitterHeight);
 
+    /// <summary>What works differently since the open file was saved; empty for one this version saved, a template or a new pipeline.</summary>
+    [ObservableProperty]
+    private IReadOnlyList<LoadNoticeViewModel> _loadNotices = [];
+
+    /// <summary>True from the opening of a file with notices until they are dismissed or another pipeline takes its place.</summary>
+    [ObservableProperty]
+    private bool _isNoticePanelOpen;
+
     /// <summary>Reads a pipeline file. A test puts a slower one in its place.</summary>
     internal Func<string, Task<PipelineGraph>> ReadFileAsync { get; set; } = path => PipelineSerializer.LoadAsync(path, CancellationToken.None);
 
@@ -325,12 +333,17 @@ public partial class MainWindowViewModel : ViewModelBase
         }
     }
 
+    [RelayCommand]
+    private void DismissNotices() => IsNoticePanelOpen = false;
+
     [RelayCommand(CanExecute = nameof(HasPage))]
     private void BackToPage() => IsPageOpen = true;
 
     // After another pipeline took the place of the one before: its results are gone, and it shows its page if it has one.
-    private void ShowReplacedPipeline()
+    private void ShowReplacedPipeline(IReadOnlyList<LoadNoticeViewModel>? notices = null)
     {
+        LoadNotices = notices ?? [];
+        IsNoticePanelOpen = LoadNotices.Count > 0;
         _previewedSetup = null;
         ExecutionLog.Clear();
         _canvasShown = false;
@@ -486,12 +499,19 @@ public partial class MainWindowViewModel : ViewModelBase
             return;
         }
 
+        IReadOnlyList<LoadNoticeViewModel> notices = LoadNoticeViewModel.From(graph.LoadNotices, _registry);
         LayOutStackedNodes(graph);
         int droppedConnections = Editor.LoadGraph(graph, _registry);
-        ShowReplacedPipeline();
+        ShowReplacedPipeline(notices);
         CurrentFilePath = path;
         SetTitle($"FlowForge - {Path.GetFileNameWithoutExtension(path)}");
-        Editor.UndoRedo.MarkSavePoint();
+
+        // The file still says what it said to the older version, so what is on show is not saved yet.
+        if (notices.Count == 0)
+        {
+            Editor.UndoRedo.MarkSavePoint();
+        }
+
         await TrackRecentPipelineAsync(path);
 
         if (droppedConnections > 0)
