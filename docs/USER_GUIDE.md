@@ -88,6 +88,8 @@ Click any node to see its configuration in the Properties panel. Fields are auto
 - Dropdowns for enumerated options
 - Hover any field label to see its tooltip description
 
+A dropdown whose saved value is not on its list shows that value with `(not available)` behind it, and keeps it until you pick another.
+
 A number field takes a whole number, with or without your own thousands separator: with US English number formats, `1,920` is stored as 1920. Text that is not a whole number is not stored: the field is outlined in the error colour, and the line under it names the number the pipeline keeps, for example `Whole numbers only. The pipeline keeps 12.` Emptying a number field removes its value. A job's page says it shorter: `Whole numbers only. It stays 1600.`
 
 ### Undo/Redo
@@ -121,7 +123,9 @@ Rename and image nodes never change the input folder — rename nodes copy nothi
 
 A file whose new name or path would leave the folder it belongs in fails with an error instead of being written elsewhere.
 
-The private run folder is created in `%TEMP%\FlowForge\runs` on Windows, and in `FlowForge/runs` under your per-user data folder elsewhere (usually `~/.local/share/FlowForge/runs` on Linux). Each Process node handles every file before the first file is delivered, so the folder needs room for every image the run rewrites: a PNG conversion of 12 photos held 22 MB there for 24 MB delivered. The folder is deleted when the run ends; one a run could not delete is removed by the next live run.
+The private run folder is created in `%TEMP%\FlowForge\runs` on Windows, and in `FlowForge/runs` under your per-user data folder elsewhere (usually `~/.local/share/FlowForge/runs` on Linux). Each Process node handles every file before the first file is delivered, so the folder needs room for every image the run rewrites. The folder is deleted when the run ends; one a run could not delete, or not completely, is removed by the next live run. The log names the folder; on the command line, `--verbose` shows that line.
+
+Before the first step, a run compares the free space on that drive with the size of the files it may copy there. When there is too little, it warns you and goes on. The app shows the warning above the rows of the results panel, during the run and after it, and the command line prints it once. Images count at their original size, so PNG and TIFF results may need more than the warning says. When the drive is full, the file fails with a line that names the folder, and its original is not deleted.
 
 ### Folder Input (Input)
 
@@ -211,7 +215,24 @@ Reorders files in the pipeline.
 
 ### Image Resize (Process)
 
-Resizes image files. With `max`, the default mode, a picture that already fits the given width and height keeps its size: 800×600 into 2048×2048 stays 800×600. It is still written again, so `dpi` and the output format apply to it. With only one of the two set, that side alone is the limit. `crop`, `pad` and `stretch` do enlarge smaller pictures. None of the image nodes can open HEIC photos: a file named `.heic` or `.heif` fails with a message to export it as JPEG first, in a dry run too, and the other files go on. The job Several versions therefore copies a HEIC photo to its full-size folder only; the web size and the thumbnail are listed as failed.
+Resizes image files and keeps their format. With `max`, the default mode, a picture that already fits the given width and height keeps its size: 800×600 into 2048×2048 stays 800×600. With only one of the two set, that side alone is the limit. `min` makes a picture smaller as long as it still covers both sides, and never enlarges it. `crop`, `pad` and `stretch` do enlarge smaller pictures. The bars `pad` adds are transparent in a picture that has transparency, and black in others.
+
+A resized JPG keeps the quality of its source; where that differs for brightness and colour, both follow the brightness.
+
+#### Which pictures the image nodes open
+
+Image Resize, Image Convert and Image Compress open JPG, PNG, WebP, TIFF and GIF files. A `.jfif` file counts as JPG. FlowForge refuses a picture it cannot read completely, even if other programs still show it. A refused picture fails with the reason, its original stays, and the other files go on. These are refused:
+
+- **HEIC and BMP** — files named `.heic`, `.heif`, `.bmp` or `.dib`, in a dry run too. Export HEIC photos as JPEG and save BMP pictures as PNG first. The job Several versions therefore copies a HEIC photo to its full-size folder only; the web size and the thumbnail are listed as failed.
+- **Other content under a picture's name** — only the real run opens the file and finds out.
+- **Damaged or incomplete pictures** — also when the damage is outside the part that `crop` keeps.
+- **Animated pictures and TIFFs with several pages** — only single pictures can be changed.
+- **A few kinds of TIFF** — for example tiles packed as JPEG, or colours stored as fractions. Save such a file as PNG first.
+- **Very large pictures** — files over 500 MB, more than 65,535 pixels on a side or more than 268 million pixels. A JPG can have at most 65,500 pixels on a side and a WebP 16,383.
+
+#### Pictures that need no change
+
+When a picture already has the format, the size and, if one is set, the DPI you ask for, Image Resize and Image Convert keep its file exactly as it is, with everything in it. Only its name may change: Image Convert to `jpg` turns `.jpeg` into `.jpg`. Image Compress always writes a new file. A dry run opens no picture, so it cannot say which ones stay. A picture that stays and goes back into its own folder under its own name counts as already there, and `move` keeps it.
 
 <!-- node-fields:ImageResize -->
 | Field | Label | Required | Default | Options | Example | Description |
@@ -227,7 +248,11 @@ Resizes image files. With `max`, the default mode, a picture that already fits t
 
 Converts images between formats.
 
-Converting to JPG, PNG or WebP keeps the photo's metadata. Two formats lose some of it: a TIFF copy keeps the camera and date but not the GPS position, and a BMP copy keeps neither. This is a side effect of the conversion, not a reliable way to hide where a photo was taken.
+Converting a JPG, PNG or WebP to another of these keeps the photo's metadata. A TIFF copy loses the camera, the date and the GPS position, and so does every new file made from a TIFF. This is a side effect of the conversion, not a reliable way to hide where a photo was taken: the file can name the place elsewhere too, and a TIFF that needs no change keeps everything.
+
+JPG has no transparency, so transparent parts become white; the other formats keep them. TIFF files are packed with LZW, which keeps every pixel. A PNG or GIF becomes a lossless WebP, a JPG or TIFF one with a quality of 75. PNG and TIFF can hold 16 bits per colour; JPG and WebP have 8. A JPG in printing colours (CMYK) is converted to screen colours when it becomes a PNG or WebP.
+
+When any image node writes a new file, small previews stored inside the photo are left out. An HDR photo becomes a normal one, and a motion photo loses its film.
 
 <!-- node-fields:ImageConvert -->
 | Field | Label | Required | Default | Options | Example | Description |
@@ -237,7 +262,7 @@ Converting to JPG, PNG or WebP keeps the photo's metadata. Two formats lose some
 
 ### Image Compress (Process)
 
-Compresses images with quality control.
+Saves JPG and WebP images with the quality you set. PNG files keep every pixel, so the quality does not change how they look. A file keeps its name and format unless you pick an Output Format. For a TIFF or GIF you have to pick one.
 
 <!-- node-fields:ImageCompress -->
 | Field | Label | Required | Default | Options | Example | Description |
@@ -325,7 +350,7 @@ The **Demo** button on the toolbar toggles the "forge lit" running visuals (stat
 
 Pipeline files are human-readable JSON and can be version-controlled or shared.
 
-Files saved by an older version of FlowForge still open. If a saved setting now works differently, the command line lists the changes and runs nothing until you have opened and saved the file again in the app. A file saved by a newer version is refused.
+Files saved by an older version of FlowForge still open. If something in them now works differently, the app lists the changes above the page or the canvas, with the steps they are about, until you click **Got it**. The file on disk stays as it was. The pipeline counts as unsaved until you save it, and after that the file opens without the list. The command line lists the same changes and runs nothing until you have opened and saved the file again in the app. A file saved by a newer version is refused.
 
 ## Running a Pipeline Twice
 
@@ -449,3 +474,7 @@ FlowForge uses structured logging via `Microsoft.Extensions.Logging` with Serilo
 - **CLI** — logs to console (stderr in `--format json` mode)
 
 Log files are useful for diagnosing issues — include them when reporting bugs.
+
+## Licences
+
+FlowForge is released under the [MIT licence](../LICENSE). Its image nodes use the libvips library, which is under the LGPL 3.0 and stays a file of its own beside the app, so you can replace it. [Third-party notices](../THIRD-PARTY-NOTICES.md) names the parts of that library, the texts of their licences and the way to their sources.

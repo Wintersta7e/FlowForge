@@ -41,7 +41,7 @@ There are 11 kinds of step. The editor lists them on the left. A step in a pipel
 | Filter | Passes on only the files that match conditions on name, extension, size or date, written as JSON. |
 | Sort | Puts the files in order, for example before they are numbered. |
 | Image Resize | Changes the width and height of an image. |
-| Image Convert | Saves an image as JPG, PNG, WebP, BMP or TIFF. |
+| Image Convert | Saves an image as JPG, PNG, WebP or TIFF. |
 | Image Compress | Saves a JPG or WebP image at a lower quality to make the file smaller. |
 | Metadata Extract | Reads details such as the camera model, so that Rename (Pattern) can use them. |
 | Folder Output | Copies or moves the results to a folder. |
@@ -123,9 +123,10 @@ A dry run writes, moves and deletes nothing. With `move` it says which originals
 
 Limits:
 
-- Copies keep the photo's metadata, including where it was taken. FlowForge has no step to remove it.
+- Copies keep the photo's metadata, including where it was taken. FlowForge has no step to remove it. A TIFF copy loses some of it, but that is no safe way to hide a place.
 - A pipeline that numbers files cannot add to an earlier run: a new file changes the numbers of the files after it.
-- The image steps cannot open HEIC photos. You can still copy and rename them. Several versions copies them to `full` and reports the two smaller versions as failed.
+- The image steps open JPG, PNG, WebP, TIFF and GIF files. They cannot open HEIC photos or BMP pictures, but you can still copy and rename those. Several versions copies HEIC photos to `full` and reports the two smaller versions as failed.
+- The image steps refuse a picture that is damaged, animated or has several pages. It is reported as failed, and its original stays.
 - There are no steps that change videos or PDF files.
 - FlowForge makes no network calls of its own.
 
@@ -165,3 +166,5 @@ CI builds and tests every pull request on Linux and Windows and checks the packa
 Read the [user guide](docs/USER_GUIDE.md), the notes on the [sample pipelines](samples/README.md) or the [changelog](CHANGELOG.md). Report problems in the [issues](https://github.com/Wintersta7e/FlowForge/issues).
 
 FlowForge is released under the [MIT licence](LICENSE). The desktop app includes four OFL-1.1 font families: Instrument Serif, Oswald, JetBrains Mono and Inter. [Third-party notices](THIRD-PARTY-NOTICES.md) lists the licences of the fonts and packages.
+
+The image steps use the libvips library, which is under the LGPL 3.0. It is a file of its own beside the app, so you can replace it with your own version. [This list](licenses/native-components.json) says where to get its sources, and those of the parts inside it whose licences ask for that.
