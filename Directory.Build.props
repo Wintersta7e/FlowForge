@@ -6,6 +6,8 @@
     <Version>3.0.0-dev</Version>
     <!-- The downloads of a release are named after the product too. -->
     <Product>FlowForge</Product>
+    <Company>Wintersta7e</Company>
+    <Copyright>Copyright (c) 2026 Wintersta7e</Copyright>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
