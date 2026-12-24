@@ -86,9 +86,7 @@ public sealed partial class PageQuestionViewModel : ViewModelBase
 
     public bool IsWideText => !IsNumber && !IsChoice && !IsYesNo;
 
-    public bool HasHelpBeside => Help is not null && !IsWideText;
-
-    public bool HasHelpBelow => Help is not null && IsWideText;
+    public bool HasHelpBelow => Help is not null && (IsWideText || IsChoice);
 
     public string BrowseName => $"Browse: {Label}";
 
@@ -110,7 +108,7 @@ public sealed partial class PageQuestionViewModel : ViewModelBase
 
         if (refusal.Kind == GraphIssueKind.ResultsReadAgain)
         {
-            return refusal.Message;
+            return PageRefusal.ResultsReadAgain;
         }
 
         PageTarget refused = _question.Targets.First(target => target.Node == refusal.NodeId);

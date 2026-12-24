@@ -10,6 +10,10 @@ namespace FlowForge.UI.ViewModels;
 /// </summary>
 internal static class PageRefusal
 {
+    /// <summary>The refusal without the way out that only the canvas shows, "Include Subfolders".</summary>
+    public const string ResultsReadAgain = "The results go into the input folder, and the new names make folders there. The next run would pick up "
+        + "its own results. Choose another output folder.";
+
     private const string Size = "Write a size in pixels, from 1 to 32768.";
 
     /// <summary>

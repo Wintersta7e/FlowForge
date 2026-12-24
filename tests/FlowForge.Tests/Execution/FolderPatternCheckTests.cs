@@ -80,7 +80,7 @@ public class FolderPatternCheckTests
     }
 
     [Fact]
-    public async Task Canvas_page_and_command_say_the_same_sentence()
+    public async Task Canvas_and_command_say_the_same_sentence_and_the_page_names_no_setting_it_does_not_show()
     {
         using var dir = new TempDirectory();
         PipelineGraph graph = await GraphAsync(dir, "in", recursive: true, "RenamePattern", "new/{name}{ext}");
@@ -92,10 +92,12 @@ public class FolderPatternCheckTests
 
         editor.CheckFolders();
         IReadOnlyList<GraphIssue> refusals = editor.SettingRefusals();
+        string onPage = Sentence.Replace(", or turn off \"Include Subfolders\"", string.Empty, StringComparison.Ordinal);
+        onPage.Should().NotBe(Sentence);
         editor.Nodes.Single(n => n.Id == output.Id).ValidationMessage.Should().Be(Sentence);
-        page.InItsWords(refusals).Should().Equal($"Save to: {Sentence}");
+        page.InItsWords(refusals).Should().Equal($"Save to: {onPage}");
         page.ShowRefusals(refusals).Should().BeTrue();
-        page.FirstProblem!.Refusal.Should().Be(Sentence);
+        page.FirstProblem!.Refusal.Should().Be(onPage);
 
         string file = Path.Combine(dir.Path, "trips.ffpipe");
         await PipelineSerializer.SaveAsync(graph, file);
