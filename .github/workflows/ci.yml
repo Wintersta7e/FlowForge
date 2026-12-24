@@ -8,6 +8,8 @@ on:
   schedule:
     - cron: '0 6 * * 1'
   workflow_dispatch:
+  # A release runs these jobs first.
+  workflow_call:
 
 # Cancel superseded runs of the same event on the same ref; event_name keeps a
 # scheduled or dispatched run on main from cancelling a push run, and the reverse.

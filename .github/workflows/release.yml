@@ -4,82 +4,78 @@ on:
   push:
     tags: ['v*']
 
+# Only the last job may write to the repository.
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  AVALONIA_TELEMETRY_OPTOUT: 1
+
 jobs:
-  release:
-    runs-on: windows-latest
-
-    permissions:
-      contents: write
-
+  # A tag that does not fit the version or the changelog stops here, within seconds.
+  notes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+      - run: bash scripts/release.sh notes "$GITHUB_REF_NAME" notes.md
 
+  tests:
+    needs: notes
+    uses: ./.github/workflows/ci.yml
+
+  # Both systems are built on Linux, because only there the programs for Linux keep the mark that they may be started.
+  build:
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
+      # The licences of the picture library ask for their texts and for sources, so without them there is no release.
+      - run: bash scripts/collect-native-licences.sh natives
+      - run: bash scripts/release.sh build downloads natives
+      - run: bash scripts/release.sh check downloads
+      # Hands the files to the jobs below. The release does not have them yet.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: downloads
+          path: downloads/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
 
-      - name: Publish win-x64
-        run: dotnet publish src/FlowForge.UI/FlowForge.UI.csproj -c Release -r win-x64 --self-contained -o publish/win-x64
+  # The same checks once more, and here the program for Windows is started.
+  check-windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: downloads
+          path: downloads
+      - shell: bash
+        run: bash scripts/release.sh check downloads
 
-      - name: Copy licence + third-party notices into publish
-        shell: pwsh
-        run: |
-          Copy-Item LICENSE publish/win-x64/LICENSE.txt
-          Copy-Item THIRD-PARTY-NOTICES.md publish/win-x64/
-          Copy-Item licenses publish/win-x64/licenses -Recurse
-          # Publishing leaves out what the picture library's package says about its own parts.
-          $version = ([xml](Get-Content src/FlowForge.Core/FlowForge.Core.csproj)).SelectSingleNode("//PackageReference[@Include='NetVips.Native']").Version
-          $packages = (dotnet nuget locals global-packages --list) -replace '^global-packages: '
-          $native = Join-Path $packages "netvips.native.win-x64/$version"
-          Copy-Item $native/THIRD-PARTY-NOTICES.md publish/win-x64/licenses/NetVips.Native-THIRD-PARTY-NOTICES.md
-          Copy-Item $native/versions.json publish/win-x64/licenses/NetVips.Native-versions.json
-
-      # Its licences ask that whoever gets the library can get the sources too, so without them there is no release.
-      - name: Fetch the picture library's sources
-        shell: pwsh
-        run: |
-          $manifest = Get-Content licenses/native-components.json -Raw | ConvertFrom-Json
-          New-Item -ItemType Directory sources | Out-Null
-          foreach ($source in $manifest.parts + $manifest.buildFiles) {
-            $file = "sources/$($source.file)"
-            Invoke-WebRequest $source.url -OutFile $file -MaximumRetryCount 3 -RetryIntervalSec 10
-            $hash = (Get-FileHash $file -Algorithm SHA256).Hash
-            if ($hash -ne $source.sha256) { throw "$($source.url) has the SHA-256 $hash instead of $($source.sha256)." }
-          }
-          Copy-Item licenses/native-components.json sources/
-
-      - name: Zip release
-        shell: pwsh
-        run: |
-          Compress-Archive -Path publish/win-x64/* -DestinationPath FlowForge-win-x64.zip
-          Compress-Archive -Path sources/* -DestinationPath FlowForge-picture-library-sources.zip
-
-      - name: Create GitHub Release
-        shell: bash
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          awk "/^## \\[${VERSION}\\]/{found=1; next} /^## \\[/{if(found) exit} found{print}" CHANGELOG.md > release-notes.md
-          if [ ! -s release-notes.md ]; then
-            echo "See [CHANGELOG.md](https://github.com/${REPO}/blob/main/CHANGELOG.md) for details." > release-notes.md
-          else
-            echo "" >> release-notes.md
-            echo "See [CHANGELOG.md](https://github.com/${REPO}/blob/main/CHANGELOG.md) for full history." >> release-notes.md
-          fi
-          gh release create "$GITHUB_REF_NAME" \
-            FlowForge-win-x64.zip \
-            FlowForge-picture-library-sources.zip \
-            --title "FlowForge v${VERSION}" \
-            --notes-file release-notes.md
+  publish:
+    needs: check-windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: downloads
+          path: downloads
+      - run: bash scripts/release.sh notes "$GITHUB_REF_NAME" notes.md
+      - run: gh release create "$GITHUB_REF_NAME" downloads/* --verify-tag --title "${GITHUB_REPOSITORY#*/} $GITHUB_REF_NAME" --notes-file notes.md
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-
-      - name: Clean up old releases (keep latest 3)
-        shell: bash
-        run: |
-          gh release list --json tagName --jq '.[].tagName' | tail -n +4 | while read -r tag; do
-            echo "Deleting release $tag"
-            gh release delete "$tag" --cleanup-tag --yes
-          done
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
