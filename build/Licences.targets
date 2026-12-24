@@ -1,0 +1,74 @@
+<Project>
+
+  <!-- Whoever gets the published folder gets the licence of every package in it. Each package's texts go to
+       licenses/packages/<package>/: its own, or those licenses/packages.props lists when it brings no licence.
+       Third-party notices are copied too, but they are no licence. Runs at publish only. -->
+  <Import Project="$(MSBuildThisFileDirectory)../licenses/packages.props" />
+
+  <PropertyGroup>
+    <LicenceTextFolder>$(MSBuildThisFileDirectory)../licenses/</LicenceTextFolder>
+  </PropertyGroup>
+
+  <Target Name="CollectPackageLicences" AfterTargets="ComputeResolvedFilesToPublishList">
+
+    <!-- The package's folder is the one above the file that holds its .nuspec. -->
+    <ItemGroup>
+      <_LicencePackageFile Include="@(ResolvedFileToPublish->HasMetadata('NuGetPackageId'))">
+        <FileFolder>%(RootDir)%(Directory)</FileFolder>
+      </_LicencePackageFile>
+      <_LicencePackageWithRepeats Include="@(_LicencePackageFile->'%(NuGetPackageId)')" />
+    </ItemGroup>
+    <RemoveDuplicates Inputs="@(_LicencePackageWithRepeats)">
+      <Output TaskParameter="Filtered" ItemName="_LicencePackage" />
+    </RemoveDuplicates>
+    <ItemGroup>
+      <_LicencePackage>
+        <NuspecName>$([System.String]::Copy('%(Identity)').ToLowerInvariant()).nuspec</NuspecName>
+      </_LicencePackage>
+      <_LicencePackage>
+        <PackageFolder>$([MSBuild]::GetDirectoryNameOfFileAbove(`%(FileFolder)`, `%(NuspecName)`))</PackageFolder>
+      </_LicencePackage>
+      <!-- The program starter is copied and renamed by the build, so no published file names its package. -->
+      <_LicencePackage Include="Microsoft.NETCore.App.Host" Condition="'$(UseAppHost)' == 'true'">
+        <PackageFolder>@(ResolvedAppHostPack->'%(PackageDirectory)')</PackageFolder>
+      </_LicencePackage>
+    </ItemGroup>
+
+    <ItemGroup>
+      <!-- By expression and not by wildcard: the authors' upper and lower case differs, and Linux tells them apart. -->
+      <_PackageTopFile Include="%(_LicencePackage.PackageFolder)/*" Condition="'%(_LicencePackage.PackageFolder)' != ''">
+        <Package>%(_LicencePackage.Identity)</Package>
+      </_PackageTopFile>
+      <_OwnLicence Include="@(_PackageTopFile)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch(`%(Filename)`, `(?i)^(LICEN|COPYING)`))" />
+      <_OwnNotice Include="@(_PackageTopFile)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch(`%(Filename)`, `(?i)^(NOTICE|THIRD-?PARTY)`))" />
+      <_PackageWithoutLicence Include="@(_LicencePackage)" Exclude="@(_OwnLicence->'%(Package)')" />
+
+      <!-- Text is the full path, made here: inside a transform a quote mark in a folder's name would end the expression. -->
+      <_ListedLicence Include="%(PackageLicence.Packages)" File="%(PackageLicence.Identity)" Text="$(LicenceTextFolder)%(PackageLicence.Identity)" />
+      <_ListedNotice Include="%(PackageNotice.Packages)" File="%(PackageNotice.Identity)" Text="$(LicenceTextFolder)%(PackageNotice.Identity)" />
+      <_ListedLicence Package="%(Identity)" />
+      <_ListedNotice Package="%(Identity)" />
+      <!-- Batched by package name, which keeps the texts of those packages only. -->
+      <_NeededLicence Include="@(_ListedLicence)" Condition="'%(Identity)' != '' and '@(_PackageWithoutLicence)' != ''" />
+      <_NeededNotice Include="@(_ListedNotice)" Condition="'%(Identity)' != '' and '@(_PackageWithoutLicence)' != ''" />
+      <_LicenceMissing Include="@(_PackageWithoutLicence)" Exclude="@(_NeededLicence)" />
+
+      <_LicenceText Include="@(_OwnLicence);@(_OwnNotice)" />
+      <_LicenceText Include="@(_NeededLicence->'%(Text)');@(_NeededNotice->'%(Text)')" />
+      <_LicenceGone Include="@(_LicenceText)" Condition="!Exists('%(FullPath)')" />
+    </ItemGroup>
+
+    <Error Condition="'@(_LicenceMissing)' != ''"
+           Text="No licence text for @(_LicenceMissing, ', '). Put the text its authors publish into licenses/packages/&lt;package&gt;/ and list it in licenses/packages.props." />
+    <Error Condition="'@(_LicenceGone)' != ''"
+           Text="A licence text is gone: @(_LicenceGone->'licenses/%(File) for %(Package)', ', '). Put it back; licenses/packages.props says where it came from." />
+
+    <ItemGroup>
+      <ResolvedFileToPublish Include="@(_LicenceText)">
+        <RelativePath>licenses/packages/%(_LicenceText.Package)/%(_LicenceText.Filename)%(_LicenceText.Extension)</RelativePath>
+        <CopyToPublishDirectory>Always</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+
+</Project>
