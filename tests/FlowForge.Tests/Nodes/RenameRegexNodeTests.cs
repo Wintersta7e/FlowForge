@@ -138,6 +138,38 @@ public class RenameRegexNodeTests
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("A name cannot contain \":\".*");
     }
 
+    [Theory]
+    [InlineData("archive/")]
+    [InlineData(@"archive\")]
+    [InlineData("archive/old//")]
+    [InlineData("")]
+    public async Task Whole_path_that_ends_in_a_folder_has_no_file_name(string replacement)
+    {
+        using var tempDir = new TempDirectory();
+        FileJob job = MakeJob(Path.Combine(tempDir.Path, "photo.jpg"));
+        var node = new RenameRegexNode(NullLogger<RenameRegexNode>.Instance);
+        node.Configure(MakeConfig(new { pattern = @"photo\.jpg$", replacement, scope = "fullpath" }));
+
+        Func<Task> act = () => node.TransformAsync(job, TestRunContext.Dry());
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("The new name is empty.");
+    }
+
+    [Fact]
+    public async Task Whole_path_that_ends_in_a_folder_only_may_fail_while_the_name_is_a_guess()
+    {
+        using var tempDir = new TempDirectory();
+        FileJob job = MakeJob(Path.Combine(tempDir.Path, "photo.jpg"));
+        job.NameIsGuess = true;
+        var node = new RenameRegexNode(NullLogger<RenameRegexNode>.Instance);
+        node.Configure(MakeConfig(new { pattern = @"photo\.jpg$", replacement = "archive/", scope = "fullpath" }));
+
+        await node.TransformAsync(job, TestRunContext.Dry());
+
+        job.CurrentPath.Should().Be(Path.Combine(tempDir.Path, "archive", "unknown"));
+        job.MayFailAtRun.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Fullpath_path_traversal_sets_failed_status()
     {

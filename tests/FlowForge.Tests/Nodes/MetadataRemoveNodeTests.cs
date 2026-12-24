@@ -62,6 +62,7 @@ public class MetadataRemoveNodeTests
             ("two-adobes.jpg", [.. jpeg[..2], .. Adobe(0), .. Adobe(1), .. jpeg[2..]], Unsafe, false),
             ("two-turns.png", [.. png[..33], .. Chunk("eXIf", Exif(3)), .. Chunk("eXIf", Exif(6)), .. png[33..]], Unsafe, false),
             ("moving.png", DamagedPictures.Fixture("animated.png"), Moving, false),
+            ("apart.png", AnimatedPng(png, frames: 1, stillIsFrame: false), "the picture has 2 pages or frames; only single pictures can be changed.", false),
             ("moving.webp", DamagedPictures.Fixture("animated.webp"), Moving, false),
             ("phone.jpg", heic, OtherKind, false),
             ("scan.jpg", DamagedPictures.Fixture("photo-tagged.tiff"), NotFrom("TIFF"), false),

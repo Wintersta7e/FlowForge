@@ -93,6 +93,7 @@ public class ImageStepRefusalTests
         ("moving.gif", DamagedPictures.Fixture("animated.gif"), "the picture has 3 pages or frames; only single pictures can be changed."),
         ("moving.png", DamagedPictures.Fixture("animated.png"), "the picture has 3 pages or frames; only single pictures can be changed."),
         ("moving.webp", DamagedPictures.Fixture("animated.webp"), "the picture has 3 pages or frames; only single pictures can be changed."),
+        ("apart.png", PictureBlocks.AnimatedPng(DamagedPictures.Fixture("palette.png"), frames: 1, stillIsFrame: false), "the picture has 2 pages or frames; only single pictures can be changed."),
         ("pages.tiff", DamagedPictures.Fixture("two-page.tiff"), "the picture has 2 pages or frames; only single pictures can be changed."),
         ("bitmap.jpg", Bitmap(), NoPicture),
         ("targa.jpg", Targa(), NoPicture),
