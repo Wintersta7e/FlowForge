@@ -629,9 +629,11 @@ public sealed class DestinationRegistry
         {
             if (!job.ContentRewrittenAtRun)
             {
-                // One folder by two paths is no proof on its own: a copied drive may pass for the first one.
-                if (string.Equals(Folders.Resolve(path), Folders.Resolve(job.ContentPath), StringComparison.Ordinal)
-                    && PathGuard.IsSameFile(path, job.ContentPath))
+                // One path is one file, with nothing to ask the disk about. One folder by two paths is no proof on its own:
+                // a copied drive may pass for the first one.
+                if (string.Equals(path, job.ContentPath, StringComparison.Ordinal)
+                    || (string.Equals(Folders.Resolve(path), Folders.Resolve(job.ContentPath), StringComparison.Ordinal)
+                        && PathGuard.IsSameFile(path, job.ContentPath)))
                 {
                     return Existing.SameBytes;
                 }
