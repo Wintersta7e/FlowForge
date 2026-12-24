@@ -1,4 +1,6 @@
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using FlowForge.Tests.Helpers;
 using FluentAssertions;
@@ -7,11 +9,11 @@ using Xunit.Abstractions;
 namespace FlowForge.Tests.Repository;
 
 /// <summary>
-/// Some parts of the picture library's file may be passed on only with a way to their sources.
-/// <c>licenses/native-components.json</c> lists those parts, and a release fetches the sources by it, so it must say
-/// what the restored package itself says about every platform.
+/// The picture library's file holds many parts. Each may be passed on only with its licence text, some only with a way
+/// to their sources. <c>licenses/native-components.json</c> lists them, and <c>scripts/collect-native-licences.sh</c>
+/// fetches texts and sources by it, so it must say what the restored package itself says about every platform.
 /// </summary>
-public class NativeLicenceTests
+public partial class NativeLicenceTests
 {
     private const string Package = "NetVips.Native";
     private const string NoticesPath = "THIRD-PARTY-NOTICES.md";
@@ -24,17 +26,57 @@ public class NativeLicenceTests
     public async Task Listed_parts_are_those_of_the_restored_package()
     {
         Manifest manifest = await ReadManifestAsync();
-        string[] listed = manifest.Parts.Select(part => $"{part.Name} {part.Version} {part.Licence}").ToArray();
+        string[] listed = manifest.Parts.Select(part => Row(part.Name, part.Version, part.Licence)).ToArray();
         List<string> folders = PlatformFolders(manifest.Version);
 
         foreach (string folder in folders)
         {
-            string[] shipped = await PartsThatNeedSourcesAsync(folder);
+            string[] shipped = await PartsOfAsync(folder);
             _output.WriteLine($"[licences] {Directory.GetParent(folder)!.Name}: {string.Join(", ", shipped)}");
             listed.Should().BeEquivalentTo(shipped, "that is what {0} holds", folder);
         }
 
         folders.Should().HaveCountGreaterThanOrEqualTo(2, "the package brings a file for each platform");
+    }
+
+    [Fact]
+    public async Task Sources_are_offered_for_the_parts_whose_licence_asks_for_them()
+    {
+        Manifest manifest = await ReadManifestAsync();
+        manifest.Parts.Where(part => part.Sources).Select(part => part.Name).Should().NotBeEmpty().And.BeEquivalentTo(
+            manifest.Parts.Where(part => part.Licence.Contains("GPL", StringComparison.Ordinal) || part.Licence.Contains("Mozilla", StringComparison.Ordinal))
+                .Select(part => part.Name));
+    }
+
+    [Fact]
+    public async Task Every_part_names_the_files_that_hold_its_licence()
+    {
+        Manifest manifest = await ReadManifestAsync();
+        Part[] all = [.. manifest.Parts, .. manifest.Runtimes];
+        all.Where(part => part.LicenceFiles is not { Count: > 0 }).Select(part => part.Name).Should().BeEmpty("each part has a licence text");
+        all.SelectMany(part => part.LicenceFiles)
+            .Where(file => file.Split('/').Any(name => name is "" or "." or "..") || file.Contains('\\', StringComparison.Ordinal))
+            .Should().BeEmpty("the script writes below a folder of the part");
+        all.Select(part => part.Name).Should().OnlyHaveUniqueItems("each part has a folder of its own");
+    }
+
+    // The package's notice does not name these, and only the shipped files tell which versions are inside.
+    [Fact]
+    public async Task Runtimes_are_those_the_shipped_files_were_built_with()
+    {
+        Manifest manifest = await ReadManifestAsync();
+        manifest.Runtimes.Should().NotBeEmpty();
+        List<string> shipped = [];
+        foreach (string folder in PlatformFolders(manifest.Version))
+        {
+            foreach (string file in Directory.GetFiles(Path.Combine(folder, "runtimes"), "libvips*", SearchOption.AllDirectories))
+            {
+                shipped.Add(Encoding.Latin1.GetString(await File.ReadAllBytesAsync(file)));
+            }
+        }
+
+        manifest.Runtimes.Where(runtime => string.IsNullOrEmpty(runtime.Trace) || !shipped.Exists(file => file.Contains(runtime.Trace, StringComparison.Ordinal)))
+            .Select(runtime => runtime.Name).Should().BeEmpty("a file of the package holds the trace of each");
     }
 
     [Fact]
@@ -53,12 +95,18 @@ public class NativeLicenceTests
     public async Task Every_source_has_an_address_a_hash_and_a_name_of_its_own()
     {
         Manifest manifest = await ReadManifestAsync();
-        foreach (Part part in manifest.Parts)
+        foreach (Part part in manifest.Parts.Where(part => part.Within is null))
         {
-            part.Url.Should().Contain(part.Version, "the address of {0} must follow its version", part.Name);
+            // Some projects write 2.14.3 as 2-14-3 or 2_14_3 in their addresses.
+            part.Url!.Replace('-', '.').Replace('_', '.').Should().Contain(part.Version, "the address of {0} must follow its version", part.Name);
         }
 
-        var sources = manifest.Parts.Select(part => (part.File, part.Url, part.Sha256))
+        Part[] within = [.. manifest.Parts.Where(part => part.Within is not null)];
+        within.Should().OnlyContain(part => part.File == null && part.Url == null && part.Sha256 == null, "its text comes from the archive of another part");
+        within.Select(part => part.Within).Should().BeSubsetOf(manifest.Parts.Where(part => part.File is not null).Select(part => part.Name));
+
+        var sources = manifest.Parts.Except(within).Concat(manifest.Runtimes)
+            .Select(part => (File: part.File!, Url: part.Url!, Sha256: part.Sha256!))
             .Concat(manifest.BuildFiles.Select(file => (file.File, file.Url, file.Sha256)))
             .ToList();
         manifest.BuildFiles.Should().NotBeEmpty("the sources include the scripts that build the file");
@@ -73,7 +121,7 @@ public class NativeLicenceTests
     {
         Manifest manifest = await ReadManifestAsync();
         string notices = await File.ReadAllTextAsync(RepoRoot.Combine(NoticesPath));
-        manifest.Parts.Where(part => !notices.Contains($"| {part.Name} |", StringComparison.Ordinal)).Select(part => part.Name)
+        manifest.Parts.Where(part => part.Sources && !notices.Contains($"| {part.Name} |", StringComparison.Ordinal)).Select(part => part.Name)
             .Should().BeEmpty("{0} has a row for each", NoticesPath);
 
         (string File, string Title)[] texts =
@@ -124,24 +172,43 @@ public class NativeLicenceTests
             .ToList();
     }
 
-    // The rows of the package's own notice whose licence asks for sources, each with its version from the file beside it.
-    private static async Task<string[]> PartsThatNeedSourcesAsync(string folder)
+    // The rows of the package's own notice, links reduced to their words, each with its version from the file beside it.
+    private static async Task<string[]> PartsOfAsync(string folder)
     {
         Dictionary<string, string> versions = JsonSerializer.Deserialize<Dictionary<string, string>>(await File.ReadAllTextAsync(Path.Combine(folder, "versions.json")))!;
         return (await File.ReadAllLinesAsync(Path.Combine(folder, NoticesPath)))
             .Select(line => line.Split('|', StringSplitOptions.TrimEntries))
-            .Where(cells => cells.Length == 4 && (cells[2].Contains("GPL", StringComparison.Ordinal) || cells[2].Contains("Mozilla", StringComparison.Ordinal)))
-            .Select(cells => $"{cells[1]} {VersionOf(cells[1])} {cells[2]}")
+            .Where(cells => cells.Length == 4)
+            .Skip(2)
+            .Select(cells => Row(cells[1], VersionOf(cells[1]), MarkdownLink().Replace(cells[2], "${words}")))
             .ToArray();
 
-        // That file drops the "lib" of some names.
-        string VersionOf(string name) =>
-            versions.GetValueOrDefault(name) ?? versions.GetValueOrDefault(name.Replace("lib", string.Empty, StringComparison.Ordinal)) ?? "of unknown version";
+        // That file drops the "lib" of some names, shortens one, and leaves out a part that lives in the archive of another.
+        string? VersionOf(string name) =>
+            versions.GetValueOrDefault(name)
+            ?? versions.GetValueOrDefault(name.Replace("lib", string.Empty, StringComparison.Ordinal))
+            ?? (string.Equals(name, "libultrahdr", StringComparison.Ordinal) ? versions["uhdr"] : null);
     }
 
-    private sealed record Manifest(string Package, string Version, IReadOnlyList<Part> Parts, IReadOnlyList<BuildFile> BuildFiles);
+    private static string Row(string name, string? version, string licence) => $"{name}, {version ?? "no version of its own"}, {licence}";
 
-    private sealed record Part(string Name, string Version, string Licence, string File, string Url, string Sha256);
+    [GeneratedRegex(@"\[(?<words>[^\]]*)\]\([^)]*\)", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex MarkdownLink();
+
+    private sealed record Manifest(string Package, string Version, IReadOnlyList<Part> Parts, IReadOnlyList<Part> Runtimes, IReadOnlyList<BuildFile> BuildFiles);
+
+    // Within names the part whose archive holds this one. Trace is a text the shipped file has only with this runtime.
+    private sealed record Part(
+        string Name,
+        string? Version,
+        string Licence,
+        IReadOnlyList<string> LicenceFiles,
+        bool Sources,
+        string? Within,
+        string? File,
+        string? Url,
+        string? Sha256,
+        string? Trace);
 
     private sealed record BuildFile(string File, string Use, string Url, string Sha256);
 }
