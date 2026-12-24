@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -39,13 +41,48 @@ public partial class NativeLicenceTests
         folders.Should().HaveCountGreaterThanOrEqualTo(2, "the package brings a file for each platform");
     }
 
+    // The LGPL asks for all that is needed to build the one file again, so it reaches parts under other licences too.
     [Fact]
-    public async Task Sources_are_offered_for_the_parts_whose_licence_asks_for_them()
+    public async Task Collected_sources_are_those_of_every_part_with_an_archive() =>
+        (await File.ReadAllLinesAsync(RepoRoot.Combine("scripts", "collect-native-licences.sh"))).Should()
+            .ContainSingle(line => line.EndsWith(" >\"$work/sources\"", StringComparison.Ordinal))
+            .Which.Should().Be("query '(.parts + .buildFiles)[] | select(.file) | .file' >\"$work/sources\"");
+
+    // Needs the tools a release is built with, and only Linux builds one.
+    [Fact]
+    public async Task Release_check_asks_for_the_archive_of_every_part_and_for_nothing_else()
     {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
         Manifest manifest = await ReadManifestAsync();
-        manifest.Parts.Where(part => part.Sources).Select(part => part.Name).Should().NotBeEmpty().And.BeEquivalentTo(
-            manifest.Parts.Where(part => part.Licence.Contains("GPL", StringComparison.Ordinal) || part.Licence.Contains("Mozilla", StringComparison.Ordinal))
-                .Select(part => part.Name));
+        string[] archives = [.. manifest.Parts.Where(part => part.File is not null).Select(part => part.File!), .. manifest.BuildFiles.Select(file => file.File)];
+        const string unlisted = "unlisted-1.0.tar.gz";
+        string product = XDocument.Load(RepoRoot.Combine("Directory.Build.props")).Descendants("Product").Single().Value;
+        string name = product + "-picture-library-sources";
+        using var temp = new TempDirectory();
+        string folder = Directory.CreateDirectory(Path.Combine(temp.Path, name)).FullName;
+        File.Copy(RepoRoot.Combine("licenses", "native-components.json"), Path.Combine(folder, "native-components.json"));
+
+        // Every second archive is not there, and the others hold something else.
+        foreach (string file in archives.Where((_, index) => index % 2 == 0).Append(unlisted))
+        {
+            await File.WriteAllTextAsync(Path.Combine(folder, file), "not the archive");
+        }
+
+        await ZipFile.CreateFromDirectoryAsync(folder, Path.Combine(temp.OutputPath, name + ".zip"), CompressionLevel.Fastest, includeBaseDirectory: true);
+        (int exitCode, string[] errors) = await CheckReleaseAsync(temp.OutputPath);
+
+        _output.WriteLine(string.Join('\n', errors));
+        exitCode.Should().Be(1);
+        errors.Where(line => line.StartsWith("FAIL sources: ", StringComparison.Ordinal)).Should().BeEquivalentTo(
+        [
+            .. archives.Select(file => $"FAIL sources: {file} is not there or not the file its SHA-256 names"),
+            $"FAIL sources: {unlisted} is there, but the list of parts does not name it",
+            "FAIL sources: no Rust package was found",
+        ]);
     }
 
     [Fact]
@@ -132,7 +169,10 @@ public partial class NativeLicenceTests
         rows.Select(cells => cells[1]).Should().BeEquivalentTo(manifest.Parts.Concat(manifest.Runtimes).Select(part => part.Name));
         rows.Should().OnlyContain(cells => cells[2].Length > 0 && cells[3].Length > 0, "each row names a licence and a holder");
         rows.Where(cells => cells[2].Contains("GPL", StringComparison.Ordinal) || cells[2].Contains("MPL", StringComparison.Ordinal)).Select(cells => cells[1])
-            .Should().BeEquivalentTo(manifest.Parts.Where(part => part.Sources).Select(part => part.Name), "these licences ask for sources");
+            .Should().BeEquivalentTo(
+                manifest.Parts.Where(part => part.Licence.Contains("GPL", StringComparison.Ordinal) || part.Licence.Contains("Mozilla", StringComparison.Ordinal))
+                    .Select(part => part.Name),
+                "these licences ask for sources");
     }
 
     [Fact]
@@ -165,6 +205,15 @@ public partial class NativeLicenceTests
 
         files.Where(file => File.ReadAllText(file).Contains("IncludeNativeLibrariesForSelfExtract", StringComparison.OrdinalIgnoreCase))
             .Should().BeEmpty();
+    }
+
+    private static async Task<(int ExitCode, string[] Errors)> CheckReleaseAsync(string downloads)
+    {
+        var startInfo = new ProcessStartInfo("bash", [RepoRoot.Combine("scripts", "release.sh"), "check", downloads]) { UseShellExecute = false, RedirectStandardError = true };
+        using Process process = Process.Start(startInfo)!;
+        string errors = await process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        return (process.ExitCode, errors.Split('\n', StringSplitOptions.RemoveEmptyEntries));
     }
 
     private static async Task<Manifest> ReadManifestAsync()
@@ -216,7 +265,6 @@ public partial class NativeLicenceTests
         string? Version,
         string Licence,
         IReadOnlyList<string> LicenceFiles,
-        bool Sources,
         string? Within,
         string? File,
         string? Url,

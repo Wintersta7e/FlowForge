@@ -79,7 +79,10 @@ write_notes() {
         rm "$out.new"
         fail "CHANGELOG.md has no text under '## [$version] - <date>'"
     fi
-    printf '\n%s\n' "\`$sources_name.zip\` holds the sources of the picture library inside the app, as its licences ask. You do not need it to use the app." >>"$out.new"
+    {
+        printf '\n%s\n' "\`$(download_of win-x64)\` holds two files of Microsoft's .NET, \`coreclr.dll\` and \`Microsoft.DiaSymReader.Native.amd64.dll\`. Whoever uses the Windows download accepts Microsoft's terms for these two files. The text of these terms is in \`licenses/packages/Microsoft.NETCore.App.Runtime.win-x64/dotnet_library_license.htm\`."
+        printf '\n%s\n' "\`$sources_name.zip\` holds the sources of the picture library inside the app and of the parts in it, as its licences ask. You do not need it to use the app."
+    } >>"$out.new"
     mv "$out.new" "$out"
     echo "version=$version lines=$(wc -l <"$out" | tr -d ' ') file=$out"
 }
@@ -102,7 +105,7 @@ same_files() {
 }
 
 build() {
-    local out natives work platform folder
+    local out natives platform folder publish_to
     [ "$(uname -s)" = Linux ] || fail "only Linux keeps the mark that a program may be started"
     out=$(full_path "$1")
     [ ! -e "$out" ] || fail "$1 is there already"
@@ -114,14 +117,15 @@ build() {
         command -v "$tool" >/dev/null || fail "$tool is not installed"
     done
     work=$(mktemp -d "$(dirname "$out")/.release.XXXXXX")
-    # shellcheck disable=SC2064 # the folder of now is the one to delete
-    trap "rm -rf '$work'" EXIT
+    trap 'rm -rf "$work"' EXIT
     mkdir "$work/downloads"
+    # MSBuild takes an apostrophe in a path for the end of a text, unless it is written like this.
+    publish_to="${work//\'/%27}"
 
     for platform in $platforms; do
         echo "== $platform"
-        dotnet publish "$window_project" -c Release -r "$platform" --self-contained -o "$work/$platform/window"
-        dotnet publish "$command_project" -c Release -r "$platform" --self-contained -o "$work/$platform/command"
+        dotnet publish "$window_project" -c Release -r "$platform" --self-contained -o "$publish_to/$platform/window"
+        dotnet publish "$command_project" -c Release -r "$platform" --self-contained -o "$publish_to/$platform/command"
         same_files "$work/$platform/window" "$work/$platform/command"
 
         folder="$work/$platform/$product-$platform"
@@ -274,10 +278,18 @@ check_app() {
 check_sources() {
     local folder=$1 lock count=0 rust=0 sum name
     cmp -s "$manifest" "$folder/native-components.json" || report "sources: native-components.json is not there or not ours"
+    echo native-components.json >"$work/listed"
+    # Only a part inside the archive of another part may have none of its own.
+    # shellcheck disable=SC2016 # the variables are jq's
+    query '(.parts | map(select(.file) | .name)) as $with_archive
+        | (.parts + .buildFiles)[] | select([.within] - $with_archive != [])
+        | "\(.sha256) \(.file // error("\(.name) has no archive"))"' "$manifest" >"$work/archives" ||
+        report "sources: the list of parts names one without an archive"
     while read -r sum name; do
         count=$((count + 1))
+        echo "$name" >>"$work/listed"
         same_hash "$sum" "$folder/$name" || report "sources: $name is not there or not the file its SHA-256 names"
-    done < <(query '((.parts[] | select(.sources)), .buildFiles[]) | "\(.sha256) \(.file)"' "$manifest")
+    done <"$work/archives"
     [ "$count" -gt 0 ] || report "sources: the list of sources is empty"
 
     # shellcheck disable=SC2016 # the variables are jq's
@@ -285,11 +297,16 @@ check_sources() {
     if tar --force-local --wildcards --no-wildcards-match-slash -xOf "$folder/$lock" '*/Cargo.lock' >"$work/Cargo.lock" 2>/dev/null; then
         while read -r sum name; do
             rust=$((rust + 1))
+            echo "rust/$name" >>"$work/listed"
             same_hash "$sum" "$folder/rust/$name" || report "sources: rust/$name is not there or not the file its SHA-256 names"
         done < <(tr -d '"\r' <"$work/Cargo.lock" |
             awk '/^name = /{ name = $3 } /^version = /{ version = $3 } /^checksum = /{ print $3, name "-" version ".crate" }')
     fi
     [ "$rust" -gt 0 ] || report "sources: no Rust package was found"
+
+    while IFS= read -r name; do
+        report "sources: $name is there, but the list of parts does not name it"
+    done < <(cd "$folder" && find . ! -type d | sed 's|^\./||' | sort | comm -23 - <(sort -u "$work/listed"))
     echo "sources: files=$(find "$folder" -type f | wc -l | tr -d ' ') parts_and_build_files=$count rust_packages=$rust"
 }
 
@@ -316,7 +333,7 @@ check_start() {
 check() {
     local downloads platform archive here
     downloads=$(cd "$1" && pwd)
-    for tool in awk cmp jq sha256sum tar; do
+    for tool in awk cmp comm jq sha256sum tar; do
         command -v "$tool" >/dev/null || fail "$tool is not installed"
     done
     work=$(mktemp -d)

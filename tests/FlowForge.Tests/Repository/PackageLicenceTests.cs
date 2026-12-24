@@ -89,8 +89,15 @@ public partial class PackageLicenceTests
         terms.Packages.Should().Contain(Runtime + ".win-x64");
         (await File.ReadAllTextAsync(RepoRoot.Combine(["licenses", .. terms.File.Split('/')]))).Should().Contain(".NET Library License Terms");
 
-        (await File.ReadAllTextAsync(RepoRoot.Combine(NoticesPath))).Should()
-            .ContainAll("`coreclr.dll`", "`Microsoft.DiaSymReader.Native.amd64.dll`", $"`licenses/packages/{Runtime}.win-x64/{Path.GetFileName(terms.File)}`");
+        // The release's own text says it too, because people read that one before they download.
+        foreach (string text in new[] { await File.ReadAllTextAsync(RepoRoot.Combine(NoticesPath)), await File.ReadAllTextAsync(RepoRoot.Combine("scripts", "release.sh")) })
+        {
+            text.Replace("\\`", "`", StringComparison.Ordinal).Should().ContainAll(
+                "`coreclr.dll`",
+                "`Microsoft.DiaSymReader.Native.amd64.dll`",
+                "Whoever uses the Windows download accepts Microsoft's terms for these two files",
+                $"`licenses/packages/{Runtime}.win-x64/{Path.GetFileName(terms.File)}`");
+        }
     }
 
     [Fact]

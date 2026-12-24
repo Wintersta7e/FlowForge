@@ -106,7 +106,7 @@ jobs:
         run: |
           there=$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.tag_name == env.GITHUB_REF_NAME) | .html_url')
           if [ -n "$there" ]; then
-            echo "::error::$GITHUB_REF_NAME has a release or a draft already, and this run leaves it alone: $there"
+            echo "::error::$GITHUB_REF_NAME has a release or a draft already, and this run leaves it alone. If it is a draft that a stopped run of this workflow left, look at it, delete it by hand and run the failed job again: $there"
             exit 1
           fi
           tagged=$(gh api "repos/$GH_REPO/commits/tags/$GITHUB_REF_NAME" --jq .sha)

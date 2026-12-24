@@ -113,6 +113,22 @@ public partial class ReleaseWorkflowTests
 
         Job publish = (await ReadJobsAsync()).Should().ContainSingle(job => job.Has("release create")).Subject;
         InOrder(publish, ".tag_name == env.GITHUB_REF_NAME", "exit 1", "/commits/tags/$GITHUB_REF_NAME", "$(git rev-parse HEAD)", "exit 1", "release create");
+
+        // A run stopped in the middle leaves a draft that no run touches, so the message must say what a person can do.
+        publish.Lines.Should().ContainSingle(line => line.Contains("has a release or a draft already", StringComparison.Ordinal))
+            .Which.Should().Contain("delete it by hand").And.Contain("run the failed job again");
+    }
+
+    // An apostrophe ends the quotes in the text of a trap and inside MSBuild.
+    [Fact]
+    public async Task Scripts_work_in_folders_with_an_apostrophe()
+    {
+        foreach (string file in Directory.GetFiles(RepoRoot.Combine("scripts"), "*.sh"))
+        {
+            string[] lines = await File.ReadAllLinesAsync(file);
+            lines.Should().NotContain(line => line.TrimStart().StartsWith("trap \"", StringComparison.Ordinal), Path.GetFileName(file));
+            lines.Should().NotContain(line => line.Contains("dotnet publish", StringComparison.Ordinal) && line.Contains("$work", StringComparison.Ordinal), "publishing fails there");
+        }
     }
 
     [Fact]
