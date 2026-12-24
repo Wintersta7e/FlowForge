@@ -195,6 +195,14 @@ query() {
     jq -r "$1" "$2" | tr -d '\r'
 }
 
+# check_beside <label> <folder a download was unpacked to> <the one folder it should hold>
+check_beside() {
+    local name
+    while IFS= read -r name; do
+        report "$1: $name lies beside the folder $3"
+    done < <(find "$2" -mindepth 1 -maxdepth 1 ! -name "$3" | sed 's|.*/||' | sort)
+}
+
 check_app() {
     local platform=$1 folder=$2 archive=$3 name file count=0 packages=0 parts=0
 
@@ -331,9 +339,11 @@ check_start() {
 }
 
 check() {
-    local downloads platform archive here
+    local downloads platform archive here tools="awk cmp comm jq sha256sum tar"
     downloads=$(cd "$1" && pwd)
-    for tool in awk cmp comm jq sha256sum tar; do
+    # With cygpath, unpack can do without it.
+    command -v cygpath >/dev/null || tools+=" unzip"
+    for tool in $tools; do
         command -v "$tool" >/dev/null || fail "$tool is not installed"
     done
     work=$(mktemp -d)
@@ -356,10 +366,12 @@ check() {
             report "$platform: $(basename "$archive") is not there or damaged"
             continue
         fi
+        check_beside "$platform" "$work/$platform" "$product-$platform"
         check_app "$platform" "$work/$platform/$product-$platform" "$archive"
         [ "$platform" != "$here" ] || check_start "$platform" "$work/$platform/$product-$platform"
     done
     if [ -f "$downloads/$sources_name.zip" ] && unpack "$downloads/$sources_name.zip" "$work/sources"; then
+        check_beside sources "$work/sources" "$sources_name"
         check_sources "$work/sources/$sources_name"
     else
         report "sources: $sources_name.zip is not there or damaged"

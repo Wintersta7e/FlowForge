@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Formats.Tar;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
@@ -60,8 +61,7 @@ public partial class NativeLicenceTests
         Manifest manifest = await ReadManifestAsync();
         string[] archives = [.. manifest.Parts.Where(part => part.File is not null).Select(part => part.File!), .. manifest.BuildFiles.Select(file => file.File)];
         const string unlisted = "unlisted-1.0.tar.gz";
-        string product = XDocument.Load(RepoRoot.Combine("Directory.Build.props")).Descendants("Product").Single().Value;
-        string name = product + "-picture-library-sources";
+        string name = ProductName() + "-picture-library-sources";
         using var temp = new TempDirectory();
         string folder = Directory.CreateDirectory(Path.Combine(temp.Path, name)).FullName;
         File.Copy(RepoRoot.Combine("licenses", "native-components.json"), Path.Combine(folder, "native-components.json"));
@@ -83,6 +83,52 @@ public partial class NativeLicenceTests
             $"FAIL sources: {unlisted} is there, but the list of parts does not name it",
             "FAIL sources: no Rust package was found",
         ]);
+    }
+
+    // Whoever unpacks a download gets all of it, so nothing may lie beside the one folder that is checked.
+    [Fact]
+    public async Task Release_check_names_whatever_lies_beside_the_folder_of_a_download()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        string product = ProductName();
+        (string Label, string Folder, string Ending)[] downloads =
+        [
+            ("win-x64", product + "-win-x64", ".zip"),
+            ("linux-x64", product + "-linux-x64", ".tar.gz"),
+            ("sources", product + "-picture-library-sources", ".zip"),
+        ];
+        using var temp = new TempDirectory();
+        foreach ((string label, string folder, string ending) in downloads)
+        {
+            string content = Path.Combine(temp.Path, label);
+            Directory.CreateDirectory(Path.Combine(content, folder));
+            Directory.CreateDirectory(Path.Combine(content, "stray folder"));
+            await File.WriteAllTextAsync(Path.Combine(content, "stray.txt"), "left behind");
+
+            string archive = Path.Combine(temp.OutputPath, folder + ending);
+            if (string.Equals(ending, ".zip", StringComparison.Ordinal))
+            {
+                await ZipFile.CreateFromDirectoryAsync(content, archive, CompressionLevel.Fastest, includeBaseDirectory: false);
+            }
+            else
+            {
+                await using FileStream file = File.Create(archive);
+                await using var gzip = new GZipStream(file, CompressionLevel.Fastest);
+                await TarFile.CreateFromDirectoryAsync(content, gzip, includeBaseDirectory: false);
+            }
+        }
+
+        (int exitCode, string[] errors) = await CheckReleaseAsync(temp.OutputPath);
+
+        _output.WriteLine(string.Join('\n', errors));
+        exitCode.Should().Be(1);
+        errors.Where(line => line.Contains(" lies beside ", StringComparison.Ordinal)).Should().BeEquivalentTo(
+            downloads.SelectMany(download => new[] { "stray.txt", "stray folder" }
+                .Select(stray => $"FAIL {download.Label}: {stray} lies beside the folder {download.Folder}")));
     }
 
     [Fact]
@@ -213,8 +259,12 @@ public partial class NativeLicenceTests
         using Process process = Process.Start(startInfo)!;
         string errors = await process.StandardError.ReadToEndAsync();
         await process.WaitForExitAsync();
-        return (process.ExitCode, errors.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        string[] lines = errors.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        lines.Where(line => line.EndsWith(" is not installed", StringComparison.Ordinal)).Should().BeEmpty("the check needs this tool");
+        return (process.ExitCode, lines);
     }
+
+    private static string ProductName() => XDocument.Load(RepoRoot.Combine("Directory.Build.props")).Descendants("Product").Single().Value;
 
     private static async Task<Manifest> ReadManifestAsync()
     {
