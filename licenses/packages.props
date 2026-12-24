@@ -1,0 +1,88 @@
+<Project>
+
+  <!-- Licence texts for packages that are published and bring none themselves. Publishing copies each text into
+       licenses/packages/<package>/ beside the programs. Each file is byte for byte what Source returns; Packages names
+       every package a text is for, because the start of a name says nothing about the licence. -->
+  <ItemGroup>
+    <PackageLicence Include="packages/Avalonia/licence.md"
+                    Packages="Avalonia;Avalonia.Desktop;Avalonia.Fonts.Inter;Avalonia.FreeDesktop;Avalonia.Native;Avalonia.Remote.Protocol;Avalonia.Skia;Avalonia.Themes.Fluent;Avalonia.Win32;Avalonia.X11"
+                    Source="https://raw.githubusercontent.com/AvaloniaUI/Avalonia/984c3b833f29806eb159fb7f12a6132e936b75df/licence.md"
+                    Sha256="213814d306090074d234d760239ff0f67eb9b8d20eefb4d5631bb39dbe0b769b" />
+    <PackageNotice Include="packages/Avalonia/NOTICE.md"
+                   Packages="Avalonia;Avalonia.Desktop;Avalonia.Fonts.Inter;Avalonia.FreeDesktop;Avalonia.Native;Avalonia.Remote.Protocol;Avalonia.Skia;Avalonia.Themes.Fluent;Avalonia.Win32;Avalonia.X11"
+                   Source="https://raw.githubusercontent.com/AvaloniaUI/Avalonia/984c3b833f29806eb159fb7f12a6132e936b75df/NOTICE.md"
+                   Sha256="0e1ecea8b94eaacec8ade631994149d678940d05163b21d6f4be3d5dccb0a08d" />
+    <PackageLicence Include="packages/MetadataExtractor/LICENSE"
+                    Packages="MetadataExtractor"
+                    Source="https://raw.githubusercontent.com/drewnoakes/metadata-extractor-dotnet/15be36f1f918e6cdba0bfa8feb7af7f8ac13b69f/LICENSE"
+                    Sha256="fa8ee9b6d608a5d996a974840c87357a7853e8b2d142f937e43218ba5ab50fb3" />
+    <!-- The package names no commit. This is the only one that ever touched the file. -->
+    <PackageLicence Include="packages/MicroCom.Runtime/LICENSE"
+                    Packages="MicroCom.Runtime"
+                    Source="https://raw.githubusercontent.com/kekekeks/MicroCom/4b8a38f773c109bad558ee3713d9f16d80776e42/LICENSE"
+                    Sha256="6ee769c9ac4dac9abb16b98b1341e9528ff9f4ab685481410d3376d14148f3a9" />
+    <!-- One licence for all of .NET. These packages bring third-party notices only; Microsoft.NETCore.App.Host is the
+         program starter, which an installed SDK holds without its texts. -->
+    <PackageLicence Include="packages/Microsoft.Extensions/LICENSE.TXT"
+                    Packages="Microsoft.Extensions.DependencyInjection;Microsoft.Extensions.DependencyInjection.Abstractions;Microsoft.Extensions.Logging;Microsoft.Extensions.Logging.Abstractions;Microsoft.Extensions.Options;Microsoft.Extensions.Primitives;Microsoft.NETCore.App.Host"
+                    Source="https://raw.githubusercontent.com/dotnet/dotnet/4099f83977f4d29604a9aeb971fb0a7bc1d5f699/src/runtime/LICENSE.TXT"
+                    Sha256="cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310" />
+    <PackageNotice Include="packages/Microsoft.NETCore.App.Host/THIRD-PARTY-NOTICES.TXT"
+                   Packages="Microsoft.NETCore.App.Host"
+                   Source="https://raw.githubusercontent.com/dotnet/dotnet/70751fcf866e05a69b085a8d9e233b5da81aef80/src/runtime/THIRD-PARTY-NOTICES.TXT"
+                   Sha256="3f444ebe8821cd7f1ed6c574ac29fff8c5b13424da97f9b72894812b5c390d46" />
+    <PackageLicence Include="NetVips-MIT.txt"
+                    Packages="NetVips"
+                    Source="https://raw.githubusercontent.com/kleisauke/net-vips/d1ccfc0228ebc88bc0c4905ca390c3b0b8220fbb/LICENSE"
+                    Sha256="09bb70dd6cad26d0b4e5a69d129e9d30c192cd79db3b88ee8c1b347a1740909f" />
+    <!-- The LGPL builds on the GPL, so both go along. -->
+    <PackageLicence Include="LGPL-3.0.txt"
+                    Packages="NetVips.Native.linux-arm;NetVips.Native.linux-arm64;NetVips.Native.linux-musl-arm64;NetVips.Native.linux-musl-x64;NetVips.Native.linux-x64;NetVips.Native.osx-arm64;NetVips.Native.osx-x64;NetVips.Native.win-arm64;NetVips.Native.win-x64;NetVips.Native.win-x86"
+                    Source="https://www.gnu.org/licenses/lgpl-3.0.txt"
+                    Sha256="e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118" />
+    <PackageLicence Include="GPL-3.0.txt"
+                    Packages="NetVips.Native.linux-arm;NetVips.Native.linux-arm64;NetVips.Native.linux-musl-arm64;NetVips.Native.linux-musl-x64;NetVips.Native.linux-x64;NetVips.Native.osx-arm64;NetVips.Native.osx-x64;NetVips.Native.win-arm64;NetVips.Native.win-x64;NetVips.Native.win-x86"
+                    Source="https://www.gnu.org/licenses/gpl-3.0.txt"
+                    Sha256="3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986" />
+    <PackageLicence Include="packages/Nodify.Avalonia/LICENSE"
+                    Packages="Nodify.Avalonia"
+                    Source="https://raw.githubusercontent.com/trrahul/nodify-avalonia/c31802cdde20a993073befa7208cdfd7b8561b5e/LICENSE"
+                    Sha256="e614d7ffaf401e8187cbb939978b6033b91e10e242716cba9bde2d1804190697" />
+    <!-- The original this package was ported from; the licence of the port does not name its author. -->
+    <PackageLicence Include="packages/Nodify.Avalonia/LICENSE-Nodify"
+                    Packages="Nodify.Avalonia"
+                    Source="https://raw.githubusercontent.com/miroiu/nodify/f63ebb3e004e3b01738e62a3649b16a21af439d9/LICENSE"
+                    Sha256="46e99c9c4b30e2049658882ddeb3566d98d14a6d5dadf7aca1ee9a94c2104351" />
+    <!-- Each Serilog package has a repository of its own, and the files differ a little. -->
+    <PackageLicence Include="packages/Serilog/LICENSE"
+                    Packages="Serilog"
+                    Source="https://raw.githubusercontent.com/serilog/serilog/497f80fda4f9e8f98b9c13ba34b1f0530f8c4449/LICENSE"
+                    Sha256="73ba74dfaa520b49a401b5d21459a8523a146f3b7518a833eea5efa85130bf68" />
+    <PackageLicence Include="packages/Serilog.Extensions.Logging/LICENSE"
+                    Packages="Serilog.Extensions.Logging"
+                    Source="https://raw.githubusercontent.com/serilog/serilog-extensions-logging/538cf2fd64baf760950e202a00dd426c6b76e18c/LICENSE"
+                    Sha256="c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08" />
+    <PackageLicence Include="packages/Serilog.Sinks.Console/LICENSE"
+                    Packages="Serilog.Sinks.Console"
+                    Source="https://raw.githubusercontent.com/serilog/serilog-sinks-console/b3cb1f042f5636161b831fa8816d70d865a5eec4/LICENSE"
+                    Sha256="b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1" />
+    <PackageLicence Include="packages/Serilog.Sinks.File/LICENSE"
+                    Packages="Serilog.Sinks.File"
+                    Source="https://raw.githubusercontent.com/serilog/serilog-sinks-file/23c732a8658a0df2a5434fe69b0011800b14f0da/LICENSE"
+                    Sha256="b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1" />
+    <PackageLicence Include="packages/System.CommandLine/LICENSE.md"
+                    Packages="System.CommandLine"
+                    Source="https://raw.githubusercontent.com/dotnet/dotnet/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/command-line-api/LICENSE.md"
+                    Sha256="58fd5ebf25d75b5bb5f4cd407a9fef3befd3641e1af90a1d0716618e6430fc19" />
+    <PackageLicence Include="packages/Tmds.DBus.Protocol/COPYING"
+                    Packages="Tmds.DBus.Protocol"
+                    Source="https://raw.githubusercontent.com/tmds/Tmds.DBus/8cb04f66c330b64244e996ff68f685f27f7381a0/COPYING"
+                    Sha256="aca3b49277abcc7886ccb2f115603a9f5b15fc3f96019a10c00f2974098b210c" />
+    <!-- The package links to a page that is gone. The file is the licence as it stood there, cut out of the archived page. -->
+    <PackageLicence Include="packages/XmpCore/LICENSE.html"
+                    Packages="XmpCore"
+                    Source="https://web.archive.org/web/20160116104103id_/http://www.adobe.com/devnet/xmp/library/eula-xmp-library-java.html"
+                    Sha256="0f995e23825b96db50b88882cd4b7ea8063895fe6066801925a3a736de12e664" />
+  </ItemGroup>
+
+</Project>

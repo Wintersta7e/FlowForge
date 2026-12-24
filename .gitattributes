@@ -1,1 +1,4 @@
 *.sh text eol=lf
+
+# Licence texts stay byte for byte what their authors published.
+licenses/** -text

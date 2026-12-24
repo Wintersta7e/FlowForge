@@ -23,4 +23,6 @@
     <PackageReference Include="System.CommandLine" Version="3.0.0" />
   </ItemGroup>
 
+  <Import Project="..\..\build\Licences.targets" />
+
 </Project>
