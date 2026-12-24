@@ -17,8 +17,8 @@ Turns one folder of photos into three: unchanged copies, a web size (fits in 204
 - In the command line, start it from the folder that holds your `input` folder. The results go to `output/full`, `output/web` and `output/thumbs`. `--output` changes only the first of the three; to change the others, edit the file or open it in the app.
 
 ### photo-import-by-date.ffpipe
-Extracts EXIF date from photos and renames them with the date prefix.
-- **Nodes:** Folder Input → Metadata Extract → Rename (Pattern) → Folder Output
+Files photos into a folder for each month, with the date taken in front of each name. A photo without a date taken uses the day its file was last changed.
+- **Nodes:** Folder Input → Rename (Pattern) → Folder Output
 - **Filter:** `*.jpg;*.jpeg;*.png;*.heic`
 
 ### batch-sequential-rename.ffpipe
@@ -26,8 +26,8 @@ Renames all files with sequential numbering (001, 002, ...).
 - **Nodes:** Folder Input → Rename (Pattern) → Folder Output
 
 ### image-web-export.ffpipe
-Resizes images to max 1920px wide and converts to WebP format.
-- **Nodes:** Folder Input → Image Resize → Image Convert → Folder Output
+Resizes images to max 1920px wide and converts to WebP format. Its step Remove Metadata takes out the location and camera data stored in the photo, and author and copyright with them.
+- **Nodes:** Folder Input → Image Resize → Image Convert → Remove Metadata → Folder Output
 - **Filter:** `*.jpg;*.jpeg;*.png`
 
 ### bulk-image-compress.ffpipe

@@ -19,32 +19,22 @@
       }
     },
     {
-      "id": "17fdc157-909b-47d4-ae25-88e9414606d2",
-      "typeKey": "MetadataExtract",
+      "id": "38f31dd9-abc3-43c2-b85b-9223d1f0256d",
+      "typeKey": "RenamePattern",
       "position": {
         "x": 350,
         "y": 200
       },
       "config": {
-        "keys": ["EXIF:DateTaken"]
-      }
-    },
-    {
-      "id": "38f31dd9-abc3-43c2-b85b-9223d1f0256d",
-      "typeKey": "RenamePattern",
-      "position": {
-        "x": 600,
-        "y": 200
-      },
-      "config": {
-        "pattern": "{meta:EXIF:DateTaken}_{name}{ext}"
+        "pattern": "{taken:yyyy/MM}/{taken:yyyy-MM-dd_HH-mm-ss}_{name}{ext}",
+        "dateTakenFallback": "modified"
       }
     },
     {
       "id": "576c9bcf-076d-4666-8fe8-b8f72e2dfa49",
       "typeKey": "FolderOutput",
       "position": {
-        "x": 850,
+        "x": 600,
         "y": 200
       },
       "config": {
@@ -56,12 +46,6 @@
   "connections": [
     {
       "fromNode": "8b791bec-0b8a-4240-aaf0-6ab903da0711",
-      "fromPin": "out",
-      "toNode": "17fdc157-909b-47d4-ae25-88e9414606d2",
-      "toPin": "in"
-    },
-    {
-      "fromNode": "17fdc157-909b-47d4-ae25-88e9414606d2",
       "fromPin": "out",
       "toNode": "38f31dd9-abc3-43c2-b85b-9223d1f0256d",
       "toPin": "in"

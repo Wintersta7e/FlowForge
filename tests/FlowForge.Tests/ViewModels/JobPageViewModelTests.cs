@@ -133,7 +133,7 @@ public sealed class JobPageViewModelTests
         EditOnCanvas(vm, vm.Editor.Nodes.Single(IsType("ImageResize")), "width", 640);
 
         Question(vm, "Width").Text.Should().Be("640");
-        vm.JobPage.WrittenFolders.Single().What.Should().Be("at most 640 px wide, converted to webp");
+        vm.JobPage.WrittenFolders.Single().What.Should().Be("at most 640 px wide, converted to webp, without the location and camera data stored in the photo");
     }
 
     [AvaloniaFact]

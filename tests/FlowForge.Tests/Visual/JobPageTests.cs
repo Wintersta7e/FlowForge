@@ -31,7 +31,7 @@ public sealed class JobPageTests
     {
         { Versions, [Path.Combine("full", "holiday.jpg"), Path.Combine("full", "scan.png"), Path.Combine("thumbs", "holiday.jpg"), Path.Combine("thumbs", "scan.png"), Path.Combine("web", "holiday.jpg"), Path.Combine("web", "scan.png")] },
         { "image-web-export", ["holiday.webp", "scan.webp"] },
-        { "photo-import-by-date", ["2026_05_01 10_20_30_dated.jpg"] },
+        { "photo-import-by-date", [Path.Combine("2026", "05", "2026-05-01_10-20-30_dated.jpg")] },
         { "batch-sequential-rename", ["001.jpg", "002.txt", "003.png"] },
     };
 
@@ -154,6 +154,36 @@ public sealed class JobPageTests
         session.Click(session.ById<Button>("BackToPage"));
         session.RenderUntil(() => Box(session, "To").IsEffectivelyVisible, "the page again");
         vm.IsPageOpen.Should().BeTrue();
+    }
+
+    // The box of a list explains nothing by itself, so the words below it are part of the question.
+    [AvaloniaTheory]
+    [InlineData("photo-import-by-date", VisualFrames.JobPagePhotoImport, 1400, 900)]
+    [InlineData("photo-import-by-date", VisualFrames.MinJobPagePhotoImport, 900, 560)]
+    [InlineData("image-web-export", VisualFrames.JobPageWebExport, 1400, 900)]
+    public void Photo_pages_show_every_question_with_its_help(string templateId, string frameId, int width, int height)
+    {
+        using var session = VisualSession.Open(_output, new Size(width, height));
+        OpenPage(session, templateId);
+        string root = Path.GetPathRoot(Path.GetFullPath("photos"))!;
+        Type(session, "From", Path.Combine(root, "Photos", "Norway 2026"));
+        Type(session, "To", Path.Combine(root, "Photos", "Norway 2026 export"));
+        session.Window.FocusManager!.ClearFocus();
+        session.Pump();
+
+        foreach (PageQuestionViewModel question in session.ViewModel.JobPage.Questions.Where(question => question.Help is not null))
+        {
+            TextBlock help = session.Window.GetVisualDescendants().OfType<TextBlock>()
+                .Single(text => text.IsEffectivelyVisible && string.Equals(text.Text, question.Help, StringComparison.Ordinal));
+            help.Bounds.Height.Should().BePositive(question.Label);
+            if (question.IsChoice)
+            {
+                question.Options.Should().OnlyContain(option => question.Help!.Contains(option + ":", StringComparison.Ordinal), "{0} explains each choice", question.Label);
+            }
+        }
+
+        using WriteableBitmap frame = session.Capture(frameId);
+        frame.PixelSize.Should().Be(new PixelSize(width, height));
     }
 
     [AvaloniaFact]

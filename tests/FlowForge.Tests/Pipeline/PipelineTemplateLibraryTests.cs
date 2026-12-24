@@ -57,9 +57,9 @@ public class PipelineTemplateLibraryTests
 
     [Theory]
     [InlineData("photo-versions", 7)]
-    [InlineData("photo-import-by-date", 4)]
+    [InlineData("photo-import-by-date", 3)]
     [InlineData("batch-sequential-rename", 3)]
-    [InlineData("image-web-export", 4)]
+    [InlineData("image-web-export", 5)]
     [InlineData("bulk-image-compress", 3)]
     public void Template_has_expected_node_count(string templateId, int expectedCount)
     {
@@ -69,9 +69,9 @@ public class PipelineTemplateLibraryTests
     }
 
     [Theory]
-    [InlineData("photo-import-by-date", 3)]
+    [InlineData("photo-import-by-date", 2)]
     [InlineData("batch-sequential-rename", 2)]
-    [InlineData("image-web-export", 3)]
+    [InlineData("image-web-export", 4)]
     [InlineData("bulk-image-compress", 2)]
     public void Connections_are_linear(string templateId, int expectedConnections)
     {
@@ -112,9 +112,9 @@ public class PipelineTemplateLibraryTests
     }
 
     [Theory]
-    [InlineData("photo-import-by-date", new[] { "FolderInput", "MetadataExtract", "RenamePattern", "FolderOutput" })]
+    [InlineData("photo-import-by-date", new[] { "FolderInput", "RenamePattern", "FolderOutput" })]
     [InlineData("batch-sequential-rename", new[] { "FolderInput", "RenamePattern", "FolderOutput" })]
-    [InlineData("image-web-export", new[] { "FolderInput", "ImageResize", "ImageConvert", "FolderOutput" })]
+    [InlineData("image-web-export", new[] { "FolderInput", "ImageResize", "ImageConvert", "MetadataRemove", "FolderOutput" })]
     [InlineData("bulk-image-compress", new[] { "FolderInput", "ImageCompress", "FolderOutput" })]
     public void Template_nodes_have_expected_type_keys(string templateId, string[] expectedTypeKeys)
     {

@@ -115,6 +115,10 @@ internal static class VisualFrames
 
     public const string JobPage = "job-page";
 
+    public const string JobPagePhotoImport = "job-page-photo-import";
+
+    public const string JobPageWebExport = "job-page-web-export";
+
     public const string JobPageResults = "job-page-results";
 
     public const string JobPageRefused = "job-page-refused";
@@ -122,6 +126,8 @@ internal static class VisualFrames
     public const string JobPageSteps = "job-page-steps";
 
     public const string MinJobPage = "w-min-job-page";
+
+    public const string MinJobPagePhotoImport = "w-min-job-page-photo-import";
 
     public const string MinJobPageResults = "w-min-job-page-results";
 

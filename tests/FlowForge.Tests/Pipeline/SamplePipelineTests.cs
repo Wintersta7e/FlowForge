@@ -57,7 +57,7 @@ public partial class SamplePipelineTests
             {
                 loaded.Nodes[i].TypeKey.Should().Be(graph.Nodes[i].TypeKey,
                     $"node at index {i} should preserve TypeKey after round-trip");
-                loaded.Nodes[i].Config.Should().NotBeEmpty(
+                loaded.Nodes[i].Config.Keys.Should().BeEquivalentTo(graph.Nodes[i].Config.Keys,
                     $"node at index {i} ({graph.Nodes[i].TypeKey}) should preserve Config after round-trip");
             }
         }
