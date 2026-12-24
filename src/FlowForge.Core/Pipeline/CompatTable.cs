@@ -78,6 +78,17 @@ internal static class CompatTable
 
     private const string FoldersInNamesMessage = "\"/\" now makes folders. Older versions left the folders out.";
 
+    private const string PatternRefusedMessage =
+        "The pattern has a part this step does not know, such as {dat} or YYYY in a date, or a character Windows does not allow. "
+        + "Older versions wrote it into the name or left it out; now the run stops until you correct it.";
+
+    private const string PatternCleanedMessage = "Characters Windows does not allow, such as \":\", are now written as \"_\".";
+
+    private const string OneLetterDateMessage =
+        "A date written with one letter, such as {date:d}, is now that number alone. Older versions wrote a whole date or time there.";
+
+    private const string PictureDatesMessage = "Pictures now keep the date of the original file. Older versions gave them the time of the run.";
+
     private const string KeptFoldersMessage =
         "\"Preserve Folder Structure\" now works without a base folder, so files go into their folders.";
 
@@ -131,8 +142,12 @@ internal static class CompatTable
         new("compress-format-invalid", "1.0", "ImageCompress", null, IsCompressFormatThatFailed, CompressFormatMessage),
         new("convert-format-unsupported", "1.0", "ImageConvert", null, config => HasValue(config, "format", "bmp"), ConvertBmpMessage),
         new("filter-reads-sizes-and-dates", "1.0", "Filter", null, FilterNode.ReadsDifferentlyThanText, FilterReadsMessage),
-        new("pattern-makes-folders", "1.0", "RenamePattern", null, config => SettingValue.Of(config, "pattern") is { } pattern && RenamePatternNode.HasFolders(pattern), FoldersInNamesMessage),
+        new("pattern-makes-folders", "1.0", "RenamePattern", null, config => HasPattern(config, RenamePatternNode.HasFolders), FoldersInNamesMessage),
         new("pattern-makes-folders", "1.0", "RenameRegex", null, RenameRegexNode.HasTypedFolders, FoldersInNamesMessage),
+        new("pattern-part-refused", "1.0", "RenamePattern", null, config => HasPattern(config, RenamePatternNode.RefusesWhatRan), PatternRefusedMessage),
+        new("pattern-characters-replaced", "1.0", "RenamePattern", null, config => HasPattern(config, RenamePatternNode.CleansValues), PatternCleanedMessage),
+        new("pattern-one-letter-date", "1.0", "RenamePattern", null, config => HasPattern(config, RenamePatternNode.HasOneLetterDate), OneLetterDateMessage),
+        new("picture-dates-kept", "1.0", null, HasImageStep, null, PictureDatesMessage),
         new("structure-kept-without-base", "1.0", "FolderOutput", null, KeepsFoldersWithoutBase, KeptFoldersMessage),
         new("results-left-out", "1.0", null, ReadsAnOutputFolder, null, ResultsLeftOutMessage),
         new("graph-runs-along-connections", "1.0", null, RunsDifferentlyAlongConnections, null, RoutingMessage),
@@ -277,6 +292,9 @@ internal static class CompatTable
             _ => false,
         });
     }
+
+    private static bool HasPattern(IDictionary<string, JsonElement> config, Func<string, bool> applies) =>
+        SettingValue.Of(config, "pattern") is { } pattern && applies(pattern);
 
     private static bool KeepsFoldersWithoutBase(IDictionary<string, JsonElement> config) =>
         config.TryGetValue("preserveStructure", out JsonElement keeps) && keeps.ValueKind == JsonValueKind.True && !HasText(config, "sourceBasePath");

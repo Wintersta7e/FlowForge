@@ -75,16 +75,16 @@ public class SortNode : ITransformNode, IBufferedTransformNode
                 "filename" => SortByKey(_buffer, j => j.FileName, descending, StringComparer.OrdinalIgnoreCase),
                 "extension" => SortByKey(_buffer, j => j.Extension, descending, StringComparer.OrdinalIgnoreCase),
                 "size" => SortByKey(_buffer, j => GetFileSize(j.ContentPath), descending, Comparer<long>.Default),
-                "createdat" => SortByKey(_buffer, j => GetFileCreatedAt(j.ContentPath), descending, Comparer<DateTime>.Default),
-                "modifiedat" => SortByKey(_buffer, j => GetFileModifiedAt(j.ContentPath), descending, Comparer<DateTime>.Default),
+                "createdat" => SortByKey(_buffer, j => DateOf(j, OriginalDates.CreatedUtc(j)), descending, Comparer<DateTime>.Default),
+                "modifiedat" => SortByKey(_buffer, j => DateOf(j, OriginalDates.ModifiedUtc(j)), descending, Comparer<DateTime>.Default),
                 _ => throw new InvalidOperationException($"Unknown sort field: '{_field}'")
             };
 
-            // In a dry run a marked job's size and dates are not the real run's, and an unresolved one's name may not be
-            // either, so neither is the order, which feeds counters and name clashes downstream.
-            bool byName = _field.ToLowerInvariant() is "filename" or "extension";
+            // In a dry run a marked job's size is not the real run's, and an unresolved one's name may not be either, so
+            // neither is the order, which feeds counters and name clashes downstream. Dates are those of the original.
+            bool bySize = _field.Equals("size", StringComparison.OrdinalIgnoreCase);
             bool orderUnresolved = context.DryRun
-                && result.Exists(j => byName ? j.PreviewMarker == PreviewMarker.Unresolved : j.PreviewMarker is not null);
+                && result.Exists(j => bySize ? j.PreviewMarker is not null : j.PreviewMarker == PreviewMarker.Unresolved);
             foreach (FileJob job in result)
             {
                 job.NodeLog.Add($"Sort: ordered by {_field} {_direction}");
@@ -159,25 +159,13 @@ public class SortNode : ITransformNode, IBufferedTransformNode
         return new FileInfo(path).Length;
     }
 
-    private DateTime GetFileCreatedAt(string path)
+    private DateTime DateOf(FileJob job, DateTime? date)
     {
-        if (!File.Exists(path))
+        if (date is null)
         {
-            _logger.LogWarning("Sort: file not found at '{FilePath}', using default date", path);
-            return DateTime.MinValue;
+            _logger.LogWarning("Sort: file not found at '{FilePath}', using default date", job.OriginalPath);
         }
 
-        return File.GetCreationTimeUtc(path);
-    }
-
-    private DateTime GetFileModifiedAt(string path)
-    {
-        if (!File.Exists(path))
-        {
-            _logger.LogWarning("Sort: file not found at '{FilePath}', using default date", path);
-            return DateTime.MinValue;
-        }
-
-        return File.GetLastWriteTimeUtc(path);
+        return date ?? DateTime.MinValue;
     }
 }

@@ -31,7 +31,7 @@ public sealed class JobPageTests
     {
         { Versions, [Path.Combine("full", "holiday.jpg"), Path.Combine("full", "scan.png"), Path.Combine("thumbs", "holiday.jpg"), Path.Combine("thumbs", "scan.png"), Path.Combine("web", "holiday.jpg"), Path.Combine("web", "scan.png")] },
         { "image-web-export", ["holiday.webp", "scan.webp"] },
-        { "photo-import-by-date", [Path.GetInvalidFileNameChars().Contains(':') ? "2026_05_01 10_20_30_dated.jpg" : "2026:05:01 10:20:30_dated.jpg"] },
+        { "photo-import-by-date", ["2026_05_01 10_20_30_dated.jpg"] },
         { "batch-sequential-rename", ["001.jpg", "002.txt", "003.png"] },
     };
 

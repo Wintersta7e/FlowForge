@@ -1,3 +1,6 @@
+using System.Buffers;
+using System.Globalization;
+
 namespace FlowForge.Core.Nodes.Base;
 
 /// <summary>
@@ -9,6 +12,9 @@ public static class NameRules
     private static readonly HashSet<string> Reserved = new(
         ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", .. Enumerable.Range(1, 9).SelectMany(n => new[] { $"COM{n}", $"LPT{n}" })],
         StringComparer.OrdinalIgnoreCase);
+
+    // What Windows refuses in a name besides separators and control characters.
+    private static readonly SearchValues<char> Forbidden = SearchValues.Create("<>:\"|?*");
 
     /// <summary>
     /// The path of a file renamed from <paramref name="oldName"/> to <paramref name="newName"/> in
@@ -28,8 +34,90 @@ public static class NameRules
         return path;
     }
 
-    /// <summary>Text from outside the typed pattern, in which a slash is part of the value and never starts a folder.</summary>
-    public static string WithoutSeparators(string value) => value.Replace('/', '_').Replace('\\', '_');
+    /// <summary>
+    /// Text from outside the typed pattern, with <c>_</c> for each character Windows does not take in a name. A slash is
+    /// part of the value and never starts a folder.
+    /// </summary>
+    public static string CleanValue(string value) =>
+        string.Create(value.Length, value, (name, text) =>
+        {
+            for (int i = 0; i < text.Length; i++)
+            {
+                name[i] = text[i] is '/' or '\\' or < ' ' || Forbidden.Contains(text[i]) ? '_' : text[i];
+            }
+        });
+
+    /// <summary>What is wrong with the characters of text a user typed into a name, in one sentence; null when nothing is.</summary>
+    public static string? CheckCharacters(string typed)
+    {
+        if (typed.AsSpan().IndexOfAny(Forbidden) is >= 0 and int at)
+        {
+            return $"A name cannot contain \"{typed[at]}\". Windows does not allow < > : \" | ? *.";
+        }
+
+        return typed.Any(c => c < ' ') ? "A name cannot contain a tab, a line break or another control character." : null;
+    }
+
+    /// <summary>
+    /// What is wrong with a date format, in one sentence; null when nothing is. .NET writes any letter it does not know
+    /// into the date, and minutes where months were meant, so both are refused.
+    /// </summary>
+    public static string? CheckDateFormat(string format)
+    {
+        string unreadable = $"\"{format}\" is not a way to write a date. Write it like yyyy-MM-dd.";
+        string? minutes = null;
+        bool hasHour = false;
+        bool hasPart = false;
+        for (int i = 0; i < format.Length; i++)
+        {
+            char letter = format[i];
+            if (letter is '\'' or '"')
+            {
+                i = format.IndexOf(letter, i + 1);
+                if (i < 0)
+                {
+                    return unreadable;
+                }
+            }
+            else if (char.IsLetter(letter))
+            {
+                int start = i;
+                while (i + 1 < format.Length && format[i + 1] == letter)
+                {
+                    i++;
+                }
+
+                string part = format[start..(i + 1)];
+                bool separatesTime = part is "T" && i + 1 < format.Length && format[i + 1] is 'H' or 'h';
+                if (!separatesTime && !"yMdHhmsft".Contains(letter, StringComparison.Ordinal))
+                {
+                    return $"\"{part}\" is not part of a date. Use yyyy for the year, MM for the month and dd for the day.";
+                }
+
+                hasPart |= !separatesTime;
+                hasHour |= letter is 'H' or 'h';
+                minutes ??= letter is 'm' ? part : null;
+            }
+        }
+
+        if (minutes is not null && !hasHour)
+        {
+            return $"\"{minutes}\" means minutes. Use MM for the month.";
+        }
+
+        try
+        {
+            return hasPart && DateText(DateTime.UnixEpoch, WithSeparator(format, '/')).Length > 0 ? null : unreadable;
+        }
+        catch (FormatException)
+        {
+            return unreadable;
+        }
+    }
+
+    /// <summary>A date in the user's format, not cleaned yet. One letter means that part alone, not one of .NET's ready-made formats.</summary>
+    public static string DateText(DateTime date, string format) =>
+        date.ToString(format.Length == 1 ? $"%{format}" : format, CultureInfo.InvariantCulture);
 
     /// <summary>Whether text a user typed holds a separator, which <c>/</c> and <c>\</c> are on every system.</summary>
     public static bool HasSeparator(string typed) => typed.AsSpan().ContainsAny('/', '\\');

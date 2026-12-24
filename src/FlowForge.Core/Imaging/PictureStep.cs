@@ -1,5 +1,6 @@
 using FlowForge.Core.Execution;
 using FlowForge.Core.Models;
+using FlowForge.Core.Nodes.Base;
 using Microsoft.Extensions.Logging;
 
 namespace FlowForge.Core.Imaging;
@@ -60,6 +61,7 @@ internal sealed class PictureStep
         try
         {
             await File.WriteAllBytesAsync(staged, picture, ct).ConfigureAwait(false);
+            OriginalDates.GiveTo(staged, job);
             context.SetContent(job, staged);
             referenced = true;
             ImageEngine.Watcher?.Invoke(PictureMoment.Staged);

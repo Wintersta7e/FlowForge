@@ -16,8 +16,10 @@ public class RenamePatternNode : ITransformNode
     // A typed separator while a date or number is written; a character no format gives a meaning to.
     private const char TypedSeparator = '\uE000';
 
-    // What a dry run calls a folder that is named after data it does not read.
-    private const string UnknownFolder = "unknown";
+    // What a dry run calls a folder or file that is named after data it does not read.
+    private const string UnknownName = "unknown";
+
+    private const string KnownParts = "{name}, {ext}, {counter}, {modified}, {parent}, {date} and {meta:KEY}";
 
     private readonly ILogger<RenamePatternNode> _logger;
 
@@ -33,7 +35,7 @@ public class RenamePatternNode : ITransformNode
 
     public static IReadOnlyList<ConfigField> ConfigSchema { get; } = new[]
     {
-        new ConfigField("pattern", ConfigFieldType.String, Label: "Rename Pattern", Required: true, Placeholder: "{name}_{counter:000}{ext}", Description: "Tokens: {name}, {ext}, {counter:000}, {date:yyyy-MM-dd}, {meta:KEY}. A / starts a folder."),
+        new ConfigField("pattern", ConfigFieldType.String, Label: "Rename Pattern", Required: true, Placeholder: "{name}_{counter:000}{ext}", Description: "{name}, {ext}, {counter:000}, {modified:yyyy-MM-dd}, {parent}, {date:yyyy-MM-dd} (today), {meta:KEY}. A / starts a folder."),
         new ConfigField("startIndex", ConfigFieldType.Int, Label: "Counter Start", DefaultValue: "1", Description: "Starting number for {counter} token"),
     };
 
@@ -46,9 +48,11 @@ public class RenamePatternNode : ITransformNode
     private bool _numbersUnresolved;
 
     private static readonly Regex TokenRegex = new(
-        @"\{(?<token>name|ext|counter|date|meta)(?::(?<format>[^}]+))?\}",
+        @"\{(?:(?<token>name|ext|parent)|(?<token>counter|date|modified)(?::(?<format>[^}]+))?|(?<token>meta):(?<format>[^}]+))\}",
         RegexOptions.Compiled | RegexOptions.ExplicitCapture,
         TimeSpan.FromSeconds(5));
+
+    private static readonly Regex InBraces = new(@"\{[^{}]*\}", RegexOptions.Compiled, TimeSpan.FromSeconds(5));
 
     public void Configure(IDictionary<string, JsonElement> config)
     {
@@ -82,31 +86,81 @@ public class RenamePatternNode : ITransformNode
 
         _logger.LogDebug("RenamePattern: configured with Pattern={Pattern}, StartIndex={StartIndex}", _pattern, _startIndex);
 
-        // Validate date format tokens eagerly so bad patterns fail at configure time
-        MatchCollection tokens = TokenRegex.Matches(_pattern);
-        _numbersFiles = tokens.Any(m => string.Equals(m.Groups["token"].Value, "counter", StringComparison.Ordinal));
-        foreach (Match m in tokens)
-        {
-            if (string.Equals(m.Groups["token"].Value, "date", StringComparison.Ordinal) && !string.IsNullOrEmpty(m.Groups["format"].Value))
-            {
-                try
-                {
-                    DateTime.Today.ToString(m.Groups["format"].Value, CultureInfo.InvariantCulture);
-                }
-                catch (FormatException ex)
-                {
-                    throw new NodeConfigurationException(
-                        $"Rename (Pattern): invalid date format '{m.Groups["format"].Value}': {ex.Message}", ex);
-                }
-            }
-        }
+        _numbersFiles = TokenRegex.Matches(_pattern).Any(m => m.Groups["token"].Value is "counter");
     }
 
     /// <summary>Whether a pattern, as the user typed it, puts files into folders.</summary>
     internal static bool HasFolders(string pattern) => Outline(pattern).Contains('/', StringComparison.Ordinal);
 
-    /// <summary>What is wrong with the folders in a pattern, in one sentence; null when nothing is.</summary>
-    public static string? WhyRefused(string pattern)
+    /// <summary>Whether a pattern that is refused now ran before, with the refused part written into the name or left out.</summary>
+    internal static bool RefusesWhatRan(string pattern) =>
+        WhyPartRefused(pattern) is not null && Regex.Matches(pattern, @"\{(?<token>counter|date):(?<format>[^}]+)\}", RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(5))
+            .All(match => Text(match, format => DateTime.UnixEpoch.ToString(format, CultureInfo.InvariantCulture)) is not null);
+
+    /// <summary>Whether a pattern fills in text that can hold a character Windows does not take in a name, which is now written as <c>_</c>.</summary>
+    internal static bool CleansValues(string pattern) =>
+        WhyPartRefused(pattern) is null && TokenRegex.Matches(pattern).Any(match => match.Groups["token"].Value is "meta"
+            ? !match.Groups["format"].Value.StartsWith("File:", StringComparison.OrdinalIgnoreCase)
+            : match.Groups["format"].Value is { Length: > 0 } && Text(match, format => NameRules.DateText(DateTime.UnixEpoch, format)) is { } text && NameRules.CheckCharacters(text) is not null);
+
+    /// <summary>Whether a date in the pattern is one letter, which .NET takes for a whole date or time of its own form.</summary>
+    internal static bool HasOneLetterDate(string pattern) =>
+        WhyPartRefused(pattern) is null && TokenRegex.Matches(pattern).Any(match => match.Groups["token"].Value is "date" && match.Groups["format"].Value is "y" or "M" or "d" or "f" or "s" or "t");
+
+    /// <summary>What is wrong with a pattern, in one sentence; null when nothing is.</summary>
+    public static string? WhyRefused(string pattern) => WhyPartRefused(pattern) ?? WhyFoldersRefused(pattern);
+
+    /// <summary>What a date or number format makes of an example, with its separators as text; null when .NET cannot read it.</summary>
+    private static string? Text(Match token, Func<string, string> writeDate, int number = 1)
+    {
+        string format = token.Groups["format"].Value;
+        try
+        {
+            return token.Groups["token"].Value is "counter" ? number.ToString(format, CultureInfo.InvariantCulture) : writeDate(format);
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The first name part, format or character in a pattern that no name can be made of, in one sentence.</summary>
+    private static string? WhyPartRefused(string pattern)
+    {
+        var typed = new List<string>();
+        OnTypedText(
+            pattern,
+            text =>
+            {
+                typed.Add(text);
+                return text;
+            },
+            format => format);
+        if (typed.Select(text => InBraces.Match(text)).FirstOrDefault(match => match.Success) is { } unknown)
+        {
+            return $"There is no {unknown.Value}. You can use {KnownParts}.";
+        }
+
+        if (typed.Exists(text => text.AsSpan().ContainsAny('{', '}')))
+        {
+            return "The { and } in the pattern do not fit together. Write each name part like {name}.";
+        }
+
+        return TokenRegex.Matches(pattern).Select(WhyFormatRefused).FirstOrDefault(reason => reason is not null)
+            ?? typed.Select(NameRules.CheckCharacters).FirstOrDefault(reason => reason is not null);
+    }
+
+    private static string? WhyFormatRefused(Match token) => (token.Groups["token"].Value, token.Groups["format"].Value) switch
+    {
+        ("date" or "modified", { Length: > 0 } format) => NameRules.CheckDateFormat(format),
+
+        // A format without a digit gives every file the same name.
+        ("counter", { Length: > 0 } format) when Text(token, _ => string.Empty) is not { } one || string.Equals(one, Text(token, _ => string.Empty, number: 2), StringComparison.Ordinal) =>
+            $"\"{format}\" is not a way to write a number. Write one 0 for each digit, such as {{counter:000}}.",
+        _ => null,
+    };
+
+    private static string? WhyFoldersRefused(string pattern)
     {
         string outline = Outline(pattern);
         if (outline.StartsWith('/'))
@@ -159,6 +213,7 @@ public class RenamePatternNode : ITransformNode
         ct.ThrowIfCancellationRequested();
 
         string oldName = job.FileName;
+        string originalFolder = Path.GetFileName(Path.GetDirectoryName(job.OriginalPath)) ?? string.Empty;
         string directory = job.DirectoryName;
         string nameWithoutExt = Path.GetFileNameWithoutExtension(job.CurrentPath);
         string extension = Path.GetExtension(job.CurrentPath);
@@ -178,7 +233,9 @@ public class RenamePatternNode : ITransformNode
                 "counter" => string.IsNullOrEmpty(format)
                     ? currentCounter.ToString(CultureInfo.InvariantCulture)
                     : Formatted(currentCounter.ToString(format, CultureInfo.InvariantCulture)),
-                "date" => ResolveDateToken(format),
+                "date" => DateValue(DateTime.Today, format),
+                "modified" => DateValue(ModifiedOf(job), format),
+                "parent" => originalFolder,
                 "meta" => ResolveMetaToken(job, format, context, ref unknownData),
                 _ => match.Value
             };
@@ -189,12 +246,7 @@ public class RenamePatternNode : ITransformNode
             MarkNumber(job, context);
         }
 
-        if (unknownData)
-        {
-            string[] parts = newName.Split(Path.DirectorySeparatorChar);
-            newName = string.Join(Path.DirectorySeparatorChar, parts.Select((part, i) => i < parts.Length - 1 && NameRules.Trimmed(part).Length == 0 ? UnknownFolder : part));
-        }
-
+        newName = CheckNotEmpty(job, newName, unknownData);
         string newPath = NameRules.Check(directory, oldName, newName);
 
         // The rename is logical: only the name changes; the output resolves name clashes.
@@ -204,6 +256,35 @@ public class RenamePatternNode : ITransformNode
         IEnumerable<FileJob> result = new[] { job };
         return Task.FromResult(result);
     }
+
+    /// <summary>
+    /// A name that is only an ending, such as <c>.jpg</c>, lost what told the file from others, unless the original has no
+    /// more either. In a dry run that did not read the data for the name, such a name or an empty folder is a guess.
+    /// </summary>
+    private static string CheckNotEmpty(FileJob job, string newName, bool unknownData)
+    {
+        string[] parts = newName.Split(Path.DirectorySeparatorChar);
+        string last = NameRules.Trimmed(parts[^1]);
+        bool onlyEnding = last.Length > 0 && IsOnlyEnding(last) && !IsOnlyEnding(Path.GetFileName(job.OriginalPath));
+        if (!unknownData)
+        {
+            return onlyEnding ? throw new InvalidOperationException($"The new name is only an ending, \"{last.TrimStart()}\".") : newName;
+        }
+
+        for (int i = 0; i < parts.Length; i++)
+        {
+            bool isLast = i == parts.Length - 1;
+            if (NameRules.Trimmed(parts[i]).Length == 0 || (isLast && onlyEnding))
+            {
+                parts[i] = isLast ? UnknownName + last.TrimStart() : UnknownName;
+                job.MayFailAtRun = true;
+            }
+        }
+
+        return string.Join(Path.DirectorySeparatorChar, parts);
+    }
+
+    private static bool IsOnlyEnding(string name) => string.IsNullOrWhiteSpace(Path.GetFileNameWithoutExtension(name));
 
     /// <summary>
     /// A file gets its number from how many came before it, so one the real run may refuse, or may let through after
@@ -225,9 +306,9 @@ public class RenamePatternNode : ITransformNode
     /// </summary>
     private static string ResolveMetaToken(FileJob job, string format, RunContext context, ref bool unknown)
     {
-        if (!string.IsNullOrEmpty(format) && job.Metadata.TryGetValue(format, out string? metaValue))
+        if (job.Metadata.TryGetValue(format, out string? metaValue))
         {
-            return NameRules.WithoutSeparators(metaValue);
+            return NameRules.CleanValue(metaValue);
         }
 
         if (context.DryRun)
@@ -235,24 +316,20 @@ public class RenamePatternNode : ITransformNode
             job.PreviewMarker = PreviewMarker.Unresolved;
             unknown = true;
         }
+        else
+        {
+            job.NodeLog.Add($"RenamePattern: there is no value for {{meta:{format}}}; it was left out");
+        }
 
         return string.Empty;
     }
 
     /// <summary>A date or number as part of a name: only a separator the user typed starts a folder, not one the format brings.</summary>
-    private static string Formatted(string value) => NameRules.WithoutSeparators(value).Replace(TypedSeparator, Path.DirectorySeparatorChar);
+    private static string Formatted(string value) => NameRules.CleanValue(value).Replace(TypedSeparator, Path.DirectorySeparatorChar);
 
-    private static string ResolveDateToken(string? format)
-    {
-        try
-        {
-            return string.IsNullOrEmpty(format)
-                ? DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
-                : Formatted(DateTime.Today.ToString(format, CultureInfo.InvariantCulture));
-        }
-        catch (FormatException)
-        {
-            return DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        }
-    }
+    private static string DateValue(DateTime date, string format) => Formatted(NameRules.DateText(date, format.Length == 0 ? "yyyy-MM-dd" : format));
+
+    /// <summary>The day on the user's own calendar.</summary>
+    private static DateTime ModifiedOf(FileJob job) =>
+        OriginalDates.ModifiedUtc(job)?.ToLocalTime() ?? throw new FileNotFoundException($"'{job.OriginalPath}' is no longer there.", job.OriginalPath);
 }

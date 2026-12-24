@@ -19,7 +19,7 @@ public sealed class PageRefusalTests
 {
     private const string AnySize = "Write a size in pixels, from 1 to 32768.";
     private const string NewName = "Write the new name, for example {name}_{counter:000}{ext}.";
-    private const string DateInName = "The date in the new name cannot be read. Write it like {date:yyyy-MM-dd}.";
+    private const string DateInName = "\"%\" is not a way to write a date. Write it like yyyy-MM-dd.";
     private const string ReadFrom = "Choose the folder to read from.";
     private const string SaveTo = "Choose the folder to save to.";
 

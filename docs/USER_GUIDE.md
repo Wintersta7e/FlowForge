@@ -156,7 +156,7 @@ A `{meta:KEY}` token whose key the file does not carry expands to an empty strin
 <!-- node-fields:RenamePattern -->
 | Field | Label | Required | Default | Options | Example | Description |
 |---|---|---|---|---|---|---|
-| `pattern` | Rename Pattern | yes | — | — | `{name}_{counter:000}{ext}` | Tokens: {name}, {ext}, {counter:000}, {date:yyyy-MM-dd}, {meta:KEY}. A / starts a folder. |
+| `pattern` | Rename Pattern | yes | — | — | `{name}_{counter:000}{ext}` | {name}, {ext}, {counter:000}, {modified:yyyy-MM-dd}, {parent}, {date:yyyy-MM-dd} (today), {meta:KEY}. A / starts a folder. |
 | `startIndex` | Counter Start | no | `1` | — | — | Starting number for {counter} token |
 <!-- /node-fields -->
 

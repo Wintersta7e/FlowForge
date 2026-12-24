@@ -160,7 +160,7 @@ public class RenamePatternNodeTests
 
         Action act = () => node.Configure(MakeConfig("{date:J}_{name}{ext}"));
         act.Should().Throw<NodeConfigurationException>()
-            .WithMessage("*invalid date format*");
+            .WithMessage("*\"J\" is not part of a date.*");
     }
 
     [Fact]

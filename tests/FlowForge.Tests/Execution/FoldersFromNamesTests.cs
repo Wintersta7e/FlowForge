@@ -212,10 +212,10 @@ public class FoldersFromNamesTests
         string name = OperatingSystem.IsWindows() ? "a" : @"a\b";
         string input = await FilesAsync(dir, "in", (name + ".txt", "one"));
 
-        await RunBothAsync(dir, Chain(new { path = input }, "RenamePattern", new { pattern = "{date:d}/{counter:0'/'0}/{name}{ext}", startIndex = 12 }, new { path = Out(dir) }));
+        await RunBothAsync(dir, Chain(new { path = input }, "RenamePattern", new { pattern = "{date:yyyy':'MM}/{counter:0'/'0}/{name}{ext}", startIndex = 12 }, new { path = Out(dir) }));
 
-        string day = DateTime.Today.ToString("MM_dd_yyyy", CultureInfo.InvariantCulture);
-        Tree(Out(dir)).Should().Equal(Path.Combine(day, "1", "2", name + ".txt"));
+        string month = DateTime.Today.ToString("yyyy_MM", CultureInfo.InvariantCulture);
+        Tree(Out(dir)).Should().Equal(Path.Combine(month, "1", "2", name + ".txt"));
 
         FileJob job = new() { OriginalPath = Path.Combine(input, "p.jpg"), CurrentPath = Path.Combine(input, "p.jpg"), Metadata = { ["K"] = @"1/250\s" } };
         await NodeRegistry.CreateDefault(NullLoggerFactory.Instance).GetTransform(PipelineBuilder.Node("RenamePattern", new { pattern = "{meta:K}{ext}" })).TransformAsync(job, TestRunContext.Live());

@@ -299,6 +299,54 @@ public class PipelineCompatTests
         }
         """;
 
+    private const string PatternWithUnknownPartVersion1 = $$"""
+        {
+          "name": "Pattern with a misspelled part",
+          "version": "1.0",
+          "nodes": [
+            { "id": "{{InputId}}", "typeKey": "FolderInput", "config": { "path": "in" } },
+            { "id": "{{RenameId}}", "typeKey": "RenamePattern", "config": { "pattern": "{dat}_{name}{ext}" } },
+            { "id": "{{OutputId}}", "typeKey": "FolderOutput", "config": { "path": "out" } }
+          ],
+          "connections": [
+            { "fromNode": "{{InputId}}", "toNode": "{{RenameId}}" },
+            { "fromNode": "{{RenameId}}", "toNode": "{{OutputId}}" }
+          ]
+        }
+        """;
+
+    private const string PatternWithPhotoDateVersion1 = $$"""
+        {
+          "name": "Pattern with a value of the photo",
+          "version": "1.0",
+          "nodes": [
+            { "id": "{{InputId}}", "typeKey": "FolderInput", "config": { "path": "in" } },
+            { "id": "{{RenameId}}", "typeKey": "RenamePattern", "config": { "pattern": "{meta:EXIF:DateTaken}{ext}" } },
+            { "id": "{{OutputId}}", "typeKey": "FolderOutput", "config": { "path": "out" } }
+          ],
+          "connections": [
+            { "fromNode": "{{InputId}}", "toNode": "{{RenameId}}" },
+            { "fromNode": "{{RenameId}}", "toNode": "{{OutputId}}" }
+          ]
+        }
+        """;
+
+    private const string PatternWithOneLetterVersion1 = $$"""
+        {
+          "name": "Pattern with a date of one letter",
+          "version": "1.0",
+          "nodes": [
+            { "id": "{{InputId}}", "typeKey": "FolderInput", "config": { "path": "in" } },
+            { "id": "{{RenameId}}", "typeKey": "RenamePattern", "config": { "pattern": "{date:d}_{name}{ext}" } },
+            { "id": "{{OutputId}}", "typeKey": "FolderOutput", "config": { "path": "out" } }
+          ],
+          "connections": [
+            { "fromNode": "{{InputId}}", "toNode": "{{RenameId}}" },
+            { "fromNode": "{{RenameId}}", "toNode": "{{OutputId}}" }
+          ]
+        }
+        """;
+
     private const string RegexWithFolderVersion1 = $$"""
         {
           "name": "Replacement with a folder",
@@ -371,6 +419,10 @@ public class PipelineCompatTests
         ["filter-reads-sizes-and-dates|Filter"] = FilterBySizeWithUnitVersion1,
         ["pattern-makes-folders|RenamePattern"] = PatternWithFolderVersion1,
         ["pattern-makes-folders|RenameRegex"] = RegexWithFolderVersion1,
+        ["pattern-part-refused|RenamePattern"] = PatternWithUnknownPartVersion1,
+        ["pattern-characters-replaced|RenamePattern"] = PatternWithPhotoDateVersion1,
+        ["pattern-one-letter-date|RenamePattern"] = PatternWithOneLetterVersion1,
+        ["picture-dates-kept|graph"] = ResizeVersion1,
         ["structure-kept-without-base|FolderOutput"] = StructureWithoutBaseVersion1,
         ["results-left-out|graph"] = OutputBelowInputVersion1,
         ["graph-runs-along-connections|graph"] = UnconnectedRenameVersion1,
@@ -603,6 +655,33 @@ public class PipelineCompatTests
         graph.LoadNotices.Any(n => string.Equals(n.Code, "pattern-makes-folders", StringComparison.Ordinal)).Should().Be(expected);
     }
 
+    // A pattern that never ran, or runs as it did, gets none.
+    [Theory]
+    [InlineData("{name}_{counter:000}{date:yyyy-MM-dd}{ext}", null)]
+    [InlineData("{dat}{ext}", "pattern-part-refused")]
+    [InlineData("{name{ext}", "pattern-part-refused")]
+    [InlineData("{name:5}{ext}", "pattern-part-refused")]
+    [InlineData("{date:YYYY}{ext}", "pattern-part-refused")]
+    [InlineData("{date:yyyy-mm}{ext}", "pattern-part-refused")]
+    [InlineData("{counter:abc}{ext}", "pattern-part-refused")]
+    [InlineData("{name}:{ext}", "pattern-part-refused")]
+    [InlineData("{date:J}{ext}", null)]
+    [InlineData("{date:%}_{dat}{ext}", null)]
+    [InlineData("{counter:Q}{ext}", null)]
+    [InlineData("{meta:EXIF:CameraModel}{ext}", "pattern-characters-replaced")]
+    [InlineData("{date:yyyy HH:mm}{ext}", "pattern-characters-replaced")]
+    [InlineData("{counter:0':'0}{ext}", "pattern-characters-replaced")]
+    [InlineData("{meta:File:SizeBytes}{ext}", null)]
+    [InlineData("{date:M}{ext}", "pattern-one-letter-date")]
+    public async Task Version_1_0_pattern_yields_one_notice_only_when_it_ran_and_now_does_not_or_differently(string pattern, string? expected)
+    {
+        using var dir = new TempDirectory();
+
+        PipelineGraph graph = await LoadAsync(dir, PatternWithFolderVersion1.Replace("new/{name}{ext}", pattern, StringComparison.Ordinal));
+
+        graph.LoadNotices.Select(n => n.Code).Where(code => code.StartsWith("pattern-", StringComparison.Ordinal)).Should().Equal(expected is null ? [] : [expected]);
+    }
+
     [Theory]
     [InlineData("\"recursive\": true", "in/out", true)]
     [InlineData("\"recursive\": false", "in/out", false)]
@@ -623,7 +702,7 @@ public class PipelineCompatTests
     {
         using var dir = new TempDirectory();
 
-        (await LoadAsync(dir, RenameVersion1)).LoadNotices.Select(n => n.Code).Should().NotContain("image-input-refused").And.NotContain("jpeg-alpha-flattened").And.NotContain("image-unchanged-kept");
+        (await LoadAsync(dir, RenameVersion1)).LoadNotices.Select(n => n.Code).Should().NotContain("image-input-refused").And.NotContain("jpeg-alpha-flattened").And.NotContain("image-unchanged-kept").And.NotContain("picture-dates-kept");
     }
 
     // The window shows them to people who never saw the file from inside.
