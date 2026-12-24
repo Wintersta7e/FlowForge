@@ -19,24 +19,16 @@ internal sealed class StagingSpace
     /// </summary>
     private readonly Dictionary<Guid, (long Pictures, bool Unchanged)> _ahead = [];
 
-    private readonly IReadOnlyList<string> _replacedFolders;
-
-    /// <summary>Resolved: the files already counted as a copy kept aside, which every reader shares.</summary>
-    private readonly HashSet<string> _keptAside = new(StringComparer.Ordinal);
-
     /// <param name="order">Every node, each after the ones that feed it.</param>
     /// <param name="connections">The pipeline's connections.</param>
     /// <param name="imageSteps">The nodes that stage every file they change.</param>
     /// <param name="outputs">The pipeline's outputs.</param>
-    /// <param name="replacedFolders">Resolved: the folders whose existing files the outputs may replace.</param>
     public StagingSpace(
         IReadOnlyList<Guid> order,
         IReadOnlyList<Connection> connections,
         IReadOnlySet<Guid> imageSteps,
-        IReadOnlySet<Guid> outputs,
-        IReadOnlyList<string> replacedFolders)
+        IReadOnlySet<Guid> outputs)
     {
-        _replacedFolders = replacedFolders;
         ILookup<Guid, Guid> next = connections.ToLookup(c => c.FromNode, c => c.ToNode);
         foreach (Guid node in order.Reverse())
         {
@@ -121,26 +113,11 @@ internal sealed class StagingSpace
     }
 
     /// <summary>Counts one file a source found; one whose size is not known counts nothing.</summary>
-    public void Add(Guid source, string? resolvedPath, long? size)
+    public void Add(Guid source, long? size)
     {
-        if (size is not { } bytes)
+        if (size is { } bytes and <= PreDecodeChecks.MaxFileSizeBytes)
         {
-            return;
-        }
-
-        (long pictures, bool unchanged) = _ahead[source];
-        if (bytes <= PreDecodeChecks.MaxFileSizeBytes)
-        {
-            Needed += pictures * bytes;
-        }
-
-        // An input that another file replaces is copied aside for whoever still has to deliver it as it is.
-        if (unchanged
-            && resolvedPath is not null
-            && _replacedFolders.Any(folder => PathGuard.IsWithinResolvedDirectory(resolvedPath, folder))
-            && _keptAside.Add(resolvedPath))
-        {
-            Needed += bytes;
+            Needed += _ahead[source].Pictures * bytes;
         }
     }
 }

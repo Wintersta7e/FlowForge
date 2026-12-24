@@ -205,7 +205,7 @@ public class FolderOutputNode : IOutputNode
         RefuseMoveToMissingFolder();
         string destinationDir = Path.GetDirectoryName(claim.Path) ?? _path;
         Directory.CreateDirectory(destinationDir);
-        await DeliverAsync(job, claim, context.MovesOriginals, ct).ConfigureAwait(false);
+        await DeliverAsync(job, claim, context.OriginalsMayGo, ct).ConfigureAwait(false);
 
         // The run deletes a moved original only once every delivery of it is in place.
         if (MovesOriginals)

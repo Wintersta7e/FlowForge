@@ -23,14 +23,17 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
     /// </summary>
     private readonly Dictionary<string, List<Original>> _originals = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The files whose path could not be resolved.</summary>
+    private readonly List<Original> _unresolved = [];
+
     /// <summary>
     /// Starts the count of one discovered file. Its path is resolved and its size and write time are noted now, so a
     /// delete can later be refused when the path no longer names that file or the file changed.
     /// </summary>
     /// <param name="job">The file.</param>
     /// <param name="moveAhead">True when an output that moves files lies ahead of it, so a dry run says what becomes of it.</param>
-    /// <returns>The resolved path and the size as noted, each null when it could not be read.</returns>
-    public (string? Resolved, long? Size) AddOriginal(FileJob job, bool moveAhead = false)
+    /// <returns>The size as noted, null when it could not be read.</returns>
+    public long? AddOriginal(FileJob job, bool moveAhead = false)
     {
         string path = job.OriginalPath;
         string? resolved = PathGuard.TryResolvePath(path);
@@ -44,7 +47,7 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
             _discoveryOf[job.Id] = discovery;
         }
 
-        return (resolved, stamp?.Length);
+        return stamp?.Length;
     }
 
     /// <summary>Counts <paramref name="branch"/> as one more live branch beside <paramref name="job"/>.</summary>
@@ -101,6 +104,76 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
         }
     }
 
+    /// <summary>
+    /// The input at <paramref name="path"/>, by whatever path the run found it; null when no source found it. Where the
+    /// disk could not resolve an input's path, only its name is left to go by.
+    /// </summary>
+    public Original? OriginalNamed(string path)
+    {
+        string? resolved = PathGuard.TryResolvePath(path);
+        lock (_lock)
+        {
+            Original? found = resolved is not null && _originals.TryGetValue(resolved, out List<Original>? variants)
+                ? variants.Find(o => o.Discoveries.Exists(d => PathGuard.MayBeSameFile(d.Resolved!, path)))
+                : null;
+            return found ?? _unresolved.Find(o => o.Discoveries.Exists(d => string.Equals(Path.GetFullPath(d.Path), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase)));
+        }
+    }
+
+    /// <summary>
+    /// Records what a delivery of the job is claimed to do and returns the input it brings; null when the count does not
+    /// know the job. A delivery that saves nothing whatever the real run finds does not count as one.
+    /// </summary>
+    public Original? AddDelivery(FileJob job, DestinationClaim? claim)
+    {
+        lock (_lock)
+        {
+            if (!_discoveryOf.TryGetValue(job.Id, out Discovery? discovery))
+            {
+                return null;
+            }
+
+            Original original = discovery.Original;
+            if (claim is not null && (claim.Kind != ClaimKind.ComparedAtRun || job.PreviewMarker == PreviewMarker.Unresolved))
+            {
+                original.Deliveries.Add(job);
+            }
+            else
+            {
+                original.Deliveries.Remove(job);
+                original.Undecided |= claim is not null;
+            }
+
+            return original;
+        }
+    }
+
+    /// <summary>
+    /// Whether an input stays where it is: a branch of it failed, or none of its results is saved. A dry run says
+    /// <see cref="Stay.Possible"/> where the real run may still find that out. To be asked once every claim is made.
+    /// </summary>
+    /// <param name="original">The input.</param>
+    /// <param name="replacer">The job that would take its place: its own uncertainty decides nothing here.</param>
+    public Stay StayOf(Original original, FileJob? replacer = null)
+    {
+        lock (_lock)
+        {
+            if (original.Keep || original.MayBeTwoFiles || original.Discoveries.Exists(d => d.Resolved is null))
+            {
+                return Stay.Certain;
+            }
+
+            if (original.Deliveries.Count == 0)
+            {
+                return original.EndUnresolved ? Stay.Possible : Stay.Certain;
+            }
+
+            return dryRun && (original.Undecided || original.Deliveries.Any(d => d != replacer && (d.PreviewMarker is not null || d.MayFailAtRun)))
+                ? Stay.Possible
+                : Stay.No;
+        }
+    }
+
     /// <summary>Records that a move output has the job's file in place; in a dry run, that it will take the file or may.</summary>
     public void RecordMove(FileJob job)
     {
@@ -127,7 +200,14 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
             }
 
             Original original = discovery.Original;
-            original.Keep |= terminal.Status == FileJobStatus.Failed;
+            bool unresolved = terminal.PreviewMarker == PreviewMarker.Unresolved;
+            original.Keep |= terminal.Status == FileJobStatus.Failed && !unresolved;
+            original.EndUnresolved |= unresolved;
+            if (terminal.Status != FileJobStatus.Succeeded)
+            {
+                original.Deliveries.Remove(terminal);
+            }
+
             original.AlreadyThere |= terminal.AlreadyThere;
             NoteForecast(original, terminal);
             discovery.Live--;
@@ -158,7 +238,9 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
         // A path that cannot be resolved matches no other and is never deleted.
         if (resolved is null)
         {
-            return new Original();
+            var unknown = new Original();
+            _unresolved.Add(unknown);
+            return unknown;
         }
 
         if (!_originals.TryGetValue(resolved, out List<Original>? variants))
@@ -256,10 +338,12 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
                 .Select(d => destinations.ReplacementOf(d.Path, d.Resolved!))
                 .DefaultIfEmpty(Replacement.None)
                 .Max();
-            if (original.MayBeTwoFiles && replacement == Replacement.Certain)
+            replacement = StayOf(original) switch
             {
-                replacement = Replacement.Possible;
-            }
+                Stay.Certain => Replacement.None,
+                Stay.Possible when replacement == Replacement.Certain => Replacement.Possible,
+                _ => replacement,
+            };
 
             KeepReason keep = original.ForeseenKeep != KeepReason.None ? original.ForeseenKeep
                 : original.Keep ? KeepReason.LeftOut
@@ -291,21 +375,27 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
         }
     }
 
-    private readonly record struct FileStamp(long Length, DateTime LastWriteTimeUtc);
+    internal readonly record struct FileStamp(long Length, DateTime LastWriteTimeUtc);
 
     /// <summary>One file a source found, with what its path was then; resolved path and stamp are null when unreadable.</summary>
-    private sealed record Discovery(Original Original, string Path, string? Resolved, FileStamp? Stamp)
+    internal sealed record Discovery(Original Original, string Path, string? Resolved, FileStamp? Stamp)
     {
         public int Live { get; set; }
     }
 
     /// <summary>One file on disk, whatever paths led to it; two only when <see cref="MayBeTwoFiles"/>.</summary>
-    private sealed class Original
+    internal sealed class Original
     {
         public List<Discovery> Discoveries { get; } = [];
 
+        /// <summary>The jobs whose claim is to save a result of it, less those that ended without.</summary>
+        public HashSet<FileJob> Deliveries { get; } = [];
+
         /// <summary>Set once by any branch that failed or was left out, and never cleared.</summary>
         public bool Keep { get; set; }
+
+        /// <summary>Dry run only: true once a branch ended that the real run may let pass, or end otherwise.</summary>
+        public bool EndUnresolved { get; set; }
 
         /// <summary>True when two spellings of a path led to it and nothing told whether they name one file.</summary>
         public bool MayBeTwoFiles { get; set; }

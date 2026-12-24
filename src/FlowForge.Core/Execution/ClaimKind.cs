@@ -23,7 +23,8 @@ public enum ClaimKind
 
     /// <summary>
     /// Dry run only: as <see cref="ComparedAtRun"/>, but other bytes are replaced. Said too of a file that is shown under
-    /// a name beside the one it asked for, when an earlier file may leave it that name and the file there.
+    /// a name beside the one it asked for, when an earlier file may leave it that name and the file there, and of one that
+    /// replaces another file of the run only when that one's own results are all saved.
     /// </summary>
     MayReplace,
 

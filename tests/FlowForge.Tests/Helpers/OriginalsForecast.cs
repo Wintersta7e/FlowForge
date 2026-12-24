@@ -66,13 +66,14 @@ internal sealed partial record OriginalsForecast(
             .Distinct(StringComparer.FromComparison(spelling)).ToDictionary(path => path, File.ReadAllBytes, StringComparer.FromComparison(spelling));
         ExecutionResult live = await runner.RunAsync(graph);
         var gone = originals.Where(o => !File.Exists(o)).ToHashSet(StringComparer.Ordinal);
+        var changed = originals.Where(o => !gone.Contains(o) && !File.ReadAllBytes(o).SequenceEqual(before[o])).ToHashSet(StringComparer.Ordinal);
         return new OriginalsForecast(
             dry,
             live,
             said,
             gone,
-            originals.Where(o => !gone.Contains(o) && !File.ReadAllBytes(o).SequenceEqual(before[o])).ToHashSet(StringComparer.Ordinal),
-            [.. LostResults(graph, live, before, gone, spelling), .. ReplacedInsteadOfFound(live, before), .. WrongAboutDestinations(dry, live, before)]);
+            changed,
+            [.. LostResults(graph, live, before, [.. gone, .. changed], spelling), .. SavedAfterAll(dry, live), .. LeftBehind(folders), .. ReplacedInsteadOfFound(live, before), .. WrongAboutDestinations(dry, live, before)]);
     }
 
     /// <summary>Every way in which the dry run and the real run contradict each other.</summary>
@@ -135,17 +136,19 @@ internal sealed partial record OriginalsForecast(
     }
 
     /// <summary>
-    /// A deleted original must have been delivered, each of its deliveries must be where the run says, with its bytes
-    /// where no step rewrote them, and none may have failed or been found.
+    /// An original that was deleted or replaced must have been delivered, each of its deliveries must be where the run says,
+    /// with its bytes where no step rewrote them, and none may have failed. One that was found may let it be replaced, but
+    /// not deleted.
     /// </summary>
-    private static IEnumerable<string> LostResults(PipelineGraph graph, ExecutionResult live, Dictionary<string, byte[]> before, HashSet<string> gone, StringComparison spelling)
+    private static IEnumerable<string> LostResults(PipelineGraph graph, ExecutionResult live, Dictionary<string, byte[]> before, IReadOnlyList<string> gone, StringComparison spelling)
     {
         bool picturesRewritten = graph.Nodes.Any(n => n.TypeKey.StartsWith("Image", StringComparison.Ordinal));
         foreach (string original in gone)
         {
             FileJob[] jobs = [.. live.Jobs.Where(j => PathGuard.ResolvePath(j.OriginalPath).Equals(original, spelling))];
             FileJob[] delivered = [.. jobs.Where(j => j.Status == FileJobStatus.Succeeded)];
-            if (delivered.Length == 0 || jobs.Any(j => j.Status == FileJobStatus.Failed || j.AlreadyThere))
+            if (delivered.Length == 0 || jobs.Any(j => j.Status == FileJobStatus.Failed) || !delivered.Any(j => !j.AlreadyThere)
+                || (!File.Exists(original) && jobs.Any(j => j.AlreadyThere)))
             {
                 yield return $"'{original}' is gone although a branch of it was not delivered by this run";
             }
@@ -160,6 +163,24 @@ internal sealed partial record OriginalsForecast(
             }
         }
     }
+
+    /// <summary>A file the dry run is sure cannot be saved must not be saved.</summary>
+    private static IEnumerable<string> SavedAfterAll(ExecutionResult dry, ExecutionResult live)
+    {
+        foreach (IGrouping<string, FileJob> jobs in dry.Jobs.GroupBy(j => j.OriginalPath, StringComparer.Ordinal))
+        {
+            int possible = jobs.Count(j => j.Status != FileJobStatus.Failed || j.PreviewMarker == PreviewMarker.Unresolved);
+            int saved = live.Jobs.Count(j => j.Status == FileJobStatus.Succeeded && string.Equals(j.OriginalPath, jobs.Key, StringComparison.Ordinal));
+            if (saved > possible)
+            {
+                yield return $"'{jobs.Key}' was saved {saved} times and the dry run left room for {possible}";
+            }
+        }
+    }
+
+    /// <summary>The second names of files that traded names must be gone after the run.</summary>
+    private static IEnumerable<string> LeftBehind(string[] folders) =>
+        folders.SelectMany(f => Directory.GetFiles(f, "*.kept", SearchOption.AllDirectories)).Select(path => $"'{path}' was left behind");
 
     /// <summary>
     /// A file is replaced only when none of the names a clash could have given the new one held it before, other than

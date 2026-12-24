@@ -57,10 +57,10 @@ public sealed class RunContext : IDisposable
     public DestinationRegistry Destinations { get; }
 
     /// <summary>
-    /// True when any output of this run moves files. An original then goes for every output at once, so each of them
-    /// has its deliveries on disk first.
+    /// True when any output of this run moves files, or a result takes the place of an input. An original then goes for
+    /// every output at once, so each of them has its deliveries on disk first.
     /// </summary>
-    internal bool MovesOriginals { get; set; }
+    internal bool OriginalsMayGo { get; set; }
 
     /// <summary>The run's one count of open branches.</summary>
     internal LineageCounter Lineages { get; }
@@ -254,15 +254,6 @@ public sealed class RunContext : IDisposable
 
             _untaken.Clear();
             return count;
-        }
-    }
-
-    /// <summary>Deletes a staged file that no job was given, so half a copy takes no room from the files after it.</summary>
-    internal void DiscardStaged(string stagedPath)
-    {
-        lock (_gate)
-        {
-            Release(stagedPath);
         }
     }
 

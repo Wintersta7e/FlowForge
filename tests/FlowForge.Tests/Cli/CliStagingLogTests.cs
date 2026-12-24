@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FlowForge.Core.Execution;
+using FlowForge.Core.Imaging;
 using FlowForge.Core.Pipeline;
 using FlowForge.Tests.Helpers;
 using FluentAssertions;
@@ -23,25 +24,36 @@ public class CliStagingLogTests
     {
         if (!OperatingSystem.IsLinux())
         {
-            _output.WriteLine("[cli-space] skipped: a file larger than the drive needs a sparse file");
+            _output.WriteLine("[cli-space] skipped: files larger than the drive together need sparse files");
             return;
         }
 
         using var dir = new TempDirectory();
         string data = Directory.CreateDirectory(Path.Combine(dir.Path, "data")).FullName;
-        await File.WriteAllTextAsync(Path.Combine(data, "a.txt"), "a");
         long free = StagingSpace.Free(PipelineRunner.DefaultStagingRoot!) ?? throw new InvalidOperationException("The drive does not tell its free space.");
-        await using (FileStream huge = File.Create(Path.Combine(data, "huge.bin")))
+        const int conversions = 20;
+        int files = (int)((free + (10 * Gigabyte)) / (conversions * PreDecodeChecks.MaxFileSizeBytes)) + 1;
+        for (int i = 0; i < files; i++)
         {
-            huge.SetLength(free + (10 * Gigabyte));
+            await using FileStream huge = File.Create(Path.Combine(data, $"{i}.png"));
+            huge.SetLength(PreDecodeChecks.MaxFileSizeBytes);
         }
 
-        // The filter drops the huge file, which is all hole, so no byte of it is ever read or copied.
-        PipelineGraph graph = PipelineBuilder.New("In place")
+        // The filter drops the huge files, which are all hole, so no byte of them is ever read or copied.
+        PipelineGraph graph = PipelineBuilder.New("Many versions")
             .AddSource("FolderInput", new { path = data })
             .AddTransform("Filter", new { conditions = new[] { new { field = "extension", @operator = "equals", value = ".txt" } } })
-            .AddOutput("FolderOutput", new { path = data, overwrite = true })
             .Build();
+        NodeDefinition filter = graph.Nodes[^1];
+        NodeDefinition output = PipelineBuilder.Node("FolderOutput", new { path = dir.OutputPath });
+        graph.Nodes.Add(output);
+        for (int i = 0; i < conversions; i++)
+        {
+            NodeDefinition convert = PipelineBuilder.Node("ImageConvert", new { format = "webp" });
+            graph.Nodes.Add(convert);
+            graph.Connections.Add(new Connection { FromNode = filter.Id, ToNode = convert.Id });
+            graph.Connections.Add(new Connection { FromNode = convert.Id, ToNode = output.Id });
+        }
 
         CliRun run = await RunAsync(dir, graph, "--format", format);
 
@@ -53,7 +65,7 @@ public class CliStagingLogTests
         if (json)
         {
             using var doc = JsonDocument.Parse(run.StdOut);
-            doc.RootElement.GetProperty("totalFiles").GetInt32().Should().Be(2);
+            doc.RootElement.GetProperty("totalFiles").GetInt32().Should().Be(files);
         }
     }
 
