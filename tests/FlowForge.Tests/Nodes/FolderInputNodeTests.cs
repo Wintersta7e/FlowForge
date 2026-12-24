@@ -50,6 +50,27 @@ public class FolderInputNodeTests
             .Should().BeEquivalentTo("alpha.txt", "bravo.txt", "charlie.txt");
     }
 
+    /// <summary>Such a file is the only name of an original after a run was killed, so no run may treat it as one more input.</summary>
+    [Fact]
+    public async Task Second_names_a_stopped_run_left_are_named_and_not_read()
+    {
+        using var dir = new TempDirectory();
+        string digits = Guid.NewGuid().ToString("N");
+        string left = $"a.jpg.{digits}.kept";
+        string alsoLeft = $"sub/b.jpg.{digits}.kept";
+        string[] others = ["a.jpg", "notes.kept", $"{digits}.kept", $"c.jpg.{digits[1..]}.kept", $"d.jpg.{digits}.kept.txt", $"e.jpg.{new string('x', 32)}.kept"];
+        dir.CreateFiles([left, alsoLeft, .. others]);
+        var log = new LogLines<FolderInputNode>();
+        var node = new FolderInputNode(log);
+        node.Configure(MakeConfig(new { path = dir.Path, recursive = true, filter = "*;*.kept" }));
+
+        List<FileJob> jobs = await CollectJobsAsync(node);
+
+        jobs.Select(j => Path.GetFileName(j.OriginalPath)).Should().BeEquivalentTo(others);
+        string line = log.Warnings.Should().ContainSingle().Subject;
+        line.Should().Contain($"'{Path.Combine(dir.Path, left)}'").And.Contain($"'{Path.Combine(dir.Path, "sub", Path.GetFileName(alsoLeft))}'");
+    }
+
     [Fact]
     public async Task Recursive_true_finds_files_in_subdirectories()
     {

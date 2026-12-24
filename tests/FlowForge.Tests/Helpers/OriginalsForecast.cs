@@ -137,8 +137,7 @@ internal sealed partial record OriginalsForecast(
 
     /// <summary>
     /// An original that was deleted or replaced must have been delivered, each of its deliveries must be where the run says,
-    /// with its bytes where no step rewrote them, and none may have failed. One that was found may let it be replaced, but
-    /// not deleted.
+    /// with its bytes where no step rewrote them, and none may have failed or found its file already there.
     /// </summary>
     private static IEnumerable<string> LostResults(PipelineGraph graph, ExecutionResult live, Dictionary<string, byte[]> before, IReadOnlyList<string> gone, StringComparison spelling)
     {
@@ -147,8 +146,7 @@ internal sealed partial record OriginalsForecast(
         {
             FileJob[] jobs = [.. live.Jobs.Where(j => PathGuard.ResolvePath(j.OriginalPath).Equals(original, spelling))];
             FileJob[] delivered = [.. jobs.Where(j => j.Status == FileJobStatus.Succeeded)];
-            if (delivered.Length == 0 || jobs.Any(j => j.Status == FileJobStatus.Failed) || !delivered.Any(j => !j.AlreadyThere)
-                || (!File.Exists(original) && jobs.Any(j => j.AlreadyThere)))
+            if (delivered.Length == 0 || jobs.Any(j => j.Status == FileJobStatus.Failed || j.AlreadyThere))
             {
                 yield return $"'{original}' is gone although a branch of it was not delivered by this run";
             }

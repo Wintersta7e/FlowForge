@@ -1,6 +1,7 @@
 using System.IO.Enumeration;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using FlowForge.Core.Execution;
 using FlowForge.Core.Models;
 using FlowForge.Core.Nodes.Base;
 using Microsoft.Extensions.Logging;
@@ -81,6 +82,7 @@ public class FolderInputNode : ISourceNode
 
         string resolvedRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_path));
         var files = new SortedSet<string>(DiscoveryOrder);
+        var kept = new SortedSet<string>(DiscoveryOrder);
         foreach (string pattern in patterns)
         {
             foreach (string file in EnumerateMatches(pattern))
@@ -96,8 +98,16 @@ public class FolderInputNode : ISourceNode
                     continue;
                 }
 
-                files.Add(file);
+                (KeptName.Is(file) ? kept : files).Add(file);
             }
+        }
+
+        if (kept.Count > 0)
+        {
+            _logger.LogWarning(
+                "FolderInput: left out {Count} files a stopped run kept under a second name; they are your originals, so rename them back: {Files}",
+                kept.Count,
+                string.Join(", ", kept.Select(file => $"'{file}'")));
         }
 
         foreach (string filePath in files)

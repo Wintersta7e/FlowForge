@@ -13,6 +13,7 @@ public sealed class RunContext : IDisposable
     private const UnixFileMode PrivateFolderMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 
     private readonly Lock _gate = new();
+    private readonly Lock _folderGate = new();
     private readonly ILogger _logger;
 
     /// <summary>Live jobs whose content is each staged file; only paths this run handed out are tracked.</summary>
@@ -61,6 +62,9 @@ public sealed class RunContext : IDisposable
     /// every output at once, so each of them has its deliveries on disk first.
     /// </summary>
     internal bool OriginalsMayGo { get; set; }
+
+    /// <summary>Waits until the names in a folder are on disk.</summary>
+    internal Action<string> SyncFolder { get; init; } = FolderSync.ToDisk;
 
     /// <summary>The run's one count of open branches.</summary>
     internal LineageCounter Lineages { get; }
@@ -171,6 +175,30 @@ public sealed class RunContext : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             logger.LogWarning(ex, "Staging sweep of {Root} failed", stagingRoot);
+        }
+    }
+
+    /// <summary>
+    /// Creates a folder files are saved in. Where an original may go, each new folder is itself on disk before this
+    /// returns, also for a delivery that finds a folder another one has only just made.
+    /// </summary>
+    internal void CreateFolder(string path)
+    {
+        lock (_folderGate)
+        {
+            var parents = new List<string>();
+            string folder = Path.GetFullPath(path);
+            while (!Directory.Exists(folder) && Path.GetDirectoryName(folder) is { } parent)
+            {
+                parents.Add(parent);
+                folder = parent;
+            }
+
+            Directory.CreateDirectory(path);
+            if (OriginalsMayGo)
+            {
+                parents.ForEach(SyncFolder);
+            }
         }
     }
 

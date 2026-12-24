@@ -70,7 +70,7 @@ Versions 1.0.0–2.0.0 were tagged and released at the time; those tags and rele
 
 ### Fixed
 
-- **A file the run leaves alone is never replaced by another file's result** — with the output folder being the input folder and `overwrite` on, a photo that a filter dropped or that could not be opened was overwritten when another file got its name, and the run reported it as skipped or failed; now the other file fails and says why, in a dry run too, and files that trade names are all saved or all put back.
+- **Files that stay are never replaced, and replaced files keep their access rights** — with the input folder as output folder and `overwrite` on, a photo that a filter dropped, that did not open or that another program had changed was overwritten when another file got its name; now the other fails and says why, in a dry run too where it can tell. Files that trade names are all saved or put back. A replaced private file could become readable for others; now it and its backup stay private.
 - **A file where a folder has to be is refused up front** — when Preserve Folder Structure needs a subfolder and a plain file has its name, the dry run reports the same failure as the real run; it used to promise a delivery.
 - **A dry run marks more of the names it cannot be sure of** — a name or number that depends on an earlier picture the real run may refuse was shown as certain.
 - **Two outputs that reach one folder by different paths no longer overwrite each other** — when one path ran through a link, both outputs could deliver the same name, and the second replaced the first, with `overwrite` off too; with `move` both originals were then deleted.

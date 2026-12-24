@@ -38,7 +38,10 @@ public class PipelineRunner
 
     /// <summary>Creates the copy of an input that is kept where it cannot have a second name.</summary>
     internal Func<string, Stream> CreateKeptCopy { get; init; } = static path =>
-        new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+        new FileStream(path, AccessRights.NewFile(getsRights: true));
+
+    /// <summary>Waits until the names in a folder are on disk. A test puts its own in place to see when that happens.</summary>
+    internal Action<string> SyncFolder { get; init; } = FolderSync.ToDisk;
 
     /// <summary>The free bytes on the drive that holds a path, or null when nothing tells.</summary>
     internal Func<string, long?> FreeSpace { get; init; } = StagingSpace.Free;
@@ -62,7 +65,7 @@ public class PipelineRunner
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         var stopwatch = Stopwatch.StartNew();
         var result = new ExecutionResult { IsDryRun = dryRun };
-        using RunContext context = new(dryRun, _stagingRoot, OpenForComparing, _logger);
+        using RunContext context = new(dryRun, _stagingRoot, OpenForComparing, _logger) { SyncFolder = SyncFolder };
         bool succeeded = false;
 
         try
@@ -358,7 +361,7 @@ public class PipelineRunner
                 return step;
             }
 
-            bool certain = !step.Deliveries.Any(d => d.Claim!.Kind.IsComparedAtRun());
+            bool certain = !step.Deliveries.Any(d => d.Job.PreviewClaim?.IsComparedAtRun() == true);
             foreach (Delivery delivery in certain ? step.Deliveries : [])
             {
                 delivery.Job.NodeLog.Add($"Would keep '{replacements.ReplacerOf(delivery, step).Claim!.Path}' under a second name first: files of this run trade names [dry-run]");
@@ -389,10 +392,18 @@ public class PipelineRunner
         // By the delivery that brings the input.
         var kept = new Dictionary<FileJob, (string Path, string Copy)>();
         var names = step.Deliveries.ToDictionary(d => d.Job, d => d.Job.CurrentPath);
-        var touched = new HashSet<string>(StringComparer.Ordinal);
+
+        // Each name a delivery was sent to, with what it put there; null until it has.
+        var installed = new Dictionary<string, LineageCounter.FileStamp?>(StringComparer.Ordinal);
         Delivery current = step.Deliveries[0];
         try
         {
+            foreach (Delivery delivery in step.Deliveries)
+            {
+                current = delivery;
+                context.Lineages.RefuseChanged(delivery.Claim!.Path);
+            }
+
             foreach (Delivery delivery in step.Deliveries)
             {
                 current = delivery;
@@ -405,16 +416,23 @@ public class PipelineRunner
                 }
             }
 
+            foreach (string folder in kept.Values.Select(k => Path.GetDirectoryName(Path.GetFullPath(k.Copy))!).Distinct(StringComparer.Ordinal))
+            {
+                context.SyncFolder(folder);
+            }
+
             foreach (Delivery delivery in step.Deliveries)
             {
                 current = delivery;
-                touched.Add(delivery.Claim!.Path);
+                string path = delivery.Claim!.Path;
+                installed[path] = null;
                 await delivery.Output.ConsumeAsync(delivery.Job, delivery.Claim, context, ct).ConfigureAwait(false);
+                installed[path] = LineageCounter.TryStamp(path);
             }
         }
         catch (Exception ex)
         {
-            Dictionary<FileJob, string> notPutBack = await PutBackAsync(kept, touched).ConfigureAwait(false);
+            Dictionary<FileJob, string> notPutBack = await PutBackAsync(kept, installed).ConfigureAwait(false);
             if (ex is OperationCanceledException)
             {
                 throw;
@@ -451,7 +469,7 @@ public class PipelineRunner
     /// </summary>
     private async Task<string> KeepOriginalAsync(string path, CancellationToken ct)
     {
-        string copy = $"{path}.{Guid.NewGuid():N}.kept";
+        string copy = KeptName.Beside(path);
         try
         {
             if (LinkOriginal(path, copy))
@@ -465,21 +483,22 @@ public class PipelineRunner
                 Stream target = CreateKeptCopy(copy);
                 await using (target.ConfigureAwait(false))
                 {
+                    var file = target as FileStream;
+                    if (file is not null)
+                    {
+                        AccessRights.Copy(path, file);
+                    }
+
                     await source.CopyToAsync(target, ct).ConfigureAwait(false);
                     await target.FlushAsync(ct).ConfigureAwait(false);
-                    if (target is FileStream file)
+                    if (file is not null)
                     {
+                        var info = new FileInfo(path);
+                        File.SetCreationTimeUtc(file.SafeFileHandle, info.CreationTimeUtc);
+                        File.SetLastWriteTimeUtc(file.SafeFileHandle, info.LastWriteTimeUtc);
                         RandomAccess.FlushToDisk(file.SafeFileHandle);
                     }
                 }
-            }
-
-            var info = new FileInfo(path);
-            File.SetCreationTimeUtc(copy, info.CreationTimeUtc);
-            File.SetLastWriteTimeUtc(copy, info.LastWriteTimeUtc);
-            if (!OperatingSystem.IsWindows())
-            {
-                File.SetUnixFileMode(copy, info.UnixFileMode);
             }
 
             return copy;
@@ -502,20 +521,32 @@ public class PipelineRunner
 
     /// <summary>
     /// Gives every kept input its name back where a delivery took it. Returns what to say about those that could not have
-    /// it; their bytes stay under the second name.
+    /// it, because something else has the name by now; their bytes stay under the second name.
     /// </summary>
-    private async Task<Dictionary<FileJob, string>> PutBackAsync(Dictionary<FileJob, (string Path, string Copy)> kept, HashSet<string> touched)
+    private async Task<Dictionary<FileJob, string>> PutBackAsync(
+        Dictionary<FileJob, (string Path, string Copy)> kept,
+        Dictionary<string, LineageCounter.FileStamp?> installed)
     {
         var failed = new Dictionary<FileJob, string>();
         foreach ((FileJob job, (string path, string copy)) in kept)
         {
             try
             {
-                // A delivery that failed left the file there as it was, and another program may hold it open.
-                if (touched.Contains(path)
-                    && !(File.Exists(path) && await FileComparison.HaveSameBytesAsync(copy, path, FileComparison.OpenForReading, CancellationToken.None).ConfigureAwait(false)))
+                if (installed.TryGetValue(path, out LineageCounter.FileStamp? stamp))
                 {
-                    File.Move(copy, path, overwrite: true);
+                    if (stamp is not null && stamp == LineageCounter.TryStamp(path))
+                    {
+                        File.Move(copy, path, overwrite: true);
+                    }
+                    else if (!File.Exists(path))
+                    {
+                        HardLink.MoveToFreeName(copy, path);
+                    }
+                    else if (!await FileComparison.HaveSameBytesAsync(copy, path, FileComparison.OpenForReading, CancellationToken.None).ConfigureAwait(false))
+                    {
+                        // A delivery that failed leaves the file there as it was, so this one came from elsewhere.
+                        throw new IOException($"'{path}' is a file this run did not save.");
+                    }
                 }
 
                 DeleteKept(copy);

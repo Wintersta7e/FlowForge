@@ -49,6 +49,18 @@ public class FolderOutputNode : IOutputNode
     /// <summary>Waits until the disk holds all of a delivery. A test puts its own in place to see which deliveries wait.</summary>
     internal Action<FileStream> FlushToDisk { get; init; } = static file => RandomAccess.FlushToDisk(file.SafeFileHandle);
 
+    /// <summary>Gives a file its backup name as a second one, or says that the disk has none. A test puts its own in place.</summary>
+    internal Func<string, string, bool> LinkBackup { get; init; } = HardLink.TryCreate;
+
+    /// <summary>Gives a file another name that must be free. A test puts one in place that fails.</summary>
+    internal Action<string, string> RenameFile { get; init; } = File.Move;
+
+    /// <summary>Whether Windows keeps a file encrypted. A test says so of a file that is not.</summary>
+    internal Func<string, bool> IsEncrypted { get; init; } = static path => File.GetAttributes(path).HasFlag(FileAttributes.Encrypted);
+
+    /// <summary>Makes the temporary file of a delivery. A test sees what is asked of the disk.</summary>
+    internal Func<string, FileStreamOptions, FileStream> CreateTemporary { get; init; } = static (path, options) => new FileStream(path, options);
+
     public void Configure(IDictionary<string, JsonElement> config)
     {
         if (!config.TryGetValue("path", out JsonElement pathElement) ||
@@ -185,6 +197,14 @@ public class FolderOutputNode : IOutputNode
 
         if (context.DryRun)
         {
+            // The run may have found out since the claim that the file there is an input that perhaps stays.
+            if (claim.Kind is ClaimKind.Replace or ClaimKind.ReplaceWithBackup && job.PreviewClaim?.IsComparedAtRun() == true)
+            {
+                job.CurrentPath = claim.Path;
+                job.NodeLog.Add($"FolderOutput: '{claim.Path}' is a file of this run, replaced only if all of its own results are saved [dry-run]");
+                return;
+            }
+
             if (claim.Kind == ClaimKind.ReplaceWithBackup)
             {
                 job.NodeLog.Add($"FolderOutput: Would backup '{claim.Path}' → '{claim.BackupPath}' [dry-run]");
@@ -204,8 +224,8 @@ public class FolderOutputNode : IOutputNode
 
         RefuseMoveToMissingFolder();
         string destinationDir = Path.GetDirectoryName(claim.Path) ?? _path;
-        Directory.CreateDirectory(destinationDir);
-        await DeliverAsync(job, claim, context.OriginalsMayGo, ct).ConfigureAwait(false);
+        context.CreateFolder(destinationDir);
+        await DeliverAsync(job, claim, context, ct).ConfigureAwait(false);
 
         // The run deletes a moved original only once every delivery of it is in place.
         if (MovesOriginals)
@@ -231,74 +251,155 @@ public class FolderOutputNode : IOutputNode
 
     /// <summary>
     /// Copies the job's content to a temporary name beside the destination, then renames it into place,
-    /// so a cancelled or failed copy leaves an existing destination untouched. With <paramref name="originalMayGo"/>
-    /// the content is on disk before the rename.
+    /// so a cancelled or failed copy leaves an existing destination untouched. The new file has the access rights of the
+    /// one it replaces. Where the run may let the original go, the content is on disk before the rename and the name
+    /// after it.
     /// </summary>
-    private async Task DeliverAsync(FileJob job, DestinationClaim claim, bool originalMayGo, CancellationToken ct)
+    private async Task DeliverAsync(FileJob job, DestinationClaim claim, RunContext context, CancellationToken ct)
     {
         string destinationPath = claim.Path;
         string tempPath = $"{destinationPath}.{Guid.NewGuid():N}.tmp";
+        bool replaces = (claim.Kind is ClaimKind.Replace or ClaimKind.ReplaceWithBackup) && File.Exists(destinationPath);
+        bool encrypted = replaces && IsEncrypted(destinationPath);
         try
         {
             FileStream sourceStream = new(job.ContentPath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
             await using (sourceStream.ConfigureAwait(false))
             {
-                FileStream tempStream = new(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+                FileStream tempStream = CreateTemporary(tempPath, AccessRights.NewFile(getsRights: replaces, encrypted ? FileOptions.Encrypted : FileOptions.None));
                 await using (tempStream.ConfigureAwait(false))
                 {
+                    // Before the content, so that nobody reads it who could not read the file there.
+                    if (replaces)
+                    {
+                        if (encrypted && !IsEncrypted(tempPath))
+                        {
+                            throw new IOException($"FolderOutput: '{destinationPath}' is encrypted and the new file could not be, so it was not replaced.");
+                        }
+
+                        AccessRights.Copy(destinationPath, tempStream);
+                    }
+
                     await sourceStream.CopyToAsync(tempStream, ct).ConfigureAwait(false);
-                    if (originalMayGo)
+                    await tempStream.FlushAsync(ct).ConfigureAwait(false);
+
+                    // The copy keeps the dates. They go through the open file: its rights may not let anyone set them later.
+                    var sourceInfo = new FileInfo(job.ContentPath);
+                    File.SetCreationTimeUtc(tempStream.SafeFileHandle, sourceInfo.CreationTimeUtc);
+                    File.SetLastWriteTimeUtc(tempStream.SafeFileHandle, sourceInfo.LastWriteTimeUtc);
+                    if (context.OriginalsMayGo)
                     {
                         // The run may delete the original next, so a power cut must not leave the copy only in memory.
-                        await tempStream.FlushAsync(ct).ConfigureAwait(false);
                         FlushToDisk(tempStream);
                     }
                 }
             }
 
-            // Restore original timestamps on the copy
-            var sourceInfo = new FileInfo(job.ContentPath);
-            File.SetCreationTimeUtc(tempPath, sourceInfo.CreationTimeUtc);
-            File.SetLastWriteTimeUtc(tempPath, sourceInfo.LastWriteTimeUtc);
+            // Asked last, since the copy above may have taken long.
+            if (claim.Kind is ClaimKind.Replace or ClaimKind.ReplaceWithBackup)
+            {
+                context.Lineages.RefuseChanged(destinationPath);
+            }
 
             if (claim.Kind == ClaimKind.ReplaceWithBackup)
             {
-                if (File.Exists(claim.BackupPath))
-                {
-                    throw new IOException($"FolderOutput: backup '{claim.BackupPath}' appeared during the run; refusing to replace it.");
-                }
-
-                // Where links work, a backup that appears after that check still fails instead of being replaced.
-                if (HardLink.TryCreate(destinationPath, claim.BackupPath!))
-                {
-                    File.Move(tempPath, destinationPath, overwrite: true);
-                }
-                else
-                {
-                    File.Replace(tempPath, destinationPath, claim.BackupPath);
-                }
-
+                ReplaceWithBackup(tempPath, destinationPath, claim.BackupPath!);
                 job.NodeLog.Add($"FolderOutput: Backed up '{destinationPath}' → '{claim.BackupPath}'");
             }
             else if (claim.Kind == ClaimKind.Replace)
             {
                 File.Move(tempPath, destinationPath, overwrite: true);
             }
-            else if (!HardLink.TryCreate(tempPath, destinationPath))
+            else
             {
                 // A new claim fails on a destination that appeared meanwhile, leaving it intact.
-                File.Move(tempPath, destinationPath, overwrite: false);
+                HardLink.MoveToFreeName(tempPath, destinationPath);
+            }
+
+            if (context.OriginalsMayGo)
+            {
+                context.SyncFolder(Path.GetDirectoryName(Path.GetFullPath(destinationPath))!);
             }
         }
         finally
         {
             try
             {
-                File.Delete(tempPath);
+                AccessRights.DeleteOwn(tempPath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                _logger.LogWarning(ex, "FolderOutput: could not delete temporary file {TempPath}", tempPath);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gives the file at the destination its backup name, then puts the new file in its place. A backup that appeared
+    /// meanwhile is never replaced; only on Linux and macOS, on a disk without hard links, a very short moment remains.
+    /// </summary>
+    private void ReplaceWithBackup(string newFile, string destinationPath, string backupPath)
+    {
+        if (!LinkBackup(destinationPath, backupPath))
+        {
+            RenameToBackup(newFile, destinationPath, backupPath);
+            return;
+        }
+
+        try
+        {
+            File.Move(newFile, destinationPath, overwrite: true);
+        }
+        catch when (File.Exists(destinationPath))
+        {
+            // Nothing was replaced, and a backup that is the same file as the one it backs up would change with it.
+            File.Delete(backupPath);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Where a file has one name only, the old file is renamed to its backup name and gets its own back when the new
+    /// file cannot take it.
+    /// </summary>
+    private void RenameToBackup(string newFile, string destinationPath, string backupPath)
+    {
+        // Windows renames a read-only file, but does not replace one.
+        if (OperatingSystem.IsWindows() && File.GetAttributes(destinationPath).HasFlag(FileAttributes.ReadOnly))
+        {
+            throw new IOException($"FolderOutput: '{destinationPath}' is read-only, so it was not replaced.");
+        }
+
+        DateTime created = File.GetCreationTimeUtc(newFile);
+        RenameFile(destinationPath, backupPath);
+        try
+        {
+            RenameFile(newFile, destinationPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            try
+            {
+                RenameFile(backupPath, destinationPath);
+            }
+            catch (Exception stuck) when (stuck is IOException or UnauthorizedAccessException)
+            {
+                throw new IOException($"FolderOutput: '{destinationPath}' could not be replaced and lost its name; it is kept as '{backupPath}'. {ex.Message}", stuck);
+            }
+
+            throw;
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                // Windows gives a file that takes a name just freed the creation time of the one that had it.
+                File.SetCreationTimeUtc(destinationPath, created);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                _logger.LogWarning(ex, "FolderOutput: could not delete temporary file {TempPath}", tempPath);
+                _logger.LogWarning(ex, "FolderOutput: '{Path}' was replaced, but has the creation time of the old file", destinationPath);
             }
         }
     }
