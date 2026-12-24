@@ -26,6 +26,12 @@ public class MwOpsMapTests
         }
     }
 
+    [Fact]
+    public void Convert_names_every_format_it_writes_and_no_other()
+    {
+        MwOpsMap.Get("ImageConvert").Sub.Should().Be("jpg · png · webp · tiff");
+    }
+
     /// <summary>
     /// The MwOpsMap category bucket must be consistent with the node's
     /// runtime NodeCategory: Source → "src", Output → "snk", Transform →

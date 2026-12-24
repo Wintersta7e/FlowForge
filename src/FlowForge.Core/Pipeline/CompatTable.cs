@@ -1,5 +1,7 @@
 using System.Text.Json;
 using FlowForge.Core.Execution;
+using FlowForge.Core.Imaging;
+using FlowForge.Core.Nodes.Base;
 using FlowForge.Core.Nodes.Transforms;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -44,10 +46,29 @@ internal static class CompatTable
     private const string ResizeMaxMessage =
         "Mode 'max' no longer enlarges: a picture smaller than the given width and height now keeps its size.";
 
+    private const string ResizeModeMessage =
+        "The Resize Mode of this step ('mode' in the file) is a word it does not know, so the pipeline no longer runs. Before, "
+        + "the step said nothing and worked as 'max', or as 'stretch' with Maintain Aspect Ratio off. Choose 'max' to fit each "
+        + "picture into the width and height, or 'stretch' to get exactly that size, as a word like 'exact' may have meant.";
+
+    private const string ResizeDpiRangeMessage =
+        "The DPI of this step ('dpi' in the file) is not a whole number from 0 to 65535, so the pipeline no longer runs. Before, "
+        + "a number below 0 or one written as text was ignored, and one above 65535 came out as a different number in JPG files. "
+        + "Write a number in that range; 0 keeps what each picture has.";
+
     private const string RoutingMessage =
         "Files now travel only along connections, so each output receives only what is wired to it, instead of every node "
         + "and every output receiving every file. A node that is not on a path from a source to an output, or a connection "
         + "that is not allowed, is now refused when the pipeline runs, naming it.";
+
+    private static readonly string CompressFormatMessage =
+        "The Output Format of this step ('format' in the file) is not one it can write, so the pipeline no longer runs. Before, "
+        + "it ran and this step failed for every file. Choose "
+        + $"{ImageFormats.OneOf(ImageFormats.CompressTargets)}, or use an Image Convert step for other formats.";
+
+    private static readonly string ConvertBmpMessage =
+        "This step saved pictures as BMP, a format FlowForge no longer writes or opens, so the pipeline no longer runs. Choose "
+        + $"{ImageFormats.OneOf(ImageFormats.ConvertTargets)} under Target Format; png keeps every pixel as it is, as BMP did.";
 
     /// <summary>The built-in node types, for entries that apply to every node of a category.</summary>
     internal static readonly NodeRegistry BuiltInNodes = NodeRegistry.CreateDefault(NullLoggerFactory.Instance);
@@ -66,9 +87,13 @@ internal static class CompatTable
             null,
             RenameAtOutputMessage),
         new("move-after-all-deliveries", "1.0", "FolderOutput", null, IsMove, MoveAfterDeliveriesMessage),
-        new("compress-override-renames", "1.0", "ImageCompress", null, config => HasText(config, "format"), CompressRenameMessage),
+        new("compress-override-renames", "1.0", "ImageCompress", null, config => HasText(config, "format") && !IsCompressFormatThatFailed(config), CompressRenameMessage),
         new("resize-max-never-enlarges", "1.0", "ImageResize", null, IsResizeMax, ResizeMaxMessage),
-        new("resize-dpi-per-inch", "1.0", "ImageResize", null, config => HasNumber(config, "dpi"), ResizeDpiMessage),
+        new("resize-dpi-per-inch", "1.0", "ImageResize", null, config => HasNumber(config, "dpi") && !ImageResizeNode.RefusesDpi(config), ResizeDpiMessage),
+        new("resize-mode-unknown", "1.0", "ImageResize", null, ImageResizeNode.RefusesMode, ResizeModeMessage),
+        new("resize-dpi-out-of-range", "1.0", "ImageResize", null, IsDpiThatRan, ResizeDpiRangeMessage),
+        new("compress-format-invalid", "1.0", "ImageCompress", null, IsCompressFormatThatFailed, CompressFormatMessage),
+        new("convert-format-unsupported", "1.0", "ImageConvert", null, config => HasValue(config, "format", "bmp"), ConvertBmpMessage),
         new("filter-reads-sizes-and-dates", "1.0", "Filter", null, FilterNode.ReadsDifferentlyThanText, FilterReadsMessage),
         new("graph-runs-along-connections", "1.0", null, RunsDifferentlyAlongConnections, null, RoutingMessage),
     ];
@@ -161,11 +186,19 @@ internal static class CompatTable
         && element.ValueKind == JsonValueKind.String
         && string.Equals(element.GetString(), "move", StringComparison.Ordinal);
 
-    /// <summary>Also true for a missing or unknown mode, which runs as 'max'.</summary>
+    /// <summary>Also true for a missing or unknown mode, which ran as 'max'.</summary>
     private static bool IsResizeMax(IDictionary<string, JsonElement> config) =>
         !HasValue(config, "mode", "min") && !HasValue(config, "mode", "crop")
         && !HasValue(config, "mode", "pad") && !HasValue(config, "mode", "stretch")
         && !(config.TryGetValue("maintainAspect", out JsonElement keepsAspect) && keepsAspect.ValueKind == JsonValueKind.False);
+
+    /// <summary>A refused 'dpi' the step ran with before. A number that is not whole, or too long, was refused all along.</summary>
+    private static bool IsDpiThatRan(IDictionary<string, JsonElement> config) =>
+        ImageResizeNode.RefusesDpi(config) && (config["dpi"].ValueKind != JsonValueKind.Number || config["dpi"].TryGetInt32(out _));
+
+    /// <summary>A format that made every file fail. One that is not text was ignored, and the refusal alone says so now.</summary>
+    private static bool IsCompressFormatThatFailed(IDictionary<string, JsonElement> config) =>
+        HasText(config, "format") && SettingValue.Of(config, "format") is { } format && ImageFormats.CompressTarget(format) is null;
 
     private static bool HasNumber(IDictionary<string, JsonElement> config, string key) =>
         config.TryGetValue(key, out JsonElement element) && element.ValueKind == JsonValueKind.Number;

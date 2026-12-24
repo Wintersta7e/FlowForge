@@ -6,8 +6,12 @@ using FlowForge.Core.Nodes.Base;
 using Microsoft.Extensions.Logging;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats;
+using SixLabors.ImageSharp.Formats.Gif;
+using SixLabors.ImageSharp.Formats.Jpeg;
+using SixLabors.ImageSharp.Formats.Png;
 using SixLabors.ImageSharp.Formats.Tiff;
 using SixLabors.ImageSharp.Formats.Tiff.Constants;
+using SixLabors.ImageSharp.Formats.Webp;
 using SixLabors.ImageSharp.Metadata;
 using SixLabors.ImageSharp.Processing;
 
@@ -15,6 +19,18 @@ namespace FlowForge.Core.Nodes.Transforms;
 
 public class ImageResizeNode : ITransformNode
 {
+    // JPEG holds a resolution in 16 bits, so no larger number is the same in every format.
+    private const int MaxDpi = 65535;
+
+    private static readonly (string Name, ResizeMode Mode)[] Modes =
+    [
+        ("max", ResizeMode.Max),
+        ("min", ResizeMode.Min),
+        ("crop", ResizeMode.Crop),
+        ("pad", ResizeMode.Pad),
+        ("stretch", ResizeMode.Stretch),
+    ];
+
     private static readonly DecoderOptions SafeDecoderOptions = new()
     {
         MaxFrames = 1
@@ -35,9 +51,9 @@ public class ImageResizeNode : ITransformNode
         new ConfigField("width", ConfigFieldType.Int, Label: "Width (px)", Description: "Target width in pixels (leave blank to auto-calculate from height)"),
         new ConfigField("height", ConfigFieldType.Int, Label: "Height (px)", Description: "Target height in pixels (leave blank to auto-calculate from width)"),
         new ConfigField("mode", ConfigFieldType.Select, Label: "Resize Mode", DefaultValue: "max",
-            Options: new[] { "max", "min", "crop", "pad", "stretch" }, Description: "max: shrink to fit within bounds and never enlarge, crop: fill and trim, pad: fit with margins, stretch: distort to exact size"),
+            Options: Modes.Select(mode => mode.Name).ToArray(), Description: "max: shrink to fit within bounds and never enlarge, min: shrink but still cover the bounds and never enlarge, crop: fill and trim, pad: fit with margins, stretch: distort to exact size"),
         new ConfigField("maintainAspect", ConfigFieldType.Bool, Label: "Maintain Aspect Ratio", DefaultValue: "true", Description: "Preserve original width-to-height ratio"),
-        new ConfigField("dpi", ConfigFieldType.Int, Label: "DPI", Description: "Output resolution in dots per inch (leave blank to keep original)"),
+        new ConfigField("dpi", ConfigFieldType.Int, Label: "DPI", Description: $"Output resolution in dots per inch, up to {MaxDpi} (0 or blank keeps the original)"),
     };
 
     private int? _width;
@@ -73,35 +89,47 @@ public class ImageResizeNode : ITransformNode
             throw new NodeConfigurationException("Image Resize: 'height' must be between 1 and 32768.");
         }
 
-        string mode = "max";
-        if (config.TryGetValue("mode", out JsonElement modeEl) && modeEl.ValueKind == JsonValueKind.String)
+        if (RefusesMode(config))
         {
-            mode = (modeEl.GetString() ?? "max").ToLowerInvariant();
+            throw new NodeConfigurationException(
+                $"Image Resize: '{SettingValue.Of(config, "mode")}' is not a way to resize. Pick {ImageFormats.OneOf(Modes.Select(mode => mode.Name).ToArray())} under Resize Mode ('mode' in the pipeline file).");
         }
 
-        _resizeMode = mode switch
+        if (RefusesDpi(config))
         {
-            "max" => ResizeMode.Max,
-            "min" => ResizeMode.Min,
-            "crop" => ResizeMode.Crop,
-            "pad" => ResizeMode.Pad,
-            "stretch" => ResizeMode.Stretch,
-            _ => ResizeMode.Max
-        };
+            throw new NodeConfigurationException(
+                $"Image Resize: '{SettingValue.Of(config, "dpi")}' is not a resolution it can write. Write a whole number from 0 to {MaxDpi} under DPI ('dpi' in the pipeline file); 0 keeps what each picture has.");
+        }
+
+        if (SettingValue.Of(config, "mode") is { } name)
+        {
+            _resizeMode = Array.Find(Modes, mode => IsMode(mode.Name, name)).Mode;
+        }
 
         if (config.TryGetValue("maintainAspect", out JsonElement aspectEl))
         {
             _maintainAspect = aspectEl.GetBoolean();
         }
 
-        if (config.TryGetValue("dpi", out JsonElement dpiEl) && dpiEl.ValueKind == JsonValueKind.Number)
+        if (SettingValue.Of(config, "dpi") is not null && config["dpi"].GetInt32() is > 0 and int dpi)
         {
-            _dpi = dpiEl.GetInt32();
+            _dpi = dpi;
         }
 
         _logger.LogDebug("ImageResize: configured with Width={Width}, Height={Height}, Mode={Mode}, MaintainAspect={MaintainAspect}, DPI={DPI}",
             _width, _height, _resizeMode, _maintainAspect, _dpi);
     }
+
+    /// <summary>True when 'mode' is set to something that is not on the list, which stops the run.</summary>
+    internal static bool RefusesMode(IDictionary<string, JsonElement> config) =>
+        SettingValue.Of(config, "mode") is { } name && !Array.Exists(Modes, mode => IsMode(mode.Name, name));
+
+    /// <summary>True when 'dpi' is set to something other than a whole number a picture can hold, which stops the run.</summary>
+    internal static bool RefusesDpi(IDictionary<string, JsonElement> config) =>
+        SettingValue.Of(config, "dpi") is not null
+        && !(config["dpi"].ValueKind == JsonValueKind.Number && config["dpi"].TryGetInt32(out int dpi) && dpi is >= 0 and <= MaxDpi);
+
+    private static bool IsMode(string mode, string name) => string.Equals(mode, name, StringComparison.OrdinalIgnoreCase);
 
     public async Task<IEnumerable<FileJob>> TransformAsync(FileJob job, RunContext context, CancellationToken ct = default)
     {
@@ -109,9 +137,10 @@ public class ImageResizeNode : ITransformNode
 
         ResizeMode effectiveMode = _maintainAspect ? _resizeMode : ResizeMode.Stretch;
 
-        IImageFormat? format = OutputFormat(job);
-        if (PreDecodeChecks.FailIfHeic(job, TypeKey, _logger)
-            || PreDecodeChecks.FailIfTargetUnresolved(job, TypeKey, format?.Name, $"no output format matches the extension '{job.Extension}'.", _logger)
+        // The format the file's name asks for, never the staged file's.
+        ImageFormat? target = ImageFormats.ResizeTarget(job.Extension);
+        if (PreDecodeChecks.FailIfUnreadableByName(job, TypeKey, _logger)
+            || PreDecodeChecks.FailIfTargetUnresolved(job, TypeKey, target, ImageFormats.ResizeExtensions, string.Empty, _logger)
             || PreDecodeChecks.FailIfTooLarge(job, TypeKey, _logger))
         {
             return new[] { job };
@@ -133,9 +162,9 @@ public class ImageResizeNode : ITransformNode
         }
 
         // Not null: an unresolved format failed the job above.
-        IImageFormat outputFormat = format!;
+        ImageFormat outputFormat = target!.Value;
         IImageEncoder encoder = EncoderFor(outputFormat);
-        string staged = context.NewStagingPath("." + outputFormat.FileExtensions.First());
+        string staged = context.NewStagingPath(ImageFormats.ExtensionOf(outputFormat));
         bool referenced = false;
         try
         {
@@ -203,17 +232,15 @@ public class ImageResizeNode : ITransformNode
         _ => $"height {_height}",
     };
 
-    /// <summary>The format the file's name asks for, never the staged file's; null when none matches.</summary>
-    private static IImageFormat? OutputFormat(FileJob job) =>
-        Configuration.Default.ImageFormatsManager.TryFindFormatByFileExtension(job.Extension.TrimStart('.'), out IImageFormat? format)
-            ? format
-            : null;
-
-    private static IImageEncoder EncoderFor(IImageFormat format)
+    private static IImageEncoder EncoderFor(ImageFormat format) => format switch
     {
-        IImageEncoder encoder = Configuration.Default.ImageFormatsManager.GetEncoder(format);
+        ImageFormat.Jpeg => new JpegEncoder(),
+        ImageFormat.Png => new PngEncoder(),
+        ImageFormat.WebP => new WebpEncoder(),
 
         // The image library's CCITT fax encoders are unsafe, so TIFF output is always LZW.
-        return encoder is TiffEncoder ? new TiffEncoder { Compression = TiffCompression.Lzw } : encoder;
-    }
+        ImageFormat.Tiff => new TiffEncoder { Compression = TiffCompression.Lzw },
+        ImageFormat.Gif => new GifEncoder(),
+        _ => throw new InvalidOperationException($"No encoder for format '{format}'"),
+    };
 }

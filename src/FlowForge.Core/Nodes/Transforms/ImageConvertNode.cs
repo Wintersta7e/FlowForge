@@ -6,7 +6,6 @@ using FlowForge.Core.Nodes.Base;
 using Microsoft.Extensions.Logging;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats;
-using SixLabors.ImageSharp.Formats.Bmp;
 using SixLabors.ImageSharp.Formats.Jpeg;
 using SixLabors.ImageSharp.Formats.Png;
 using SixLabors.ImageSharp.Formats.Tiff;
@@ -20,11 +19,6 @@ public class ImageConvertNode : ITransformNode
     private static readonly DecoderOptions SafeDecoderOptions = new()
     {
         MaxFrames = 1
-    };
-
-    private static readonly HashSet<string> ValidFormats = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "jpg", "jpeg", "png", "webp", "bmp", "tiff"
     };
 
     private const string NothingSet = "Image Convert: no target format is set. Pick one under Target Format ('format' in the pipeline file), for example webp.";
@@ -42,35 +36,21 @@ public class ImageConvertNode : ITransformNode
     public static IReadOnlyList<ConfigField> ConfigSchema { get; } = new[]
     {
         new ConfigField("format", ConfigFieldType.Select, Label: "Target Format", Required: true,
-            Options: new[] { "jpg", "jpeg", "png", "webp", "bmp", "tiff" }, Description: "Output image format"),
+            Options: ImageFormats.ConvertTargets, Description: "Output image format"),
     };
 
     private string _format = string.Empty;
+    private ImageFormat _target;
     private IImageEncoder _encoder = null!;
 
     public void Configure(IDictionary<string, JsonElement> config)
     {
-        if (!config.TryGetValue("format", out JsonElement formatEl) ||
-            formatEl.ValueKind == JsonValueKind.Null)
-        {
-            throw new NodeConfigurationException(NothingSet);
-        }
-
-        _format = (formatEl.GetString()
-            ?? throw new NodeConfigurationException(NothingSet))
-            .ToLowerInvariant();
-
-        if (string.IsNullOrWhiteSpace(_format))
-        {
-            throw new NodeConfigurationException(NothingSet);
-        }
-
-        if (!ValidFormats.Contains(_format))
-        {
-            throw new NodeConfigurationException($"Image Convert: Unsupported format '{_format}'. Supported: {string.Join(", ", ValidFormats)}");
-        }
-
-        _encoder = CreateEncoder(_format);
+        string format = SettingValue.Of(config, "format") ?? throw new NodeConfigurationException(NothingSet);
+        _target = ImageFormats.ConvertTarget(format)
+            ?? throw new NodeConfigurationException(
+                $"Image Convert: '{format}' is not a format it can write. Pick {ImageFormats.OneOf(ImageFormats.ConvertTargets)} under Target Format ('format' in the pipeline file).");
+        _format = format.ToLowerInvariant();
+        _encoder = CreateEncoder(_target);
 
         _logger.LogDebug("ImageConvert: configured with TargetFormat={TargetFormat}", _format);
     }
@@ -80,7 +60,7 @@ public class ImageConvertNode : ITransformNode
         ct.ThrowIfCancellationRequested();
 
         // Configure refused every format without an encoder, so the target always resolves.
-        if (PreDecodeChecks.FailIfHeic(job, TypeKey, _logger)
+        if (PreDecodeChecks.FailIfUnreadableByName(job, TypeKey, _logger)
             || PreDecodeChecks.FailIfTooLarge(job, TypeKey, _logger))
         {
             return new[] { job };
@@ -143,7 +123,7 @@ public class ImageConvertNode : ITransformNode
     private string BuildTargetPath(FileJob job)
     {
         string nameWithoutExt = Path.GetFileNameWithoutExtension(job.CurrentPath);
-        return Path.Combine(job.DirectoryName, nameWithoutExt + ImageFormatNames.CanonicalExtension(_format));
+        return Path.Combine(job.DirectoryName, nameWithoutExt + ImageFormats.ExtensionOf(_target));
     }
 
     private void CleanupStagedFile(string stagedPath)
@@ -158,15 +138,14 @@ public class ImageConvertNode : ITransformNode
         }
     }
 
-    private static IImageEncoder CreateEncoder(string format)
+    private static IImageEncoder CreateEncoder(ImageFormat format)
     {
         return format switch
         {
-            "jpg" or "jpeg" => new JpegEncoder(),
-            "png" => new PngEncoder(),
-            "webp" => new WebpEncoder(),
-            "bmp" => new BmpEncoder(),
-            "tiff" => new TiffEncoder { Compression = TiffCompression.Lzw },
+            ImageFormat.Jpeg => new JpegEncoder(),
+            ImageFormat.Png => new PngEncoder(),
+            ImageFormat.WebP => new WebpEncoder(),
+            ImageFormat.Tiff => new TiffEncoder { Compression = TiffCompression.Lzw },
             _ => throw new InvalidOperationException($"No encoder for format '{format}'")
         };
     }

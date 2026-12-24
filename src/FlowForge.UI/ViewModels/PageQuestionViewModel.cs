@@ -109,7 +109,7 @@ public sealed partial class PageQuestionViewModel : ViewModelBase
         }
 
         PageTarget refused = _question.Targets.First(target => target.Node == refusal.NodeId);
-        return PageRefusal.For(refusal.TypeKey ?? string.Empty, FieldOf(refused), string.IsNullOrWhiteSpace(ShownText(refused)));
+        return PageRefusal.For(refusal.TypeKey ?? string.Empty, FieldOf(refused), ShownText(refused));
     }
 
     // Whether the refusal is about a setting this question asks for.
