@@ -15,6 +15,21 @@ public static class DamagedPictures
     /// <summary>A JPEG that lost its end and got a new end mark, as a repair tool leaves it.</summary>
     public static byte[] JpegCutAndClosed(string fixture, int lostBytes) => [.. Fixture(fixture)[..^lostBytes], 0xFF, 0xD9];
 
+    /// <summary>A GIF without global colours or extensions whose last blocks of pixels are gone, with a proper end after the others.</summary>
+    public static byte[] GifCutAndClosed(string fixture, int lostBlocks)
+    {
+        byte[] file = Fixture(fixture);
+        var starts = new List<int>();
+
+        // Behind the header, the colours, the place of the picture and one byte about its codes.
+        for (int at = 13 + (3 << ((file[10] & 7) + 1)) + 11; file[at] != 0; at += 1 + file[at])
+        {
+            starts.Add(at);
+        }
+
+        return [.. file[..starts[^lostBlocks]], 0, 0x3B];
+    }
+
     /// <summary>A PNG with every pixel, without the closing chunk.</summary>
     public static byte[] PngWithoutEnd(string fixture) => Fixture(fixture)[..^12];
 
