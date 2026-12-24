@@ -1,11 +1,13 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Data;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using FlowForge.Core.Pipeline;
+using FlowForge.Tests.Helpers;
 using FlowForge.UI.UndoRedo.Commands;
 using FlowForge.UI.ViewModels;
 using FlowForge.UI.Views;
@@ -75,6 +77,31 @@ public sealed class ToolbarTests
 
         WithinTolerance(undoBackground, saveBackground).Should().BeTrue("a disabled toolbar button keeps the idle button's background");
         Brightness(undoIcon).Should().BeLessThan(Brightness(saveIcon), "a disabled toolbar button dims its icon");
+    }
+
+    // The mark is drawn again in the view, since the app reads no SVG, so it is held to the icon's 32 px picture. Two
+    // renderers never agree on every edge pixel, so the mean is compared, and the pixels that are clearly another colour.
+    [AvaloniaFact]
+    public void Mark_is_the_picture_of_the_app_icon()
+    {
+        using var session = VisualSession.Open(_output);
+        List<Color> icon = IconFile.Read(RepoRoot.Combine("src", "FlowForge.UI", "Assets", "icon.ico"))
+            .Single(picture => picture.ListedSize == 32).BitmapPixels();
+        PixelRect bounds = session.BoundsInWindow(session.ById<Canvas>("ToolbarMark"));
+        session.Pump();
+        using WriteableBitmap frame = session.Window.CaptureRenderedFrame()!;
+        List<Color> mark = session.Pixels(frame, bounds);
+
+        bounds.Size.Should().Be(new PixelSize(32, 32), "the drawing's edges lie on whole pixels at that size only");
+        var differences = icon.Zip(mark).Where(pair => pair.First.A == 255)
+            .Select(pair => Math.Abs(pair.First.R - pair.Second.R) + Math.Abs(pair.First.G - pair.Second.G) + Math.Abs(pair.First.B - pair.Second.B))
+            .ToList();
+        int other = differences.Count(difference => difference > 90);
+        _output.WriteLine($"bounds={bounds} compared={differences.Count} mean={differences.Average():0.00} largest={differences.Max()} other-colour={other}");
+
+        differences.Should().HaveCountGreaterThan(800);
+        differences.Average().Should().BeLessThan(8);
+        other.Should().BeLessThan(10);
     }
 
     [AvaloniaFact]

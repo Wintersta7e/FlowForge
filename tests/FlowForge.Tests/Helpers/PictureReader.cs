@@ -121,7 +121,7 @@ public static class PictureReader
     /// <summary>Bits per sample and colour type: 0 grey, 2 colour, 3 palette, 4 grey with alpha, 6 colour with alpha.</summary>
     public static (int BitsPerSample, int ColourType) PngKind(string path)
     {
-        byte[] header = PngChunks(path).First(chunk => string.Equals(chunk.Type, "IHDR", StringComparison.Ordinal)).Data;
+        byte[] header = PngChunks(File.ReadAllBytes(path)).First(chunk => string.Equals(chunk.Type, "IHDR", StringComparison.Ordinal)).Data;
         return (header[8], header[9]);
     }
 
@@ -132,7 +132,7 @@ public static class PictureReader
         int channels = colourType switch { 0 or 3 => 1, 2 => 3, 4 => 2, _ => 4 };
         (int width, int height) = Size(path);
         byte[] row = new byte[((width * channels * bits) + 7) / 8];
-        using ZLibStream zlib = Unpacked(PngChunks(path));
+        using ZLibStream zlib = Unpacked(PngChunks(File.ReadAllBytes(path)));
         var filters = new SortedSet<int>();
         for (int y = 0; y < height; y++)
         {
@@ -147,7 +147,7 @@ public static class PictureReader
     public static PictureSamples Png16(string path)
     {
         (int bits, int colourType) = PngKind(path);
-        List<(string Type, byte[] Data)> chunks = PngChunks(path);
+        IReadOnlyList<(string Type, byte[] Data)> chunks = PngChunks(File.ReadAllBytes(path));
         byte[] header = chunks[0].Data;
         if (bits != 16 || header[12] != 0)
         {
@@ -238,9 +238,9 @@ public static class PictureReader
         return segments;
     }
 
-    private static List<(string Type, byte[] Data)> PngChunks(string path)
+    /// <summary>The parts of a PNG file, in its order.</summary>
+    public static IReadOnlyList<(string Type, byte[] Data)> PngChunks(byte[] file)
     {
-        byte[] file = File.ReadAllBytes(path);
         var chunks = new List<(string Type, byte[] Data)>();
         for (int at = 8; at < file.Length;)
         {
@@ -252,7 +252,7 @@ public static class PictureReader
         return chunks;
     }
 
-    private static ZLibStream Unpacked(List<(string Type, byte[] Data)> chunks)
+    private static ZLibStream Unpacked(IReadOnlyList<(string Type, byte[] Data)> chunks)
     {
         byte[] packed = [.. chunks.Where(chunk => string.Equals(chunk.Type, "IDAT", StringComparison.Ordinal)).SelectMany(chunk => chunk.Data)];
         return new ZLibStream(new MemoryStream(packed), CompressionMode.Decompress);
