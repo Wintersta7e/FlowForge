@@ -4,7 +4,11 @@ on:
   push:
     tags: ['v*']
 
-# Only the last job may write to the repository.
+# Two runs for one tag go one after the other. The second one finds the release of the first and stops.
+concurrency:
+  group: release-${{ github.ref }}
+
+# Only the last job may write to the repository. The jobs before it run the code of packages and the built programs.
 permissions:
   contents: read
 
@@ -27,10 +31,14 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   # Both systems are built on Linux, because only there the programs for Linux keep the mark that they may be started.
+  # The files go to the jobs below through the cache, and their SHA-256 on another way, so no job takes other files.
   build:
     needs: tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      cache: release-${{ github.run_id }}-${{ github.run_attempt }}
+      sums: ${{ steps.sums.outputs.sums }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -40,42 +48,70 @@ jobs:
       - run: bash scripts/collect-native-licences.sh natives
       - run: bash scripts/release.sh build downloads natives
       - run: bash scripts/release.sh check downloads
-      # Hands the files to the jobs below. The release does not have them yet.
-      - uses: actions/upload-artifact@v7
+      - id: sums
+        run: |
+          sums=$(bash scripts/release.sh sums downloads)
+          printf 'sums<<END\n%s\nEND\n' "$sums" | tee -a "$GITHUB_OUTPUT"
+      # Saving never fails a job, so the jobs below stop when nothing was saved.
+      - uses: actions/cache/save@v6
         with:
-          name: downloads
-          path: downloads/
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1
+          path: downloads
+          key: release-${{ github.run_id }}-${{ github.run_attempt }}
 
   # The same checks once more, and here the program for Windows is started.
   check-windows:
     needs: build
     runs-on: windows-latest
     timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/cache/restore@v6
         with:
-          name: downloads
           path: downloads
-      - shell: bash
-        run: bash scripts/release.sh check downloads
+          key: ${{ needs.build.outputs.cache }}
+          fail-on-cache-miss: true
+          # Without this, Windows does not find what Linux saved.
+          enableCrossOsArchive: true
+      - run: bash scripts/release.sh compare downloads "$SUMS"
+        env:
+          SUMS: ${{ needs.build.outputs.sums }}
+      - run: bash scripts/release.sh check downloads
 
+  # Starts nothing out of the downloads. If a file cannot be uploaded, no release is left.
   publish:
-    needs: check-windows
+    needs: [build, check-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
         with:
-          name: downloads
+          persist-credentials: false
+      - uses: actions/cache/restore@v6
+        with:
           path: downloads
-      - run: bash scripts/release.sh notes "$GITHUB_REF_NAME" notes.md
-      - run: gh release create "$GITHUB_REF_NAME" downloads/* --verify-tag --title "${GITHUB_REPOSITORY#*/} $GITHUB_REF_NAME" --notes-file notes.md
+          key: ${{ needs.build.outputs.cache }}
+          fail-on-cache-miss: true
+      - run: bash scripts/release.sh compare downloads "$SUMS"
         env:
+          SUMS: ${{ needs.build.outputs.sums }}
+      - run: bash scripts/release.sh notes "$GITHUB_REF_NAME" notes.md
+      - env:
+          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
+        run: |
+          there=$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.tag_name == env.GITHUB_REF_NAME) | .html_url')
+          if [ -n "$there" ]; then
+            echo "::error::$GITHUB_REF_NAME has a release or a draft already, and this run leaves it alone: $there"
+            exit 1
+          fi
+          tagged=$(gh api "repos/$GH_REPO/commits/tags/$GITHUB_REF_NAME" --jq .sha)
+          if [ "$tagged" != "$(git rev-parse HEAD)" ]; then
+            echo "::error::The tag names $tagged now, but the downloads were built from $(git rev-parse HEAD)."
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" downloads/* --verify-tag --title "${GH_REPO#*/} $GITHUB_REF_NAME" --notes-file notes.md

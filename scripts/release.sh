@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Builds and checks what a release offers for download: the app for Windows, the
 # app for Linux, and the sources of the picture library both of them hold. The
-# release workflow does no more than call this, so all of it can be tried
-# locally. Every check of a run is made and printed; one failure is enough for
-# exit code 1.
+# release workflow calls this for all but the release itself, so building and
+# checking can be tried locally. Every check of a run is made and printed; one
+# failure is enough for exit code 1.
 set -euo pipefail
 export LC_ALL=C
 
@@ -13,6 +13,8 @@ usage: scripts/release.sh notes <tag> <new-file>        the changelog's section 
        scripts/release.sh build <new-folder> <natives>  the three downloads; <natives> is a folder made by
                                                         scripts/collect-native-licences.sh; Linux only
        scripts/release.sh check <folder>                checks the three downloads in the folder
+       scripts/release.sh sums <folder>                 a line for each file: its SHA-256 and its name
+       scripts/release.sh compare <folder> <lines>      fails unless the folder holds exactly the files of these lines
 EOF
     exit 2
 }
@@ -350,9 +352,32 @@ check() {
     echo "RELEASE CHECK PASS dir=$downloads"
 }
 
+# Reads each file itself, because sha256sum marks its lines differently on Windows.
+sums() {
+    local name lines=""
+    while IFS= read -r name; do
+        [ -f "$1/$name" ] || fail "$1/$name is no file"
+        lines+="$(sha256sum <"$1/$name" | cut -d ' ' -f 1) $name"$'\n'
+    done < <(cd "$1" && find . -mindepth 1 | sed 's|^\./||' | sort)
+    [ -n "$lines" ] || fail "$1 holds no file"
+    printf '%s' "$lines"
+}
+
+compare() {
+    local found
+    found=$(sums "$1")
+    if [ "$found" != "$2" ]; then
+        diff <(printf '%s\n' "$2") <(printf '%s\n' "$found") >&2 || true
+        fail "$1 does not hold the files that were built"
+    fi
+    echo "RELEASE FILES SAME count=$(printf '%s\n' "$found" | wc -l | tr -d ' ')"
+}
+
 case "${1:-} $#" in
     "notes 3") write_notes "$2" "$3" ;;
     "build 3") build "$2" "$3" ;;
     "check 2") check "$2" ;;
+    "sums 2") sums "$2" ;;
+    "compare 3") compare "$2" "$3" ;;
     *) usage ;;
 esac
