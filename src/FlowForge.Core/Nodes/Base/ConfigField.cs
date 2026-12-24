@@ -12,6 +12,7 @@ namespace FlowForge.Core.Nodes.Base;
 /// <param name="Placeholder">Hint text shown when the field is empty.</param>
 /// <param name="Options">Dropdown options for <see cref="ConfigFieldType.Select"/> fields.</param>
 /// <param name="Description">Tooltip or help text shown in the properties panel.</param>
+/// <param name="OptionsMatchCase">True when Configure() takes an option only in the letter case it is listed in.</param>
 public sealed record ConfigField(
     string Key,
     ConfigFieldType Type,
@@ -20,4 +21,5 @@ public sealed record ConfigField(
     string? DefaultValue = null,
     string? Placeholder = null,
     IReadOnlyList<string>? Options = null,
-    string? Description = null);
+    string? Description = null,
+    bool OptionsMatchCase = false);

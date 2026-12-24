@@ -74,6 +74,43 @@ public class ConfigFieldViewModelTests
         vm.Value.Should().Be("42");
     }
 
+    [Theory]
+    [InlineData("ImageResize", "mode", null, "max", null)]
+    [InlineData("ImageResize", "mode", "null", "max", null)]
+    [InlineData("ImageResize", "mode", "\"crop\"", "crop", null)]
+    [InlineData("ImageResize", "mode", "\"MAX\"", "max", null)]
+    [InlineData("ImageResize", "mode", "\"exact\"", null, "exact (not available)")]
+    [InlineData("ImageResize", "mode", "5", null, "5 (not available)")]
+    [InlineData("ImageResize", "mode", "{\n  \"a\": 1\n}", null, "{ \"a\": 1 } (not available)")]
+    [InlineData("ImageCompress", "format", null, null, null)]
+    [InlineData("ImageCompress", "format", "null", null, null)]
+    [InlineData("ImageCompress", "format", "\"\"", null, null)]
+    [InlineData("ImageCompress", "format", "\" \"", null, null)]
+    [InlineData("FolderOutput", "mode", "\"MOVE\"", null, "MOVE (not available)")]
+    [InlineData("FolderInput", "path", "\"in\"", null, null)]
+    public void List_box_marks_a_value_that_is_not_on_its_list_and_changes_nothing(string typeKey, string key, string? json, string? choice, string? note)
+    {
+        ConfigField field = NodeRegistry.CreateDefault(NullLoggerFactory.Instance).GetConfigSchema(typeKey).Single(f => string.Equals(f.Key, key, StringComparison.Ordinal));
+        var config = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        if (json is not null)
+        {
+            config[key] = JsonSerializer.Deserialize<JsonElement>(json);
+        }
+
+        var received = new List<IUndoableCommand>();
+        var vm = new ConfigFieldViewModel(field, config, new StubDialogService(), received.Add);
+
+        vm.Choice.Should().Be(choice);
+        vm.OffListNote.Should().Be(note);
+        vm.IsOffList.Should().Be(note is not null);
+
+        // What a list box reports back once it has shown the value.
+        vm.Choice = choice;
+        vm.Choice = null;
+        received.Should().BeEmpty();
+        (config.TryGetValue(key, out JsonElement kept) ? kept.GetRawText() : null).Should().Be(json);
+    }
+
     /// <summary>
     /// Setting Value to the current value must be a PropertyChanged no-op so
     /// a binding write-back cannot re-enter OnValueChanged.

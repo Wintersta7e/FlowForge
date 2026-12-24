@@ -160,7 +160,14 @@ public class ConfigFieldTemplateSelector : IDataTemplate
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
         comboBox.Bind(ComboBox.SelectedItemProperty,
-            new Avalonia.Data.Binding("Value"));
+            new Avalonia.Data.Binding(nameof(ConfigFieldViewModel.Choice)));
+
+        // Shown where the chosen option would stand, and so never one of the options.
+        comboBox.Bind(ComboBox.PlaceholderTextProperty,
+            new Avalonia.Data.Binding(nameof(ConfigFieldViewModel.OffListNote)));
+        comboBox.BindClass("offList", new Avalonia.Data.Binding(nameof(ConfigFieldViewModel.IsOffList)), comboBox);
+        comboBox.Bind(Avalonia.Automation.AutomationProperties.ItemStatusProperty,
+            new Avalonia.Data.Binding(nameof(ConfigFieldViewModel.OffListNote)));
         return comboBox;
     }
 

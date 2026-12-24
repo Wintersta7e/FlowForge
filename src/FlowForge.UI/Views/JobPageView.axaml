@@ -234,10 +234,12 @@
                                                 </Grid>
                                                 <ComboBox Classes="answer"
                                                           Classes.error="{Binding HasProblem}"
+                                                          Classes.offList="{Binding IsOffList}"
                                                           IsVisible="{Binding IsChoice}"
                                                           ItemsSource="{Binding Options}"
-                                                          SelectedItem="{Binding Text}"
-                                                          PlaceholderText="{Binding Placeholder}"
+                                                          SelectedItem="{Binding Choice}"
+                                                          PlaceholderText="{Binding ChoicePlaceholder}"
+                                                          AutomationProperties.ItemStatus="{Binding OffListNote}"
                                                           IsEnabled="{Binding CanAnswer}"
                                                           AutomationProperties.Name="{Binding Label}"
                                                           AutomationProperties.HelpText="{Binding Help}" />
