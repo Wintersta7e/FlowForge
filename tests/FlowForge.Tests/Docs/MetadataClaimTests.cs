@@ -68,8 +68,8 @@ public partial class MetadataClaimTests
     [InlineData("Metadata Extract reads EXIF data. A move removes the original.")]
     public void A_denial_or_another_subject_passes(string text) => RemovalClaims(text).Should().BeEmpty();
 
-    // The owner of the claim: the steps that write a new picture file. A TIFF copy loses the position as a
-    // side effect of the format; that is no way to clean a photo, since it still names the camera and the date.
+    // The owner of the claim: the steps that write a new picture file. A TIFF copy loses position, camera and date
+    // as a side effect of the format; that is no way to clean a photo, since its title and other texts stay.
     [Theory]
     [InlineData("ImageResize", "", true)]
     [InlineData("ImageCompress", "", true)]

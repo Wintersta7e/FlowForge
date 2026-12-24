@@ -65,6 +65,60 @@ public class ImageStepOutputTests
         ShouldLookLike(PictureReader.Pixels(written), PictureReader.Pixels(source), most: 0, $"half-transparent.png to {format}");
     }
 
+    // Opaque red up to 18 from the middle, half of it up to 25, and beyond that nothing, over a hidden green. Colours
+    // kept at half the size put the red up to 9 off, with other JPEG writers too.
+    [Theory]
+    [InlineData("ImageConvert")]
+    [InlineData("ImageCompress")]
+    public async Task Transparent_parts_become_white_in_a_jpg(string typeKey)
+    {
+        using var dir = new TempDirectory();
+        using RunContext ctx = TestRunContext.Live(dir.StagingRoot);
+        object config = string.Equals(typeKey, "ImageConvert", StringComparison.Ordinal) ? new { format = "jpg" } : new { quality = 95, format = "jpg" };
+
+        PictureSamples written = PictureReader.Pixels(await RunAsync(ctx, typeKey, config, TestFileFactory.ImageFixturePath("half-transparent.png")));
+
+        for (int channel = 0; channel < 3; channel++)
+        {
+            ((int)written.At(2, 2, channel)).Should().BeGreaterThan(250, $"channel {channel}");
+            ((int)written.At(31, 31, channel)).Should().BeCloseTo(channel == 0 ? 200 : 40, 12, $"channel {channel}");
+        }
+    }
+
+    [Fact]
+    public async Task Convert_keeps_transparency_in_a_tiff()
+    {
+        using var dir = new TempDirectory();
+        using RunContext ctx = TestRunContext.Live(dir.StagingRoot);
+        string source = TestFileFactory.ImageFixturePath("half-transparent.png");
+
+        PictureSamples written = PictureReader.Pixels(await RunAsync(ctx, "ImageConvert", new { format = "tiff" }, source));
+
+        written.Channels.Should().Be(4);
+        ShouldLookLike(written, PictureReader.Pixels(source), most: 0, "half-transparent.png to tiff");
+    }
+
+    // The number decides, whatever the source was.
+    [Theory]
+    [InlineData("palette.png")]
+    [InlineData("lossless.webp")]
+    public async Task Compress_to_webp_obeys_the_quality(string fixture)
+    {
+        using var dir = new TempDirectory();
+        using RunContext ctx = TestRunContext.Live(dir.StagingRoot);
+        string source = Path.Combine(dir.Path, "photo.jpg");
+        TestFileFactory.CreatePhoto(source, 320, 240, seed: 2, quality: 95);
+        string png = Path.Combine(dir.Path, "photo.png");
+        File.Copy(await RunAsync(ctx, "ImageConvert", new { format = "png" }, source), png);
+
+        long low = new FileInfo(await RunAsync(ctx, "ImageCompress", new { quality = 30, format = "webp" }, png)).Length;
+        long high = new FileInfo(await RunAsync(ctx, "ImageCompress", new { quality = 90, format = "webp" }, png)).Length;
+        _output.WriteLine($"[webp] quality 30: {low} bytes, 90: {high} bytes");
+
+        low.Should().BeLessThan(high);
+        PictureReader.WebpIsLossless(await RunAsync(ctx, "ImageCompress", new { quality = 90, format = "webp" }, TestFileFactory.ImageFixturePath(fixture))).Should().BeFalse();
+    }
+
     [Theory]
     [InlineData("lossless.webp", true)]
     [InlineData("palette.png", true)]
@@ -323,10 +377,13 @@ public class ImageStepOutputTests
     {
         IReadOnlyList<MetadataExtractor.Directory> all = ImageMetadataReader.ReadMetadata(path);
         ExifIfd0Directory? main = all.OfType<ExifIfd0Directory>().FirstOrDefault(d => d.ContainsTag(ExifDirectoryBase.TagModel));
+
+        // Looked at alone: a TIFF keeps it and loses the camera.
+        ExifIfd0Directory? turned = all.OfType<ExifIfd0Directory>().FirstOrDefault(d => d.ContainsTag(ExifDirectoryBase.TagOrientation));
         GeoLocation? position = all.OfType<GpsDirectory>().FirstOrDefault()?.GetGeoLocation();
         return new Dictionary<string, string?>(StringComparer.Ordinal)
         {
-            ["orientation"] = main?.GetString(ExifDirectoryBase.TagOrientation),
+            ["orientation"] = turned?.GetString(ExifDirectoryBase.TagOrientation),
             ["maker"] = main?.GetString(ExifDirectoryBase.TagMake),
             ["camera"] = main?.GetString(ExifDirectoryBase.TagModel),
             ["taken"] = all.OfType<ExifSubIfdDirectory>().FirstOrDefault()?.GetString(ExifDirectoryBase.TagDateTimeOriginal),

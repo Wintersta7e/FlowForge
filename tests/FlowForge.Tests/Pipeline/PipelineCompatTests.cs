@@ -235,6 +235,22 @@ public class PipelineCompatTests
         }
         """;
 
+    private const string ConvertToJpegVersion1 = $$"""
+        {
+          "name": "Convert to JPG",
+          "version": "1.0",
+          "nodes": [
+            { "id": "{{InputId}}", "typeKey": "FolderInput", "config": { "path": "in" } },
+            { "id": "{{ConvertId}}", "typeKey": "ImageConvert", "config": { "format": "jpg" } },
+            { "id": "{{OutputId}}", "typeKey": "FolderOutput", "config": { "path": "out" } }
+          ],
+          "connections": [
+            { "fromNode": "{{InputId}}", "toNode": "{{ConvertId}}" },
+            { "fromNode": "{{ConvertId}}", "toNode": "{{OutputId}}" }
+          ]
+        }
+        """;
+
     private const string FilterBySizeWithUnitVersion1 = $$"""
         {
           "name": "Large files",
@@ -265,6 +281,8 @@ public class PipelineCompatTests
         ["rename-collision-at-output|graph"] = RenameVersion1,
         ["move-after-all-deliveries|FolderOutput"] = MoveVersion1,
         ["compress-override-renames|ImageCompress"] = CompressToWebpVersion1,
+        ["compress-webp-lossy|ImageCompress"] = CompressToWebpVersion1,
+        ["jpeg-alpha-flattened|graph"] = ConvertToJpegVersion1,
         ["resize-max-never-enlarges|ImageResize"] = ResizeVersion1,
         ["resize-dpi-per-inch|ImageResize"] = ResizeWithDpiVersion1,
         ["resize-mode-unknown|ImageResize"] = ResizeToExactVersion1,
@@ -406,6 +424,47 @@ public class PipelineCompatTests
             .Should().NotContain(_ => expected != null, "what a refused value would do is beside the point");
         JsonElement.DeepEquals(JsonSerializer.SerializeToElement(graph.Nodes[1].Config), JsonSerializer.Deserialize<JsonElement>(config))
             .Should().BeTrue("loading changes no setting");
+    }
+
+    [Theory]
+    [InlineData("ImageCompress", """{ "quality": 80 }""", "compress-webp-lossy")]
+    [InlineData("ImageCompress", """{ "quality": 80, "format": "" }""", "compress-webp-lossy")]
+    [InlineData("ImageCompress", """{ "quality": 80, "format": "WebP" }""", "compress-webp-lossy")]
+    [InlineData("ImageCompress", """{ "quality": 80, "format": "png" }""", null)]
+    [InlineData("ImageCompress", """{ "quality": 80, "format": "tiff" }""", null)]
+    [InlineData("ImageCompress", """{ "quality": 80, "format": "jpeg" }""", "jpeg-alpha-flattened")]
+    [InlineData("ImageConvert", """{ "format": "JPG" }""", "jpeg-alpha-flattened")]
+    [InlineData("ImageConvert", """{ "format": "webp" }""", null)]
+    [InlineData("ImageConvert", """{ "format": "png" }""", null)]
+    public async Task Version_1_0_image_step_is_told_what_its_pictures_lose_only_when_it_writes_that_format(string typeKey, string config, string? expected)
+    {
+        string[] codes = ["compress-webp-lossy", "jpeg-alpha-flattened"];
+        using var dir = new TempDirectory();
+        string json = ResizeVersion1
+            .Replace("\"ImageResize\"", $"\"{typeKey}\"", StringComparison.Ordinal)
+            .Replace("""{ "width": 640 }""", config, StringComparison.Ordinal);
+
+        PipelineGraph graph = await LoadAsync(dir, json);
+
+        graph.LoadNotices.Select(n => n.Code).Where(code => codes.Contains(code, StringComparer.Ordinal)).Should().Equal(expected is null ? [] : [expected]);
+    }
+
+    // The window shows them to people who never saw the file from inside.
+    [Fact]
+    public void Sentences_use_the_words_of_the_window()
+    {
+        foreach (CompatEntry entry in CompatTable.Entries)
+        {
+            _output.WriteLine($"{entry.Code}|{entry.TypeKey ?? "graph"}: {entry.Message}");
+            entry.Message.Should().NotMatchRegex(@"(?i)\bnodes?\b|transforms?\b|connections?\b|deliver|'|_format_|\bconfig").And.EndWith(".");
+            if (entry.TypeKey is null)
+            {
+                entry.Message.Should().NotContainEquivalentOf("this step", "a change to the whole pipeline has no step in front of it");
+            }
+        }
+
+        CompatTable.Entries.Where(entry => string.Equals(entry.Code, "tiff-output-lzw", StringComparison.Ordinal)).Select(entry => entry.Message)
+            .Distinct(StringComparer.Ordinal).Should().ContainSingle("steps that changed alike share one line");
     }
 
     [Fact]
