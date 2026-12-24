@@ -128,42 +128,19 @@ public class StagingSpaceTests
         _log.Warnings.Should().ContainSingle().Which.Should().Contain($"up to {copies.ToString(CultureInfo.InvariantCulture)} MB");
     }
 
-    [Theory]
-    [InlineData(true, 1)]
-    [InlineData(false, 0)]
-    public async Task Files_that_may_be_overwritten_in_place_count_only_with_overwrite_on(bool overwrite, int warnings)
+    [Fact]
+    public async Task Files_saved_over_other_inputs_need_no_room_in_the_staging_folder()
     {
         using var dir = new TempDirectory();
         string data = Directory.CreateDirectory(Path.Combine(dir.Path, "data")).FullName;
         CreateFile(Path.Combine(data, "a.txt"), 1);
         CreateFile(Path.Combine(data, "b.txt"), 2);
-        PipelineGraph graph = PipelineBuilder.New()
-            .AddSource("FolderInput", new { path = data })
-            .AddTransform("RenameAddAffix", new { prefix = "new-" })
-            .AddOutput("FolderOutput", new { path = data, overwrite })
-            .Build();
 
-        ExecutionResult result = await RunAsync(dir, graph, free: _ => 0);
+        ExecutionResult result = await RunAsync(dir, TradeNames(data, "copy"), free: _ => 0);
 
         result.Succeeded.Should().Be(2);
-        _log.Warnings.Should().HaveCount(warnings, Lines());
-        _log.Warnings.Should().AllSatisfy(w => w.Should().Contain("up to 3 MB"));
-    }
-
-    [Fact]
-    public async Task File_found_by_two_sources_is_kept_aside_once()
-    {
-        using var dir = new TempDirectory();
-        string data = Directory.CreateDirectory(Path.Combine(dir.Path, "data")).FullName;
-        CreateFile(Path.Combine(data, "a.txt"), 1);
-        NodeDefinition first = PipelineBuilder.Node("FolderInput", new { path = data });
-        NodeDefinition second = PipelineBuilder.Node("FolderInput", new { path = data });
-        NodeDefinition rename = Rename();
-        NodeDefinition output = PipelineBuilder.Node("FolderOutput", new { path = data, overwrite = true });
-
-        await RunAsync(dir, Graph([first, second, rename, output], (first, rename), (second, rename), (rename, output)), free: _ => 0);
-
-        _log.Warnings.Should().ContainSingle().Which.Should().Contain("up to 1 MB");
+        _log.Warnings.Should().BeEmpty(Lines());
+        Directory.Exists(dir.StagingRoot).Should().BeFalse();
     }
 
     [Fact]
@@ -246,24 +223,22 @@ public class StagingSpaceTests
     }
 
     [Fact]
-    public async Task Move_in_place_keeps_every_file_when_the_copy_kept_aside_finds_no_room()
+    public async Task Files_that_trade_names_stay_when_the_copy_kept_meanwhile_finds_no_room()
     {
         using var dir = new TempDirectory();
         string data = Directory.CreateDirectory(Path.Combine(dir.Path, "data")).FullName;
-        await File.WriteAllTextAsync(Path.Combine(data, "002.txt"), "TWO");
-        await File.WriteAllTextAsync(Path.Combine(data, "a.txt"), "AAA");
-        PipelineGraph graph = PipelineBuilder.New()
-            .AddSource("FolderInput", new { path = data })
-            .AddTransform("Sort", new { field = "filename", direction = "asc" })
-            .AddTransform("RenamePattern", new { pattern = "{counter:000}{ext}", startIndex = 1 })
-            .AddOutput("FolderOutput", new { path = data, mode = "move", overwrite = true })
-            .Build();
+        string first = Path.Combine(data, "a.txt");
+        string second = Path.Combine(data, "b.txt");
+        await File.WriteAllTextAsync(first, "AAA");
+        await File.WriteAllTextAsync(second, "from b");
+        PipelineGraph graph = TradeNames(data, "move");
         string? partial = null;
         bool? partialLeft = null;
         var progress = new SynchronousProgress(e => partialLeft ??= e is FileProcessed ? File.Exists(partial) : null);
         var runner = new PipelineRunner(NodeRegistry.CreateDefault(NullLoggerFactory.Instance), _log, maxConcurrency: 2, stagingRoot: dir.StagingRoot)
         {
-            CreateStagedCopy = path =>
+            LinkOriginal = (_, _) => false,
+            CreateKeptCopy = path =>
             {
                 partial = path;
                 return new FullDriveStream(path);
@@ -272,19 +247,13 @@ public class StagingSpaceTests
 
         ExecutionResult result = await runner.RunAsync(graph, progress: progress);
 
-        FileJob failed = result.Jobs.Should().ContainSingle(j => j.Status == FileJobStatus.Failed).Subject;
-        _output.WriteLine($"[full] {failed.ErrorMessage}");
-        string kept = Path.Combine(data, "002.txt");
-        string refused = Path.Combine(data, "a.txt");
-        failed.OriginalPath.Should().Be(refused);
-        failed.ErrorMessage.Should().Be(
-            $"Output 'FolderOutput' failed: The staging folder '{dir.StagingRoot}' has no room left, so this file was not saved. Free some space on its drive and run again. "
-            + $"The folder was to keep a copy of '{kept}', which this run still reads and '{refused}' would overwrite.");
-        result.Succeeded.Should().Be(1);
-        (await File.ReadAllTextAsync(refused)).Should().Be("AAA");
-        (await File.ReadAllTextAsync(kept)).Should().Be("TWO");
-        (await File.ReadAllTextAsync(Path.Combine(data, "001.txt"))).Should().Be("TWO");
-        Directory.GetFiles(data).Should().HaveCount(3);
+        string[] messages = [.. result.Jobs.Select(j => j.ErrorMessage).OfType<string>()];
+        _output.WriteLine($"[full] {string.Join(" | ", messages)}");
+        messages.Should().HaveCount(2);
+        messages.Should().ContainSingle(m => m.EndsWith("' trades names with other files, and its drive has no room for the copy the run needs meanwhile. Free some space there and run again.", StringComparison.Ordinal));
+        (await File.ReadAllTextAsync(first)).Should().Be("AAA");
+        (await File.ReadAllTextAsync(second)).Should().Be("from b");
+        Directory.GetFiles(data).Should().HaveCount(2);
         partialLeft.Should().BeFalse("a half-written copy would keep the full drive full for the files that follow");
     }
 
@@ -303,6 +272,15 @@ public class StagingSpaceTests
     }
 
     private static NodeDefinition Source(TempDirectory dir) => PipelineBuilder.Node("FolderInput", new { path = dir.Path, filter = "*.jpg" });
+
+    /// <summary>a.txt becomes b.txt and b.txt becomes a.txt, in the folder they are in.</summary>
+    private static PipelineGraph TradeNames(string data, string mode) => PipelineBuilder.New()
+        .AddSource("FolderInput", new { path = data })
+        .AddTransform("RenameRegex", new { pattern = "^a", replacement = "c" })
+        .AddTransform("RenameRegex", new { pattern = "^b", replacement = "a" })
+        .AddTransform("RenameRegex", new { pattern = "^c", replacement = "b" })
+        .AddOutput("FolderOutput", new { path = data, mode, overwrite = true })
+        .Build();
 
     private static NodeDefinition Convert() => PipelineBuilder.Node("ImageConvert", new { format = "png" });
 

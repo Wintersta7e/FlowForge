@@ -104,8 +104,7 @@ public sealed class DryRunAgainstRunTests
         await File.WriteAllTextAsync(Path.Combine(photos, "a.txt"), "original");
         await File.WriteAllTextAsync(Path.Combine(photos, "a-edited.txt"), "hours of work");
         Load(fixture, PipelineBuilder.New()
-            .AddSource("FolderInput", new { path = photos })
-            .AddTransform("Filter", new { conditions = new[] { new { field = "filename", @operator = "equals", value = "a.txt" } } })
+            .AddSource("FolderInput", new { path = photos, filter = "a.txt" })
             .AddTransform("RenameAddAffix", new { suffix = "-edited" })
             .AddOutput("FolderOutput", new { path = photos, overwrite = true }));
 
@@ -114,11 +113,36 @@ public sealed class DryRunAgainstRunTests
         FileJobLogEntryViewModel row = log.Entries.Should().ContainSingle().Subject;
         row.DestinationText.Should().Be(Path.Combine("photos", "a-edited.txt"));
         row.Marker.Should().Be(Replaces);
-        log.Summary.Should().Be("Dry run: 2 files, 1 file would be written, 1 replaces a file, 1 skipped");
+        log.Summary.Should().Be("Dry run: 1 file, 1 file would be written, 1 replaces a file");
         (await File.ReadAllTextAsync(Path.Combine(photos, "a-edited.txt"))).Should().Be("hours of work");
 
         await fixture.ViewModel.RunCommand.ExecuteAsync(null);
         (await File.ReadAllTextAsync(Path.Combine(photos, "a-edited.txt"))).Should().Be("original");
+    }
+
+    /// <summary>The same with a filter: the edited copy is then a file of the run, and one that stays.</summary>
+    [AvaloniaFact]
+    public async Task An_edited_copy_the_run_leaves_out_is_not_replaced()
+    {
+        using MainWindowFixture fixture = await MainWindowFixture.CreateAsync();
+        ExecutionLogViewModel log = fixture.ViewModel.ExecutionLog;
+        string photos = Path.Combine(fixture.Temp.Path, "photos");
+        Directory.CreateDirectory(photos);
+        await File.WriteAllTextAsync(Path.Combine(photos, "a.txt"), "original");
+        await File.WriteAllTextAsync(Path.Combine(photos, "a-edited.txt"), "hours of work");
+        Load(fixture, PipelineBuilder.New()
+            .AddSource("FolderInput", new { path = photos })
+            .AddTransform("Filter", new { conditions = new[] { new { field = "filename", @operator = "equals", value = "a.txt" } } })
+            .AddTransform("RenameAddAffix", new { suffix = "-edited" })
+            .AddOutput("FolderOutput", new { path = photos, overwrite = true }));
+
+        await fixture.ViewModel.DryRunCommand.ExecuteAsync(null);
+        log.Summary.Should().Be("Dry run: 2 files, 0 files would be written, 1 failed, 1 skipped");
+
+        await fixture.ViewModel.RunCommand.ExecuteAsync(null);
+        log.Failed.Should().Be(1);
+        (await File.ReadAllTextAsync(Path.Combine(photos, "a-edited.txt"))).Should().Be("hours of work");
+        (await File.ReadAllTextAsync(Path.Combine(photos, "a.txt"))).Should().Be("original");
     }
 
     [AvaloniaFact]

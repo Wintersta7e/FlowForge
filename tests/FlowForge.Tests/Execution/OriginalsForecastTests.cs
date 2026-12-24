@@ -132,24 +132,24 @@ public class OriginalsForecastTests
         await SayAsync(dir, Chain(source, rename, Output(dir, "in", "move", overwrite: true)), ("a.txt", Delete), ("b.txt", Replace));
     }
 
-    /// <summary>A filter drops b.txt long before anything is known of the file that then takes its place.</summary>
+    /// <summary>A filter drops b.txt long before anything is known of the file that would take its place.</summary>
     [Theory]
-    [InlineData("from a", false, Replace)]
-    [InlineData("from a", true, Replace)]
-    [InlineData("b", false, MayBeReplaced)]
-    public async Task Dropped_original_another_result_replaces_is_said_to_be_replaced(string content, bool backup, string expected)
+    [InlineData("from a", false)]
+    [InlineData("from a", true)]
+    [InlineData("b", false)]
+    public async Task Dropped_original_is_said_to_be_kept_and_so_is_the_one_that_wants_its_name(string content, bool backup)
     {
         using var dir = new TempDirectory();
         NodeDefinition source = await SourceAsync(dir, "in", ("a.txt", content), ("b.txt", "B"));
         NodeDefinition rename = PipelineBuilder.Node("RenameRegex", new { pattern = "^a", replacement = "b" });
         NodeDefinition output = Output(dir, "in", "move", overwrite: true, backup);
-        OriginalsForecast forecast = await SayAsync(dir, Chain(source, Filter("filename", "equals", "a.txt"), rename, output), ("a.txt", OriginalsForecast.Is(expected, Replace) ? Delete : Undecided), ("b.txt", expected));
-        forecast.Changed.Should().ContainSingle().Which.Should().EndWith("b.txt");
+        OriginalsForecast forecast = await SayAsync(dir, Chain(source, Filter("filename", "equals", "a.txt"), rename, output), ("a.txt", Keep), ("b.txt", Keep));
+        forecast.Changed.Should().BeEmpty();
     }
 
-    /// <summary>b.txt is found at its copy before the other output's file is known to take its place.</summary>
+    /// <summary>b.txt is refused at its copy before the other output's file is known to want its place.</summary>
     [Fact]
-    public async Task Original_with_a_failing_result_is_still_said_to_be_replaced()
+    public async Task Original_with_a_failing_result_is_said_to_be_kept_from_other_results()
     {
         using var dir = new TempDirectory();
         NodeDefinition source = await SourceAsync(dir, "in", ("b.txt", "b"));
@@ -157,12 +157,12 @@ public class OriginalsForecastTests
         await WriteAsync(dir, "moved", ("b.txt", "a longer text"));
         NodeDefinition moving = Output(dir, "moved", "move");
         NodeDefinition replacing = Output(dir, "in", "copy", overwrite: true);
-        await SayAsync(dir, Graph([source, other, moving, replacing], (source, moving), (other, replacing)), ("b.txt", Replace));
+        await SayAsync(dir, Graph([source, other, moving, replacing], (source, moving), (other, replacing)), ("b.txt", Keep));
     }
 
-    /// <summary>The size filter may let the resized picture pass after all, and it may then take any name in the folder.</summary>
+    /// <summary>The size filter may let the resized picture pass after all, but it then finds a file that stays.</summary>
     [Fact]
-    public async Task Dropped_original_a_missed_picture_may_replace_is_not_said_to_be_kept()
+    public async Task Dropped_original_is_said_to_be_kept_from_a_picture_the_dry_run_missed()
     {
         using var dir = new TempDirectory();
         NodeDefinition pictures = await SourceAsync(dir, "pictures", []);
@@ -176,8 +176,8 @@ public class OriginalsForecastTests
         PipelineGraph graph = Graph(
             [pictures, source, resize, smaller, none, replacing, moving],
             (pictures, resize), (resize, smaller), (smaller, replacing), (source, none), (none, moving));
-        OriginalsForecast forecast = await SayAsync(dir, graph, ("b.png", MayBeReplaced));
-        forecast.Changed.Should().ContainSingle();
+        OriginalsForecast forecast = await SayAsync(dir, graph, ("b.png", Keep));
+        forecast.Changed.Should().BeEmpty();
     }
 
     /// <summary>
@@ -509,6 +509,8 @@ public class OriginalsForecastTests
         int pipelines = int.TryParse(Environment.GetEnvironmentVariable("FLOWFORGE_RANDOM_PIPELINES"), NumberStyles.None, CultureInfo.InvariantCulture, out int asked) ? asked : 150;
         var said = new Dictionary<string, int>(StringComparer.Ordinal) { [Delete] = 0, [Keep] = 0, [Undecided] = 0, [Replace] = 0, [MayBeReplaced] = 0, [OriginalsForecast.Anything] = 0 };
         int goneOfUndecided = 0;
+        int refused = 0;
+        int traded = 0;
         var wrong = new List<string>();
         for (int seed = 0; seed < pipelines; seed++)
         {
@@ -520,14 +522,18 @@ public class OriginalsForecastTests
                 said[verdict]++;
             }
 
+            refused += forecast.Live.Jobs.Count(j => j.ErrorMessage?.Contains("is a file of this run that stays where it is", StringComparison.Ordinal) == true);
+            traded += forecast.Dry.Jobs.SelectMany(j => j.NodeLog).Count(l => l.Contains("trade names", StringComparison.Ordinal));
             goneOfUndecided += forecast.Said.Count(s => OriginalsForecast.Is(s.Value, Undecided) && forecast.Gone.Contains(s.Key));
             wrong.AddRange(forecast.Contradictions().Select(c => string.Create(CultureInfo.InvariantCulture, $"seed {seed}: {c.Replace(dir.Path, string.Empty, StringComparison.Ordinal)}")));
         }
 
-        _output.WriteLine($"[random] pipelines={pipelines} to-delete={said[Delete]} kept={said[Keep]} undecided={said[Undecided]} of-which-gone={goneOfUndecided} replaced={said[Replace]} may-be-replaced={said[MayBeReplaced]} anything={said[OriginalsForecast.Anything]} contradictions={wrong.Count}");
+        _output.WriteLine($"[random] pipelines={pipelines} to-delete={said[Delete]} kept={said[Keep]} undecided={said[Undecided]} of-which-gone={goneOfUndecided} replaced={said[Replace]} may-be-replaced={said[MayBeReplaced]} anything={said[OriginalsForecast.Anything]} refused={refused} traded={traded} contradictions={wrong.Count}");
         wrong.ForEach(_output.WriteLine);
         wrong.Should().BeEmpty();
         said.Values.Should().OnlyContain(count => count > 0, "each answer must be given to be tested");
+        refused.Should().BePositive("a file that stays must have been wanted by another");
+        traded.Should().BePositive("files must have traded names");
         goneOfUndecided.Should().BeInRange(1, said[Undecided] - 1, "both outcomes must happen to what was left open");
     }
 

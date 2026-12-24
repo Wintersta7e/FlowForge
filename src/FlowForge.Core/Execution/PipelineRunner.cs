@@ -33,8 +33,11 @@ public class PipelineRunner
     /// <summary>Opens each of the two files a claim compares.</summary>
     internal Func<string, Stream> OpenForComparing { get; init; } = FileComparison.OpenForReading;
 
-    /// <summary>Creates the copy of an input that another delivery overwrites.</summary>
-    internal Func<string, Stream> CreateStagedCopy { get; init; } = static path =>
+    /// <summary>Gives an input a second name before a file it trades names with takes its place; false when the disk cannot.</summary>
+    internal Func<string, string, bool> LinkOriginal { get; init; } = HardLink.TryCreate;
+
+    /// <summary>Creates the copy of an input that is kept where it cannot have a second name.</summary>
+    internal Func<string, Stream> CreateKeptCopy { get; init; } = static path =>
         new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
 
     /// <summary>The free bytes on the drive that holds a path, or null when nothing tells.</summary>
@@ -84,7 +87,7 @@ public class PipelineRunner
                 RunContext.SweepStaleRuns(_stagingRoot, _logger);
             }
 
-            context.MovesOriginals = outputs.Values.Any(o => o.MovesOriginals);
+            context.OriginalsMayGo = outputs.Values.Any(o => o.MovesOriginals);
             context.Destinations.ReplacedFolders = [.. outputs.Values.Select(o => o.ReplacesFilesIn).OfType<string>().Select(PathGuard.TryResolvePath).OfType<string>()];
             IReadOnlyList<Connection> connections = validation.Connections;
             var router = new JobRouter(connections, context);
@@ -99,8 +102,7 @@ public class PipelineRunner
                 validation.Order,
                 connections,
                 transforms.Where(t => StagingSpace.IsImageStep(t.Node)).Select(t => t.Id).ToHashSet(),
-                outputs.Keys.ToHashSet(),
-                context.Destinations.ReplacedFolders);
+                outputs.Keys.ToHashSet());
             result.TotalFiles = await DiscoverJobsAsync(sources, leadsToMove, router, context, space, progress, ct).ConfigureAwait(false);
 
             progress?.Report(new PhaseChanged(ExecutionPhase.Processing));
@@ -179,8 +181,8 @@ public class PipelineRunner
                 ct.ThrowIfCancellationRequested();
                 job.OriginalNumber = discovered++;
                 job.ContentPath = job.OriginalPath;
-                (string? resolved, long? size) = context.Lineages.AddOriginal(job, moveAhead: leadsToMove.Contains(id));
-                space?.Add(id, resolved, size);
+                long? size = context.Lineages.AddOriginal(job, moveAhead: leadsToMove.Contains(id));
+                space?.Add(id, size);
                 router.Emit(job, id);
 
                 if (discovered == 1 || discovered - lastReportedCount >= 100)
@@ -245,7 +247,7 @@ public class PipelineRunner
         IProgress<PipelineProgressEvent>? progress,
         CancellationToken ct)
     {
-        var deliveries = new List<Delivery>();
+        var claimed = new List<Delivery>();
         foreach (Connection connection in connections.Where(c => outputs.ContainsKey(c.ToNode)))
         {
             IOutputNode output = outputs[connection.ToNode];
@@ -255,10 +257,15 @@ public class PipelineRunner
                 job.OutputNumber = outputNumbers[connection.ToNode];
                 if (await ClaimDeliveryAsync(job, output, context, result, progress, ct).ConfigureAwait(false) is { } delivery)
                 {
-                    deliveries.Add(delivery);
+                    claimed.Add(delivery);
                 }
             }
         }
+
+        // Every file a filter dropped or a step failed on is known by now, and nothing is delivered yet.
+        var replacements = new InputReplacements(claimed, context.Lineages);
+        replacements.Settle(delivery => RefuseReplacement(delivery, context, result, progress));
+        context.OriginalsMayGo |= replacements.Any;
 
         List<(FileJob Job, BranchEnd End)> awaiting = context.AwaitingClaims ?? [];
         context.AwaitingClaims = null;
@@ -267,199 +274,282 @@ public class PipelineRunner
             RecordEnd(job, end, result, progress);
         }
 
-        deliveries = await CopyAsideReplacedInputsAsync(deliveries, context, result, progress, ct).ConfigureAwait(false);
-
-        var semaphore = new SemaphoreSlim(_maxConcurrency);
-        var outputTasks = new List<Task>();
-
-        try
-        {
-            foreach (Delivery delivery in deliveries)
-            {
-                await semaphore.WaitAsync(ct).ConfigureAwait(false);
-                outputTasks.Add(ConsumeJobAsync(delivery.Job, delivery.Output, delivery.Claim, context, result, progress, semaphore, ct));
-            }
-
-            await Task.WhenAll(outputTasks).ConfigureAwait(false);
-        }
-        catch
-        {
-            // Drain all in-flight tasks before disposing the semaphore
-            // so that Release() calls in ConsumeJobAsync don't hit a disposed object
-            if (outputTasks.Count > 0)
-            {
-                try
-                {
-                    await Task.WhenAll(outputTasks).ConfigureAwait(false);
-                }
-                catch
-                {
-                    // tasks handle their own errors via per-job exception handling
-                }
-            }
-
-            throw;
-        }
-        finally
-        {
-            // Safe to dispose: all tasks are awaited in both normal and error paths above
-            semaphore.Dispose();
-        }
+        await DeliverAsync(replacements, context, result, progress, ct).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Before the first delivery, copies every input that a claim of another job overwrites (its destination
-    /// or backup path) into the run's staging folder and points the input's readers at the copy, so every
-    /// delivery reads the bytes its input had when the run started. A dry run makes the same decision and only
-    /// logs it. When the copy fails, the job whose claim would overwrite the input fails instead, and the input
-    /// stays untouched. Returns the deliveries still to make.
+    /// Makes the deliveries, several at once. One that takes the place of an input starts only after every other delivery
+    /// of that input: the input is then read no more, and if one of them failed it stays.
     /// </summary>
-    private async Task<List<Delivery>> CopyAsideReplacedInputsAsync(
-        List<Delivery> deliveries,
+    private async Task DeliverAsync(
+        InputReplacements replacements,
         RunContext context,
         ExecutionResult result,
         IProgress<PipelineProgressEvent>? progress,
         CancellationToken ct)
     {
-        if (!deliveries.Exists(d => d.Claim?.Kind is ClaimKind.Replace or ClaimKind.ReplaceWithBackup))
+        var ready = new Queue<DeliveryStep>(replacements.Start());
+        var active = new List<Task<DeliveryStep>>();
+        try
         {
-            return deliveries;
-        }
-
-        (Dictionary<string, List<FileJob>> readers, List<FileJob> unresolved) = IndexReaders(deliveries);
-        var handled = new HashSet<FileJob>();
-        var refused = new HashSet<FileJob>();
-        foreach (Delivery delivery in deliveries)
-        {
-            if (delivery.Claim is not { Kind: ClaimKind.Replace or ClaimKind.ReplaceWithBackup } claim)
+            while (ready.Count > 0 || active.Count > 0)
             {
-                continue;
-            }
-
-            bool Eligible(FileJob reader) => reader != delivery.Job && !handled.Contains(reader) && !refused.Contains(reader);
-            string[] targets = claim.BackupPath is null ? [claim.Path] : [claim.Path, claim.BackupPath];
-            foreach (string target in targets)
-            {
-                ct.ThrowIfCancellationRequested();
-                try
+                while (ready.Count > 0 && active.Count < _maxConcurrency)
                 {
-                    var affected = ReadersOf(target, readers, unresolved, Eligible).ToList();
-                    await CopyAsideAsync(affected, handled, context, ct).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                    DeliveryStep step = ready.Dequeue();
+                    active.Add(DeliverStepAsync(step, replacements, context, result, progress, ct));
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+
+                Task<DeliveryStep> ended = await Task.WhenAny(active).ConfigureAwait(false);
+                active.Remove(ended);
+                foreach (DeliveryStep next in replacements.Finish(await ended.ConfigureAwait(false)))
                 {
-                    FailOutput(delivery.Job, delivery.Output, new IOException(
-                        StagingSpace.IsFull(ex)
-                            ? $"{StagingSpace.FullMessage(_stagingRoot)} The folder was to keep a copy of '{target}', which this run still reads and '{delivery.Job.OriginalPath}' would overwrite."
-                            : $"'{target}' is an input this run still reads, and it could not be copied aside before '{delivery.Job.OriginalPath}' overwrites it: {ex.Message}",
-                        ex));
-                    RecordTerminal(delivery.Job, context, result, progress);
-                    refused.Add(delivery.Job);
-                    break;
+                    ready.Enqueue(next);
                 }
             }
+
+            if (replacements.Unfinished > 0)
+            {
+                throw new UnreachableException($"{replacements.Unfinished} deliveries wait for each other.");
+            }
+        }
+        catch
+        {
+            // The run folder goes when the run ends, so nothing may still read from it.
+            try
+            {
+                await Task.WhenAll(active).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Every task has dealt with its own errors.
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>Makes the deliveries of one step and returns it.</summary>
+    private async Task<DeliveryStep> DeliverStepAsync(
+        DeliveryStep step,
+        InputReplacements replacements,
+        RunContext context,
+        ExecutionResult result,
+        IProgress<PipelineProgressEvent>? progress,
+        CancellationToken ct)
+    {
+        if (step.Deliveries.Any(replacements.MustNotReplace))
+        {
+            // In a circle the refusal of one refuses the next.
+            foreach (Delivery delivery in step.Deliveries)
+            {
+                RefuseReplacement(delivery, context, result, progress);
+            }
+
+            return step;
         }
 
-        return deliveries.FindAll(d => !refused.Contains(d.Job));
+        if (step.Deliveries.Count > 1)
+        {
+            if (!context.DryRun)
+            {
+                await DeliverCircleAsync(step, replacements, context, result, progress, ct).ConfigureAwait(false);
+                return step;
+            }
+
+            bool certain = !step.Deliveries.Any(d => d.Claim!.Kind.IsComparedAtRun());
+            foreach (Delivery delivery in certain ? step.Deliveries : [])
+            {
+                delivery.Job.NodeLog.Add($"Would keep '{replacements.ReplacerOf(delivery, step).Claim!.Path}' under a second name first: files of this run trade names [dry-run]");
+            }
+        }
+
+        foreach (Delivery delivery in step.Deliveries)
+        {
+            await ConsumeJobAsync(delivery.Job, delivery.Output, delivery.Claim, context, result, progress, ct).ConfigureAwait(false);
+        }
+
+        return step;
     }
 
     /// <summary>
-    /// Every delivery's content, resolved through links once and keyed ignoring case. A path that cannot be
-    /// resolved may be any file, so its reader counts as reading every file a claim overwrites.
+    /// Saves files that trade names, all of them or none. Each input is first kept under a second name in its own folder:
+    /// a copy elsewhere would be lost when the run is killed, and putting it back could find the disk full. When one
+    /// file cannot be saved, or the run is cancelled, every input gets its name back.
     /// </summary>
-    private static (Dictionary<string, List<FileJob>> Readers, List<FileJob> Unresolved) IndexReaders(List<Delivery> deliveries)
+    private async Task DeliverCircleAsync(
+        DeliveryStep step,
+        InputReplacements replacements,
+        RunContext context,
+        ExecutionResult result,
+        IProgress<PipelineProgressEvent>? progress,
+        CancellationToken ct)
     {
-        var readers = new Dictionary<string, List<FileJob>>(StringComparer.OrdinalIgnoreCase);
-        var unresolved = new List<FileJob>();
-        foreach (Delivery delivery in deliveries)
-        {
-            string resolved;
-            try
-            {
-                resolved = PathGuard.ResolvePath(delivery.Job.ContentPath);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                unresolved.Add(delivery.Job);
-                continue;
-            }
-
-            if (!readers.TryGetValue(resolved, out List<FileJob>? list))
-            {
-                list = [];
-                readers[resolved] = list;
-            }
-
-            list.Add(delivery.Job);
-        }
-
-        return (readers, unresolved);
-    }
-
-    /// <summary>The eligible jobs that may read <paramref name="target"/>: one lookup, then a same-file check only on a hit.</summary>
-    private static IEnumerable<FileJob> ReadersOf(
-        string target,
-        Dictionary<string, List<FileJob>> readers,
-        List<FileJob> unresolved,
-        Func<FileJob, bool> eligible)
-    {
-        IEnumerable<FileJob> named = readers.TryGetValue(PathGuard.ResolvePath(target), out List<FileJob>? list)
-            ? list.Where(reader => eligible(reader) && PathGuard.MayBeSameFile(reader.ContentPath, target))
-            : [];
-        return named.Concat(unresolved.Where(eligible));
-    }
-
-    /// <summary>Points each reader at a staged copy of the file it reads, one copy per file; a dry run only logs it.</summary>
-    private async Task CopyAsideAsync(List<FileJob> affected, HashSet<FileJob> handled, RunContext context, CancellationToken ct)
-    {
-        foreach (IGrouping<string, FileJob> file in affected.GroupBy(reader => reader.ContentPath, StringComparer.Ordinal))
-        {
-            if (context.DryRun)
-            {
-                foreach (FileJob reader in file)
-                {
-                    reader.NodeLog.Add($"Would copy '{file.Key}' aside first: another delivery of this run overwrites it [dry-run]");
-                }
-            }
-            else
-            {
-                string copy = await CopyToStagingAsync(file.Key, context, ct).ConfigureAwait(false);
-                foreach (FileJob reader in file)
-                {
-                    context.SetContent(reader, copy);
-                }
-            }
-
-            handled.UnionWith(file);
-        }
-    }
-
-    /// <summary>Copies a file into the run's staging folder, keeping its creation and last-write times.</summary>
-    private async Task<string> CopyToStagingAsync(string path, RunContext context, CancellationToken ct)
-    {
-        string staged = context.NewStagingPath(Path.GetExtension(path));
+        // By the delivery that brings the input.
+        var kept = new Dictionary<FileJob, (string Path, string Copy)>();
+        var names = step.Deliveries.ToDictionary(d => d.Job, d => d.Job.CurrentPath);
+        var touched = new HashSet<string>(StringComparer.Ordinal);
+        Delivery current = step.Deliveries[0];
         try
         {
+            foreach (Delivery delivery in step.Deliveries)
+            {
+                current = delivery;
+                string path = replacements.ReplacerOf(delivery, step).Claim!.Path;
+                string copy = await KeepOriginalAsync(path, ct).ConfigureAwait(false);
+                kept.Add(delivery.Job, (path, copy));
+                if (PathGuard.MayBeSameFile(delivery.Job.ContentPath, path))
+                {
+                    context.SetContent(delivery.Job, copy);
+                }
+            }
+
+            foreach (Delivery delivery in step.Deliveries)
+            {
+                current = delivery;
+                touched.Add(delivery.Claim!.Path);
+                await delivery.Output.ConsumeAsync(delivery.Job, delivery.Claim, context, ct).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            Dictionary<FileJob, string> notPutBack = await PutBackAsync(kept, touched).ConfigureAwait(false);
+            if (ex is OperationCanceledException)
+            {
+                throw;
+            }
+
+            foreach (Delivery delivery in step.Deliveries)
+            {
+                delivery.Job.CurrentPath = names[delivery.Job];
+                string reason = delivery == current
+                    ? ex.Message
+                    : $"This file trades names with others, and '{Path.GetFileName(current.Job.OriginalPath)}' could not be saved, so every one of them stays as it was.";
+                FailOutput(delivery.Job, delivery.Output, new IOException(notPutBack.TryGetValue(delivery.Job, out string? lost) ? $"{reason} {lost}" : reason, ex));
+                RecordTerminal(delivery.Job, context, result, progress);
+            }
+
+            return;
+        }
+
+        foreach ((_, string copy) in kept.Values)
+        {
+            DeleteKept(copy);
+        }
+
+        foreach (Delivery delivery in step.Deliveries)
+        {
+            delivery.Job.Status = FileJobStatus.Succeeded;
+            RecordTerminal(delivery.Job, context, result, progress);
+        }
+    }
+
+    /// <summary>
+    /// Keeps the file at <paramref name="path"/> under a second name beside it and returns that name. Where the disk
+    /// gives a file one name only, it is a copy, on disk before this returns.
+    /// </summary>
+    private async Task<string> KeepOriginalAsync(string path, CancellationToken ct)
+    {
+        string copy = $"{path}.{Guid.NewGuid():N}.kept";
+        try
+        {
+            if (LinkOriginal(path, copy))
+            {
+                return copy;
+            }
+
             FileStream source = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
             await using (source.ConfigureAwait(false))
             {
-                Stream copy = CreateStagedCopy(staged);
-                await using (copy.ConfigureAwait(false))
+                Stream target = CreateKeptCopy(copy);
+                await using (target.ConfigureAwait(false))
                 {
-                    await source.CopyToAsync(copy, ct).ConfigureAwait(false);
+                    await source.CopyToAsync(target, ct).ConfigureAwait(false);
+                    await target.FlushAsync(ct).ConfigureAwait(false);
+                    if (target is FileStream file)
+                    {
+                        RandomAccess.FlushToDisk(file.SafeFileHandle);
+                    }
                 }
             }
 
             var info = new FileInfo(path);
-            File.SetCreationTimeUtc(staged, info.CreationTimeUtc);
-            File.SetLastWriteTimeUtc(staged, info.LastWriteTimeUtc);
-            return staged;
+            File.SetCreationTimeUtc(copy, info.CreationTimeUtc);
+            File.SetLastWriteTimeUtc(copy, info.LastWriteTimeUtc);
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(copy, info.UnixFileMode);
+            }
+
+            return copy;
         }
-        catch
+        catch (Exception ex)
         {
-            context.DiscardStaged(staged);
-            throw;
+            DeleteKept(copy);
+            if (ex is not (IOException or UnauthorizedAccessException))
+            {
+                throw;
+            }
+
+            throw new IOException(
+                StagingSpace.IsFull(ex)
+                    ? $"'{path}' trades names with other files, and its drive has no room for the copy the run needs meanwhile. Free some space there and run again."
+                    : $"'{path}' trades names with other files, and the copy the run needs meanwhile could not be made: {ex.Message}",
+                ex);
         }
+    }
+
+    /// <summary>
+    /// Gives every kept input its name back where a delivery took it. Returns what to say about those that could not have
+    /// it; their bytes stay under the second name.
+    /// </summary>
+    private async Task<Dictionary<FileJob, string>> PutBackAsync(Dictionary<FileJob, (string Path, string Copy)> kept, HashSet<string> touched)
+    {
+        var failed = new Dictionary<FileJob, string>();
+        foreach ((FileJob job, (string path, string copy)) in kept)
+        {
+            try
+            {
+                // A delivery that failed left the file there as it was, and another program may hold it open.
+                if (touched.Contains(path)
+                    && !(File.Exists(path) && await FileComparison.HaveSameBytesAsync(copy, path, FileComparison.OpenForReading, CancellationToken.None).ConfigureAwait(false)))
+                {
+                    File.Move(copy, path, overwrite: true);
+                }
+
+                DeleteKept(copy);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogError(ex, "Could not put '{Path}' back; it is kept as '{Copy}'", path, copy);
+                failed[job] = $"It could not get its name back; it is kept as '{copy}'.";
+            }
+        }
+
+        return failed;
+    }
+
+    private void DeleteKept(string copy)
+    {
+        try
+        {
+            File.Delete(copy);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "Could not delete the second name '{Copy}' of a file that traded names", copy);
+        }
+    }
+
+    /// <summary>Fails a job whose result would take the place of an input that stays.</summary>
+    private void RefuseReplacement(Delivery delivery, RunContext context, ExecutionResult result, IProgress<PipelineProgressEvent>? progress)
+    {
+        delivery.Job.PreviewClaim = null;
+        var refusal = new IOException(InputReplacements.RefusalMessage(delivery.Claim!.Path));
+        RecordOutputFailure(delivery.Job, delivery.Output, refusal);
+        _logger.LogInformation(refusal, "Output node {Node} refused {File}", delivery.Output.TypeKey, delivery.Job.FileName);
+        RecordTerminal(delivery.Job, context, result, progress);
     }
 
     private async Task ApplyTransformAsync(
@@ -721,27 +811,19 @@ public class PipelineRunner
         RunContext context,
         ExecutionResult result,
         IProgress<PipelineProgressEvent>? progress,
-        SemaphoreSlim semaphore,
         CancellationToken ct)
     {
         try
         {
-            try
-            {
-                await output.ConsumeAsync(job, claim, context, ct).ConfigureAwait(false);
-                job.Status = FileJobStatus.Succeeded;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                FailOutput(job, output, ex);
-            }
-
-            RecordTerminal(job, context, result, progress);
+            await output.ConsumeAsync(job, claim, context, ct).ConfigureAwait(false);
+            job.Status = FileJobStatus.Succeeded;
         }
-        finally
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            semaphore.Release();
+            FailOutput(job, output, ex);
         }
+
+        RecordTerminal(job, context, result, progress);
     }
 
     private void FailOutput(FileJob job, IOutputNode output, Exception ex)
@@ -908,7 +990,4 @@ public class PipelineRunner
             job.NodeLog.Add($"Move: could not delete original '{Path.GetFileName(original)}': {ex.Message}");
         }
     }
-
-    /// <summary>One claimed job waiting for its output to deliver it.</summary>
-    private sealed record Delivery(FileJob Job, IOutputNode Output, DestinationClaim? Claim);
 }

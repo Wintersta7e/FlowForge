@@ -198,7 +198,7 @@ public class MoveOutputTests
     }
 
     [Fact]
-    public async Task In_place_move_that_cannot_copy_aside_fails_the_overwriting_file()
+    public async Task In_place_renumber_needs_no_staging_folder()
     {
         using var dir = new TempDirectory();
         string data = await CreateRenumberCaseAsync(dir);
@@ -211,37 +211,41 @@ public class MoveOutputTests
 
         string listing = await ContentsAsync(result, data);
         _output.WriteLine($"[renumber-unstaged] {listing}");
-        result.Succeeded.Should().Be(1, listing);
-        FileJob failed = result.Jobs.Should().ContainSingle(j => j.Status == FileJobStatus.Failed, listing).Subject;
-        failed.OriginalPath.Should().Be(Path.Combine(data, "a.txt"), listing);
-        failed.ErrorMessage.Should().Contain($"'{Path.Combine(data, "002.txt")}'", listing).And.Contain($"'{Path.Combine(data, "a.txt")}'", listing);
+        result.Succeeded.Should().Be(2, listing);
         (await File.ReadAllTextAsync(Path.Combine(data, "001.txt"))).Should().Be("TWO", listing);
-        (await File.ReadAllTextAsync(Path.Combine(data, "002.txt"))).Should().Be("TWO", listing);
-        (await File.ReadAllTextAsync(Path.Combine(data, "a.txt"))).Should().Be("AAA", listing);
+        (await File.ReadAllTextAsync(Path.Combine(data, "002.txt"))).Should().Be("AAA", listing);
+        File.Exists(Path.Combine(data, "a.txt")).Should().BeFalse(listing);
     }
 
-    [Fact]
-    public async Task Dry_run_of_an_in_place_renumber_names_the_input_it_copies_aside()
+    [Theory]
+    [InlineData("asc", false)]
+    [InlineData("desc", true)]
+    public async Task Dry_run_says_which_files_trade_names(string direction, bool trade)
     {
         using var dir = new TempDirectory();
-        string data = await CreateRenumberCaseAsync(dir);
+        string data = Directory.CreateDirectory(Path.Combine(dir.Path, "data")).FullName;
+        string one = Path.Combine(data, "001.txt");
+        string two = Path.Combine(data, "002.txt");
+        await File.WriteAllTextAsync(one, "ONE");
 
-        // Another size than the file it lands on, so the dry run knows without reading that it replaces it.
-        await File.WriteAllTextAsync(Path.Combine(data, "a.txt"), "AAA, LONGER");
+        // Another size, so the dry run knows without reading that each replaces the other.
+        await File.WriteAllTextAsync(two, "TWO, LONGER");
         var before = TreeSnapshot.Take(data);
+        PipelineGraph graph = PipelineBuilder.New()
+            .AddSource("FolderInput", new { path = data })
+            .AddTransform("Sort", new { field = "filename", direction })
+            .AddTransform("RenamePattern", new { pattern = "{counter:000}{ext}", startIndex = 1 })
+            .AddOutput("FolderOutput", new { path = data, mode = "move", overwrite = true })
+            .Build();
 
-        ExecutionResult result = await CreateRunner(dir, maxConcurrency: 2)
-            .RunAsync(RenumberInPlace(data, new { path = data, mode = "move", overwrite = true }), dryRun: true);
+        ExecutionResult result = await CreateRunner(dir, maxConcurrency: 2).RunAsync(graph, dryRun: true);
 
         string listing = string.Join(" | ", result.Jobs.Select(j => $"{Path.GetFileName(j.OriginalPath)}→{j.FileName} {j.Status}: {string.Join("; ", j.NodeLog)}"));
         _output.WriteLine($"[renumber-dry] {listing}");
-        result.Succeeded.Should().Be(2, listing);
-        result.Jobs.Select(j => j.FileName).Should().BeEquivalentTo(["001.txt", "002.txt"], listing);
-        string copyAside = $"Would copy '{Path.Combine(data, "002.txt")}' aside first: another delivery of this run overwrites it [dry-run]";
-        FileJob reader = result.Jobs.Single(j => string.Equals(j.OriginalPath, Path.Combine(data, "002.txt"), StringComparison.Ordinal));
-        FileJob overwriter = result.Jobs.Single(j => string.Equals(j.OriginalPath, Path.Combine(data, "a.txt"), StringComparison.Ordinal));
-        reader.NodeLog.Should().ContainSingle(line => string.Equals(line, copyAside, StringComparison.Ordinal), listing);
-        overwriter.NodeLog.Should().NotContain(line => line.Contains("aside", StringComparison.Ordinal), listing);
+        string[] lines = [.. result.Jobs.OrderBy(j => j.OriginalPath, StringComparer.Ordinal).SelectMany(j => j.NodeLog).Where(line => line.Contains("second name", StringComparison.Ordinal))];
+        lines.Should().Equal(
+            trade ? new[] { one, two }.Select(path => $"Would keep '{path}' under a second name first: files of this run trade names [dry-run]") : [],
+            listing);
         TreeSnapshot.AssertUnchanged(before, TreeSnapshot.Take(data), _output, "renumber dry run");
         Directory.Exists(dir.StagingRoot).Should().BeFalse(listing);
     }
@@ -305,7 +309,7 @@ public class MoveOutputTests
         string input = Path.Combine(dir.Path, "in");
         RetargetAfterFirstDelivery retarget = await RetargetAfterFirstDelivery.CreateAsync(dir, input, first, second);
 
-        // a.txt is delivered onto 001.txt first; the link then moves before 001.txt's own job ends.
+        // 001.txt is delivered first, because a.txt takes its place. The link then moves, so a.txt is not found any more.
         PipelineGraph graph = PipelineBuilder.New()
             .AddSource("FolderInput", new { path = input, filter = "*.txt" })
             .AddTransform("Sort", new { field = "filename", direction = "desc" })
@@ -317,9 +321,10 @@ public class MoveOutputTests
         string listing = await ContentsAsync(result, first, second);
         _output.WriteLine($"[retargeted-claimed] {listing}");
         retarget.Retargeted.Should().BeTrue(listing);
-        result.Succeeded.Should().Be(2, listing);
+        result.Succeeded.Should().Be(1, listing);
         (await File.ReadAllTextAsync(unrelated)).Should().Be("OTHER", listing);
-        (await File.ReadAllTextAsync(Path.Combine(first, "001.txt"))).Should().Be("AAA", listing);
+        (await File.ReadAllTextAsync(Path.Combine(first, "a.txt"))).Should().Be("AAA", listing);
+        (await File.ReadAllTextAsync(Path.Combine(first, "001.txt"))).Should().Be("ONE", listing);
         (await File.ReadAllTextAsync(Path.Combine(first, "002.txt"))).Should().Be("ONE", listing);
     }
 

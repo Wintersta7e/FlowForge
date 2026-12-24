@@ -7,18 +7,24 @@ namespace FlowForge.Tests.Helpers;
 /// <summary>
 /// A small pipeline and the files it meets, drawn from a seed. Names and contents come from short lists, so clashes,
 /// files already there and pictures that do not open are common; so are names that differ only in case, a file where a
-/// subfolder has to be, and an earlier run that left some originals behind.
+/// subfolder has to be, and an earlier run that left some originals behind. One in three saves everything into the folder
+/// it reads, over what is there, so files take each other's names, trade them, or want that of one that stays.
 /// </summary>
 internal static class RandomMovePipeline
 {
     private static readonly string[] Names = ["a.txt", "b.txt", "1.txt", "2.txt", "a.png", "b.png", "1.png", "a.txt.bak", "A.txt", "a_1.txt", "sub"];
 
-    private static readonly string[] Texts = ["one", "two", "three"];
+    private static readonly string[] Texts = ["one", "two", "three", "forty", "seventeen", "one hundred"];
 
     public static async Task<PipelineGraph> CreateAsync(string root, int seed, string stagingRoot)
     {
 #pragma warning disable CA5394 // A fixed seed is the point: a failure must come back.
         var random = new Random(seed);
+        if (random.Next(3) == 0)
+        {
+            return await CreateInPlaceAsync(root, stagingRoot, random);
+        }
+
         string[] folders = [.. new[] { "in", "more", "out", "other" }.Select(name => Directory.CreateDirectory(Path.Combine(root, name)).FullName)];
         foreach ((string folder, int index) in folders.Select((folder, index) => (folder, index)))
         {
@@ -81,6 +87,67 @@ internal static class RandomMovePipeline
         return graph;
     }
 
+    /// <summary>One folder is read and written, and its files have few names, so most results find one of them there.</summary>
+    private static async Task<PipelineGraph> CreateInPlaceAsync(string root, string stagingRoot, Random random)
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(root, "in")).FullName;
+
+        // Files numbered the other way round trade names; a filter before a rename leaves files whose names are wanted.
+        int shape = random.Next(3);
+        bool reversed = shape == 0;
+        string[] names = reversed ? ["1.txt", "2.txt", "3.txt", "4.txt"] : ["a.txt", "b.txt", "1.txt", "2.txt", "3.txt", "a.png", "b.png"];
+        foreach (string name in names.Where(_ => random.Next(4) > 0))
+        {
+            await FillAsync(folder, name, random);
+        }
+
+        var graph = new PipelineGraph();
+        var feeds = new List<NodeDefinition> { Add(graph, "FolderInput", new { path = folder }) };
+        int[] steps = shape switch
+        {
+            0 => [4, 3, .. Enumerable.Range(0, random.Next(2)).Select(_ => random.Next(9))],
+            1 => [6, 0, 1, 2],
+            _ => [.. Enumerable.Range(0, 1 + random.Next(4)).Select(_ => random.Next(9))],
+        };
+        foreach (int step in steps)
+        {
+            (string typeKey, object config) = step switch
+            {
+                0 => ("RenameRegex", new { pattern = "^a", replacement = "b" }),
+                1 => ("RenameRegex", new { pattern = "^b", replacement = "1" }),
+                2 => ("RenameRegex", new { pattern = "^1", replacement = "a" }),
+                3 => ("RenamePattern", new { pattern = "{counter}{ext}" }),
+                4 => ("Sort", new { field = "filename", direction = "desc" }),
+                5 => ("Sort", new { field = "size", direction = "asc" }),
+                6 => ("Filter", Condition("size", "greaterthan", "3")),
+                7 => ("Filter", Condition("extension", "equals", ".txt")),
+                _ => ("ImageResize", (object)new { width = 8 }),
+            };
+            NodeDefinition node = Add(graph, typeKey, config);
+            Wire(graph, [feeds[^1]], node, 1, random);
+            feeds.Add(node);
+        }
+
+        for (int output = 1 + random.Next(2); output > 0; output--)
+        {
+            NodeDefinition node = Add(graph, "FolderOutput", new
+            {
+                path = folder,
+                mode = random.Next(3) == 0 ? "copy" : "move",
+                overwrite = true,
+                enableBackup = random.Next(3) == 0,
+            });
+            Wire(graph, output == 1 ? [feeds[^1]] : feeds, node, 1, random);
+        }
+
+        if (random.Next(4) == 0)
+        {
+            await RunBeforeAsync(graph, [folder], stagingRoot, random);
+        }
+
+        return graph;
+    }
+
     /// <summary>Runs the pipeline for real and puts some of the inputs it took away or changed back.</summary>
     private static async Task RunBeforeAsync(PipelineGraph graph, string[] inputs, string stagingRoot, Random random)
     {
@@ -105,14 +172,20 @@ internal static class RandomMovePipeline
                 continue;
             }
 
-            if (path.EndsWith(".png", StringComparison.Ordinal) && random.Next(3) > 0)
-            {
-                TestFileFactory.CreateTestPng(path, 40, 40);
-            }
-            else
-            {
-                await File.WriteAllTextAsync(path, Texts[random.Next(Texts.Length)]);
-            }
+            await FillAsync(folder, Path.GetFileName(path), random);
+        }
+    }
+
+    private static async Task FillAsync(string folder, string name, Random random)
+    {
+        string path = Path.Combine(folder, name);
+        if (path.EndsWith(".png", StringComparison.Ordinal) && random.Next(3) > 0)
+        {
+            TestFileFactory.CreateTestPng(path, 40, 40);
+        }
+        else
+        {
+            await File.WriteAllTextAsync(path, Texts[random.Next(Texts.Length)]);
         }
     }
 
