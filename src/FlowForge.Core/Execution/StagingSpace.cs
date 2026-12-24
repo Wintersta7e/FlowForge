@@ -49,7 +49,7 @@ internal sealed class StagingSpace
     /// <summary>The bytes counted so far.</summary>
     public long Needed { get; private set; }
 
-    public static bool IsImageStep(ITransformNode node) => node is ImageResizeNode or ImageConvertNode or ImageCompressNode;
+    public static bool IsImageStep(ITransformNode node) => node is ImageResizeNode or ImageConvertNode or ImageCompressNode or MetadataRemoveNode;
 
     /// <summary>
     /// The free bytes on the drive that holds <paramref name="path"/>, asked of the nearest folder that exists; null when

@@ -477,11 +477,15 @@ internal sealed class VisualSession : IDisposable
             .Single(list => ReferenceEquals(list.ItemsSource, ViewModel.Properties.Fields))
             .GetRealizedContainers().OfType<ContentPresenter>().ToList();
 
-    // Every current field has a laid-out card in the inspector, in field order.
+    /// <summary>The text in place of fields; null while the inspector shows none.</summary>
+    public TextBlock? InspectorNote() =>
+        Window.GetVisualDescendants().OfType<TextBlock>().SingleOrDefault(text => text.Name is "NothingToSet" && text.IsEffectivelyVisible);
+
+    // Every current field has a laid-out card in the inspector, in field order; a step without fields has its note.
     public bool InspectorReady()
     {
         List<ContentPresenter> cards = InspectorCards();
-        return cards.Count > 0
+        return (cards.Count > 0 || InspectorNote() is { Bounds.Width: > 0 })
             && cards.Select(card => card.DataContext).SequenceEqual(ViewModel.Properties.Fields)
             && cards.All(card => card.Child is { Bounds.Width: > 0 });
     }

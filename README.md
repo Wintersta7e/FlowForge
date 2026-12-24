@@ -30,7 +30,7 @@ The app saves a pipeline as an `.ffpipe` file, which the command line can run to
 
 ## Steps
 
-There are 11 kinds of step. The editor lists them on the left. A step in a pipeline is drawn as a box, which the app calls a station.
+There are 12 kinds of step. The editor lists them on the left. A step in a pipeline is drawn as a box, which the app calls a station.
 
 | Step | What it does |
 | --- | --- |
@@ -44,6 +44,7 @@ There are 11 kinds of step. The editor lists them on the left. A step in a pipel
 | Image Convert | Saves an image as JPG, PNG, WebP or TIFF. |
 | Image Compress | Saves a JPG or WebP image at a lower quality to make the file smaller. |
 | Metadata Extract | Reads details such as the camera model, so that Rename (Pattern) can use them. |
+| Remove Metadata | Takes location, camera data, comments and previews out of JPEG, PNG and WebP. The picture itself is not changed. |
 | Folder Output | Copies or moves the results to a folder. |
 
 The [user guide](docs/USER_GUIDE.md#nodes) lists the settings of every step.

@@ -11,8 +11,9 @@ using Xunit.Abstractions;
 namespace FlowForge.Tests.Docs;
 
 /// <summary>
-/// No step is there to remove metadata, so a photo's position goes wherever its copies go. A document that
-/// says FlowForge removes it could make someone publish where they live. Saying that it does not is welcome.
+/// Only Remove Metadata removes metadata; behind any other step a photo's position goes wherever its copies go. A
+/// document that says FlowForge as such, or another step, removes it could make someone publish where they live. So a
+/// claim must name the step in its own sentence or table row, or stand under the step's own heading.
 /// </summary>
 public partial class MetadataClaimTests
 {
@@ -22,6 +23,8 @@ public partial class MetadataClaimTests
 
     private const string Denial = @"\b(no|not|never|nothing|none|neither|nor|cannot)\b|n['’]t\b";
 
+    private const string StepName = "Remove Metadata";
+
     private static readonly string[] Documents = ["README.md", "docs/USER_GUIDE.md", "samples/README.md"];
 
     private readonly ITestOutputHelper _output;
@@ -29,7 +32,7 @@ public partial class MetadataClaimTests
     public MetadataClaimTests(ITestOutputHelper output) => _output = output;
 
     [Fact]
-    public void Docs_never_say_metadata_is_removed()
+    public void Docs_say_metadata_is_removed_only_by_the_step_that_does_it()
     {
         var mismatches = new List<string>();
         int scanned = 0;
@@ -40,7 +43,7 @@ public partial class MetadataClaimTests
             foreach (Match claim in RemovalClaims(text))
             {
                 int line = text.AsSpan(0, claim.Index).Count('\n') + 1;
-                mismatches.Add($"{document}:{line}: says '{claim.Value.Trim()}', but no step does that");
+                mismatches.Add($"{document}:{line}: says '{claim.Value.Trim()}', but does not name the step that does it");
             }
         }
 
@@ -56,6 +59,10 @@ public partial class MetadataClaimTests
     [InlineData("The copies are metadata-free.")]
     [InlineData("Copies are free of location data.")]
     [InlineData("Photos are saved without their GPS position.")]
+    [InlineData("Remove Metadata is a step. Image Compress removes EXIF data.")]
+    [InlineData("| Remove Metadata | Cleans a photo |\n| Image Compress | Removes EXIF data |")]
+    [InlineData("### Remove Metadata (Process)\n\nRemoves EXIF data.\n\n### Image Compress (Process)\n\nRemoves EXIF data.")]
+    [InlineData("Web Export removes metadata.")]
     public void A_claim_of_removal_is_found(string text) => RemovalClaims(text).Should().NotBeEmpty();
 
     [Theory]
@@ -66,7 +73,12 @@ public partial class MetadataClaimTests
     [InlineData("The copies are not free of metadata.")]
     [InlineData("All three versions keep the photo's metadata, including its GPS position.")]
     [InlineData("Metadata Extract reads EXIF data. A move removes the original.")]
-    public void A_denial_or_another_subject_passes(string text) => RemovalClaims(text).Should().BeEmpty();
+    [InlineData("Add Remove Metadata to strip the GPS position.")]
+    [InlineData("The Remove Metadata step deletes EXIF data, and it deletes the location data too.")]
+    [InlineData("| Remove Metadata | Removes location data. Strips EXIF data. |")]
+    [InlineData("### Remove Metadata (Process)\n\nRemoves EXIF data.\n\n- Strips GPS data.")]
+    [InlineData("See Remove Metadata for the settings.")]
+    public void A_denial_the_step_itself_or_another_subject_passes(string text) => RemovalClaims(text).Should().BeEmpty();
 
     // The owner of the claim: the steps that write a new picture file. A TIFF copy loses position, camera and date
     // as a side effect of the format; that is no way to clean a photo, since its title and other texts stay.
@@ -77,7 +89,8 @@ public partial class MetadataClaimTests
     [InlineData("ImageConvert", "png", true)]
     [InlineData("ImageConvert", "webp", true)]
     [InlineData("ImageConvert", "tiff", false)]
-    public async Task Image_steps_keep_the_position_of_a_photo(string typeKey, string format, bool kept)
+    [InlineData("MetadataRemove", "", false)]
+    public async Task Every_other_image_step_keeps_the_position_of_a_photo(string typeKey, string format, bool kept)
     {
         using var dir = new TempDirectory();
         string input = Path.Combine(dir.Path, "in");
@@ -87,6 +100,7 @@ public partial class MetadataClaimTests
         {
             "ImageResize" => new { width = 20 },
             "ImageCompress" => new { quality = 80 },
+            "MetadataRemove" => new { },
             _ => new { format },
         };
         PipelineGraph graph = PipelineBuilder.New()
@@ -104,10 +118,18 @@ public partial class MetadataClaimTests
 
     // Judged clause by clause: "never changes the input" must not excuse "removes EXIF data" beside it.
     private static List<Match> RemovalClaims(string text) =>
-        Clause().Matches(text).Where(clause => Removal().IsMatch(clause.Value) && !DenialWord().IsMatch(clause.Value)).ToList();
+        Clause().Matches(WithoutTheStep(text)).Where(clause => Removal().IsMatch(clause.Value) && !DenialWord().IsMatch(clause.Value)).ToList();
+
+    // Blanks out what may claim it, and every other mention of the name, which is no claim. All else keeps its place.
+    private static string WithoutTheStep(string text) =>
+        OwnPassage().Replace(text, passage => string.Concat(passage.Value.Select(c => c is '\n' ? c : '.')));
 
     [GeneratedRegex(@"(?:(?!\band\b|\bbut\b|\r?\n\s*\r?\n|\r?\n\s*[-*#|]|[.,;:!?|])[\s\S])+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Clause();
+
+    // The section under the step's heading, a table row that begins with the step, or a sentence that names it.
+    [GeneratedRegex($@"^\#+\ {StepName}\b[\s\S]*?(?=^\#|\z)|^\|\s*{StepName}\s*\|.*$|(?:(?!\r?\n\s*\r?\n|\r?\n\s*[-*\#|]|[.!?|])[\s\S])*\b{StepName}\b(?:(?!\r?\n\s*\r?\n|\r?\n\s*[-*\#|]|[.!?|])[\s\S])*", RegexOptions.CultureInvariant | RegexOptions.Multiline, matchTimeoutMilliseconds: 5000)]
+    private static partial Regex OwnPassage();
 
     [GeneratedRegex($@"{Remove}[\s\S]*{Data}|{Data}[\s\S]*{Remove}|{Data}-free\b|\bfree\s+of\s[\s\S]*{Data}|\b(saved?|written|copied|exported|shared)\s+without\s[\s\S]*{Data}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Removal();

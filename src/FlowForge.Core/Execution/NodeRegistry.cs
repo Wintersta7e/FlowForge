@@ -162,6 +162,8 @@ public class NodeRegistry
         // Transforms -- Metadata
         registry.Register<MetadataExtractNode>("MetadataExtract", () => new MetadataExtractNode(loggerFactory.CreateLogger<MetadataExtractNode>()),
             "Metadata Extract", NodeCategory.Transform, () => MetadataExtractNode.ConfigSchema);
+        registry.Register<MetadataRemoveNode>("MetadataRemove", () => new MetadataRemoveNode(loggerFactory.CreateLogger<MetadataRemoveNode>()),
+            "Remove Metadata", NodeCategory.Transform, () => MetadataRemoveNode.ConfigSchema);
 
         // Outputs
         registry.Register<FolderOutputNode>("FolderOutput", () => new FolderOutputNode(loggerFactory.CreateLogger<FolderOutputNode>()),

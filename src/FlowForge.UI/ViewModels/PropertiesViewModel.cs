@@ -29,6 +29,10 @@ public partial class PropertiesViewModel : ViewModelBase
     [ObservableProperty]
     private string? _mwSub;
 
+    /// <summary>What the inspector says in place of fields; null for a step that has some.</summary>
+    [ObservableProperty]
+    private string? _note;
+
     [ObservableProperty]
     private Geometry? _mwIconGeometry;
 
@@ -59,6 +63,7 @@ public partial class PropertiesViewModel : ViewModelBase
             HasSelection = false;
             MwCode = null;
             MwSub = null;
+            Note = null;
             MwIconGeometry = null;
             MwNeonBrush = null;
             MwBaseBrush = null;
@@ -69,6 +74,7 @@ public partial class PropertiesViewModel : ViewModelBase
         HasSelection = true;
         MwCode = node.MwCode;
         MwSub = node.MwSub;
+        Note = MwOpsMap.Get(node.TypeKey).Note;
         MwIconGeometry = node.MwIconGeometry;
         MwNeonBrush = node.MwNeonBrush;
         MwBaseBrush = node.MwBaseBrush;

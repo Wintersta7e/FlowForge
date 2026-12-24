@@ -27,6 +27,17 @@ public class MwOpsMapTests
     }
 
     [Fact]
+    public void A_step_has_a_note_exactly_when_it_has_no_settings()
+    {
+        var registry = NodeRegistry.CreateDefault(NullLoggerFactory.Instance);
+
+        foreach (string typeKey in registry.GetRegisteredTypeKeys())
+        {
+            (MwOpsMap.Get(typeKey).Note is null).Should().Be(registry.GetConfigSchema(typeKey).Count > 0, $"{typeKey} shows its fields or a note");
+        }
+    }
+
+    [Fact]
     public void Convert_names_every_format_it_writes_and_no_other()
     {
         MwOpsMap.Get("ImageConvert").Sub.Should().Be("jpg · png · webp · tiff");
