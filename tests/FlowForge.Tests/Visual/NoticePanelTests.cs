@@ -254,12 +254,16 @@ public sealed class NoticePanelTests
     private void ShouldShowNotices(VisualSession session)
     {
         Border panel = Panel(session);
-        session.RenderUntil(() => panel.IsEffectivelyVisible && panel.Bounds.Height > 0, "the notices");
+
+        // A panel shown again keeps its old height, and an empty list, until the next layout: wait for the lines themselves.
+        session.RenderUntil(
+            () => panel.IsEffectivelyVisible && Lines().Count(line => line.IsArrangeValid && line.Bounds.Height > 0) == session.ViewModel.LoadNotices.Count,
+            "a line for each notice");
         session.InsideClient("notices", panel).Should().BeTrue();
         session.InsideClient("Got it", session.ById<Button>("DismissNotices")).Should().BeTrue();
         session.TextCutOffBy(panel, session.BoundsInWindow(panel)).Should().BeEmpty();
         ScrollViewer list = panel.GetVisualDescendants().OfType<ScrollViewer>().Single();
-        var lines = list.GetVisualDescendants().OfType<ItemsControl>().Single().GetVisualDescendants().OfType<TextBlock>().ToList();
+        var lines = Lines().ToList();
         lines.Should().HaveSameCount(session.ViewModel.LoadNotices).And.NotBeEmpty();
         lines.Select(line => line.Inlines!.Text).Should().Equal(session.ViewModel.LoadNotices.Select(notice => notice.Steps + notice.Text));
         lines[^1].BringIntoView();
@@ -270,6 +274,8 @@ public sealed class NoticePanelTests
         list.ScrollToHome();
         session.Pump();
         session.ViewModel.ExecutionLog.IsRunning.Should().BeFalse("no run is needed to see them");
+
+        IEnumerable<TextBlock> Lines() => panel.GetVisualDescendants().OfType<ItemsControl>().SelectMany(items => items.GetVisualDescendants().OfType<TextBlock>());
     }
 
     private static void ShouldStillBeOpen(VisualSession session, string path, IReadOnlyList<LoadNoticeViewModel> notices)
