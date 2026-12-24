@@ -8,13 +8,18 @@ using FlowForge.Tests.Helpers;
 using FlowForge.Tests.Visual;
 using FlowForge.UI.ViewModels;
 using FluentAssertions;
+using MetadataExtractor;
+using MetadataExtractor.Formats.Exif;
 using Microsoft.Extensions.Logging.Abstractions;
+
+using Directory = System.IO.Directory;
 
 namespace FlowForge.Tests.ViewModels;
 
 [Collection(VisualCollection.Name)]
 public sealed class OutputForecastTests
 {
+    private const string Cleaned = "without the location and camera data stored in the photo";
     private const string Unchanged = "Your originals are not changed.";
 
     private static readonly NodeRegistry Registry = NodeRegistry.CreateDefault(NullLoggerFactory.Instance);
@@ -61,6 +66,10 @@ public sealed class OutputForecastTests
     [InlineData("RenamePattern", """{"pattern":"{counter:000}{ext}"}""", "unchanged copies, renamed")]
     [InlineData("Filter", "{}", "unchanged copies, only files that pass the filter")]
     [InlineData("Sort", "{}", "unchanged copies")]
+    [InlineData("RenamePattern", """{"pattern":"{taken:yyyy/MM}/{name}{ext}"}""", "unchanged copies, renamed, sorted into folders")]
+    [InlineData("RenamePattern", """{"pattern":"{dat}/{name}{ext}"}""", "unchanged copies, renamed")]
+    [InlineData("RenameRegex", """{"pattern":"^","replacement":"new/","scope":"fullpath"}""", "unchanged copies, renamed, sorted into folders")]
+    [InlineData("MetadataRemove", "{}", Cleaned)]
     public void A_step_is_told_from_its_settings(string typeKey, string settings, string expected)
     {
         PipelineGraph graph = Chain(new { path = Export }, (typeKey, settings));
@@ -121,6 +130,105 @@ public sealed class OutputForecastTests
         told.Should().Be(oneBranch
             ? "IGNITE deletes an original once all its copies are written. Files that are skipped or fail stay."
             : "IGNITE deletes an original once all its copies are written, if one of them is moved. It stays when a copy fails or none is written.");
+    }
+
+    public static TheoryData<string, bool, string, bool> TwoOutputs()
+    {
+        var rows = new TheoryData<string, bool, string, bool>();
+        foreach ((string first, bool firstCleans) in new[] { ("copy", false), ("copy", true), ("move", false), ("move", true) })
+        {
+            foreach ((string second, bool secondCleans) in new[] { ("copy", false), ("copy", true), ("move", false), ("move", true) })
+            {
+                rows.Add(first, firstCleans, second, secondCleans);
+            }
+        }
+
+        return rows;
+    }
+
+    // What the page says of each folder and of the originals, against what the run leaves in every one of them.
+    [AvaloniaTheory]
+    [MemberData(nameof(TwoOutputs))]
+    public async Task Cleaned_and_moved_is_told_as_the_run_does_it(string first, bool firstCleans, string second, bool secondCleans)
+    {
+        using var dir = new TempDirectory();
+        string input = Path.Combine(dir.Path, "in");
+        TestFileFactory.CreateTaggedImage(Path.Combine(input, "home.jpg"), 32, 32, latitudeRef: "N");
+        File.WriteAllText(Path.Combine(input, "notes.txt"), "no picture, so it cannot be cleaned");
+        NodeDefinition source = PipelineBuilder.Node("FolderInput", new { path = input });
+        var graph = new PipelineGraph { Nodes = [source] };
+        foreach ((string name, string mode, bool cleans) in new[] { ("first", first, firstCleans), ("second", second, secondCleans) })
+        {
+            NodeDefinition output = PipelineBuilder.Node("FolderOutput", new { path = Directory.CreateDirectory(Path.Combine(dir.Path, name)).FullName, mode });
+            NodeDefinition from = source;
+            if (cleans)
+            {
+                from = PipelineBuilder.Node("MetadataRemove", new { });
+                graph.Nodes.Add(from);
+                graph.Connections.Add(new Connection { FromNode = source.Id, ToNode = from.Id });
+            }
+
+            graph.Nodes.Add(output);
+            graph.Connections.Add(new Connection { FromNode = from.Id, ToNode = output.Id });
+        }
+
+        IReadOnlyList<WrittenFolderViewModel> folders = OutputForecast.Of(graph, Registry);
+        string originals = OutputForecast.FateOfOriginals(graph);
+        await new PipelineRunner(Registry, NullLogger<PipelineRunner>.Instance, stagingRoot: dir.StagingRoot).RunAsync(graph);
+
+        foreach (WrittenFolderViewModel folder in folders)
+        {
+            folder.What.Contains(Cleaned, StringComparison.Ordinal).Should().Be(!HoldsLocation(Path.Combine(folder.Path, "home.jpg")), folder.Name);
+            File.Exists(Path.Combine(folder.Path, "notes.txt")).Should().Be(folder.What.StartsWith("unchanged", StringComparison.Ordinal), folder.Name);
+        }
+
+        int moves = new[] { first, second }.Count(mode => mode is "move");
+        originals.Should().Be(moves switch
+        {
+            0 => Unchanged,
+            1 => "IGNITE deletes an original once all its copies are written, if one of them is moved. It stays when a copy fails or none is written.",
+            _ => "IGNITE deletes an original once all its copies are written. Files that are skipped or fail stay.",
+        });
+        File.Exists(Path.Combine(input, "home.jpg")).Should().Be(moves == 0);
+        File.Exists(Path.Combine(input, "notes.txt")).Should().Be(moves == 0 || firstCleans || secondCleans, "a file that cannot be cleaned stays");
+    }
+
+    // One way past the step is enough to bring the location along.
+    [AvaloniaFact]
+    public async Task An_output_cleaned_and_uncleaned_photos_reach_promises_nothing()
+    {
+        using var dir = new TempDirectory();
+        string input = Path.Combine(dir.Path, "in");
+        TestFileFactory.CreateTaggedImage(Path.Combine(input, "home.jpg"), 32, 32, latitudeRef: "N");
+        PipelineGraph graph = PipelineBuilder.New().AddSource("FolderInput", new { path = input })
+            .AddTransform("MetadataRemove", new { }).AddOutput("FolderOutput", new { path = dir.OutputPath }).Build();
+        graph.Connections.Add(new Connection { FromNode = graph.Nodes[0].Id, ToNode = graph.Nodes[2].Id });
+
+        string told = OutputForecast.Of(graph, Registry).Should().ContainSingle().Which.What;
+        await new PipelineRunner(Registry, NullLogger<PipelineRunner>.Instance, stagingRoot: dir.StagingRoot).RunAsync(graph);
+
+        Directory.GetFiles(dir.OutputPath).Where(HoldsLocation).Should().ContainSingle();
+        told.Should().Be("files from several branches");
+    }
+
+    // The last step that names files decides about folders, so two of them in a row are held against the disk.
+    [AvaloniaTheory]
+    [InlineData("RenamePattern", """{"pattern":"{parent}/{name}{ext}"}""", "RenamePattern", """{"pattern":"{counter:00}{ext}"}""")]
+    [InlineData("RenamePattern", """{"pattern":"{counter:00}{ext}"}""", "RenamePattern", """{"pattern":"{parent}/{name}{ext}"}""")]
+    [InlineData("RenamePattern", """{"pattern":"{parent}/{name}{ext}"}""", "RenameAddAffix", """{"prefix":"x_"}""")]
+    [InlineData("RenamePattern", """{"pattern":"{name}{ext}"}""", "RenameAddAffix", """{"prefix":"x_"}""")]
+    public async Task Folders_are_told_as_the_run_makes_them(string first, string firstSettings, string second, string secondSettings)
+    {
+        using var dir = new TempDirectory();
+        dir.CreateFiles(Path.Combine("in", "a.txt"));
+        PipelineGraph graph = Chain(new { path = dir.OutputPath }, (first, firstSettings), (second, secondSettings));
+        graph.Nodes[0].Config["path"] = JsonSerializer.SerializeToElement(Path.Combine(dir.Path, "in"));
+
+        string told = OutputForecast.Of(graph, Registry).Should().ContainSingle().Which.What;
+        await new PipelineRunner(Registry, NullLogger<PipelineRunner>.Instance, stagingRoot: dir.StagingRoot).RunAsync(graph);
+
+        Directory.GetFiles(dir.OutputPath, "*", SearchOption.AllDirectories).Should().ContainSingle();
+        told.Should().Be(Directory.GetDirectories(dir.OutputPath).Length > 0 ? "unchanged copies, renamed, sorted into folders" : "unchanged copies, renamed");
     }
 
     [Fact]
@@ -186,6 +294,8 @@ public sealed class OutputForecastTests
 
         return all;
     }
+
+    private static bool HoldsLocation(string path) => ImageMetadataReader.ReadMetadata(path).OfType<GpsDirectory>().Any();
 
     private static PipelineGraph Chain(object output, params (string TypeKey, string Settings)[] steps)
     {
