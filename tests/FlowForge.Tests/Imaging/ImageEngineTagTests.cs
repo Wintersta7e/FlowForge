@@ -81,6 +81,36 @@ public class ImageEngineTagTests
         }
     }
 
+    // A phone's HDR photo is a JPEG with a second one behind it, which says how bright each part may shine. Only the
+    // first is written, so nothing may go on promising the second.
+    [Theory]
+    [InlineData(nameof(ImageFormat.Jpeg))]
+    [InlineData(nameof(ImageFormat.Png))]
+    [InlineData(nameof(ImageFormat.WebP))]
+    [InlineData(nameof(ImageFormat.Tiff))]
+    public async Task A_photo_with_a_brightness_map_becomes_one_plain_picture(string target)
+    {
+        using var dir = new TempDirectory();
+        string source = TestFileFactory.ImageFixturePath("gain-map.jpg");
+        Text(source).Should().Contain("MPF\0").And.Contain("hdrgm:Version").And.Contain("Item:Semantic=\"GainMap\"");
+        Text(source).Split("\u00FF\u00D8\u00FF").Should().HaveCount(3, "there are two pictures in the file");
+
+        ImageHeader header = await EngineRun.OpenAsync(source);
+        string written = await EngineRun.WriteAsync(source, new ImageOutput(Enum.Parse<ImageFormat>(target)), dir.Path);
+
+        (header.Width, header.Height).Should().Be((160, 120));
+        PictureReader.Pixels(written).DifferenceFrom(PictureReader.Pixels(TestFileFactory.ImageFixturePath("lossless.webp"))).Should().BeLessThan(3);
+        foreach (string mark in new[] { "MPF\0", "urn:iso:std:iso:ts:21496", "hdr-gain-map", "hdrgm", "GainMap", "photos/1.0/container", "Item:" })
+        {
+            Text(written).Should().NotContain(mark);
+        }
+
+        Text(written).Split("\u00FF\u00D8\u00FF").Should().HaveCount(target is nameof(ImageFormat.Jpeg) ? 2 : 1);
+        ImageMetadataReader.ReadMetadata(written).OfType<XmpDirectory>().Single().XmpMeta!.Properties
+            .Where(property => !string.IsNullOrEmpty(property.Path)).Select(property => $"{property.Path}={property.Value}")
+            .Should().Equal(["xmp:Label=Kept"], "the rest of the text is about this picture");
+    }
+
     [Theory]
     [InlineData("photo.gif")]
     [InlineData("lossless.webp")]
@@ -152,6 +182,33 @@ public class ImageEngineTagTests
         ImageStepOutputTests.Tags(written).Should().Contain("title", "A drawn hill").And.Contain("camera", "Fixture One").And.Contain("orientation", "6");
     }
 
+    // The upper row goes from no ink to full C in steps far smaller than eight bits have; the lower one is the four
+    // full inks. Eight bits on the way would leave at most 256 shades.
+    [Fact]
+    public async Task Sixteen_bit_inks_become_sixteen_bit_colours()
+    {
+        using var dir = new TempDirectory();
+        string source = Path.Combine(dir.Path, "inks.tiff");
+        await File.WriteAllBytesAsync(source, InksInSixteenBits((x, y, ink) => y == 0 ? (ink == 0 ? x * 64 : 0) : (ink == x / 256 ? 65535 : 0)));
+        (await EngineRun.OpenAsync(source)).Should().Match<ImageHeader>(header => header.Cmyk && header.SixteenBits);
+
+        string written = await EngineRun.WriteAsync(source, new ImageOutput(ImageFormat.Png), dir.Path);
+
+        PictureReader.PngKind(written).Should().Be((16, 2));
+        PictureSamples picture = PictureReader.Png16(written);
+        int[][] expected = [[0, 164, 196], [219, 78, 143], [246, 227, 82], [27, 27, 27]];
+        for (int ink = 0; ink < 4; ink++)
+        {
+            for (int channel = 0; channel < 3; channel++)
+            {
+                (picture.At(128 + (256 * ink), 1, channel) / 257).Should().BeCloseTo(expected[ink][channel], 3, $"ink {ink}, channel {channel}");
+            }
+        }
+
+        Enumerable.Range(0, 1024).Select(x => picture.At(x, 0, 0)).Distinct().Should().HaveCountGreaterThan(600);
+        ProfileColours(written).Should().Be("RGB ");
+    }
+
     // cmyk.jpg is the drawing with a little black over it. How a printer without a name mixes its inks is anyone's
     // guess, so the colours only have to be near.
     [Theory]
@@ -183,6 +240,43 @@ public class ImageEngineTagTests
         (tags.GetInt32(ExifDirectoryBase.TagPhotometricInterpretation), tags.GetInt32(ExifDirectoryBase.TagSamplesPerPixel)).Should().Be((5, 4));
         ProfileColours(jpeg).Should().Be(profile);
         ProfileColours(tiff).Should().Be(profile);
+    }
+
+    // 1024x2, not packed, with the profile of cmyk-profile.jpg.
+    private static byte[] InksInSixteenBits(Func<int, int, int, int> value)
+    {
+        const int width = 1024;
+        const int pixels = width * 2 * 4 * 2;
+        byte[] photo = DamagedPictures.Fixture("cmyk-profile.jpg");
+        int name = photo.AsSpan().IndexOf("ICC_PROFILE\0"u8);
+        byte[] profile = photo[(name + 14)..(name - 2 + BinaryPrimitives.ReadUInt16BigEndian(photo.AsSpan(name - 2)))];
+        (ushort Tag, ushort Type, int Count, int Value)[] tags =
+        [
+            (256, 4, 1, width), (257, 4, 1, 2), (258, 3, 4, 8), (259, 3, 1, 1), (262, 3, 1, 5), (273, 4, 1, 16), (277, 3, 1, 4),
+            (278, 4, 1, 2), (279, 4, 1, pixels), (34675, 7, profile.Length, 16 + pixels),
+        ];
+        using var file = new MemoryStream();
+        using var writer = new BinaryWriter(file);
+        writer.Write([(byte)'I', (byte)'I', 42, 0]);
+        writer.Write(16 + pixels + profile.Length);
+        writer.Write([16, 0, 16, 0, 16, 0, 16, 0]);
+        for (int sample = 0; sample < pixels / 2; sample++)
+        {
+            writer.Write((ushort)value((sample / 4) % width, sample / (4 * width), sample % 4));
+        }
+
+        writer.Write(profile);
+        writer.Write((ushort)tags.Length);
+        foreach ((ushort tag, ushort type, int count, int number) in tags)
+        {
+            writer.Write(tag);
+            writer.Write(type);
+            writer.Write(count);
+            writer.Write(number);
+        }
+
+        writer.Write(0);
+        return file.ToArray();
     }
 
     private static Task<string> WriteFixtureAsync(string fixture, ImageOutput output, TempDirectory dir) =>

@@ -6,13 +6,23 @@ using System.Xml.Linq;
 namespace FlowForge.Core.Imaging;
 
 /// <summary>
-/// Takes the small previews out of the blocks some programs write beside a picture. After a change they would show
-/// what is no longer there. A block that cannot be read is dropped, since nobody knows what it shows.
+/// Takes out of the blocks beside a picture what spoke of the old file: the small previews, which would show what is
+/// no longer there, and the list of further pictures behind the first, such as the brightness map of a phone's HDR
+/// photo, which are not written. A block that cannot be read is dropped, since nobody knows what it says.
 /// </summary>
 internal static class EmbeddedPreviews
 {
     private const string AdobeNamespace = "http://ns.adobe.com/xap/1.0/";
     private const int SignatureLength = 4;
+
+    // Whatever carries one of these names speaks of the pictures behind the first.
+    private static readonly string[] FurtherPictures =
+    [
+        "http://ns.adobe.com/hdr-gain-map/1.0/",
+        "http://ns.apple.com/HDRGainMap/1.0/",
+        "http://ns.google.com/photos/1.0/container/",
+        "http://ns.google.com/photos/1.0/container/item/",
+    ];
 
     // Ids of the two preview kinds in a Photoshop block.
     private const int OldPreview = 1033;
@@ -44,10 +54,10 @@ internal static class EmbeddedPreviews
         return kept.ToArray();
     }
 
-    /// <summary>The XMP text without its previews; null when it has some and cannot be read.</summary>
+    /// <summary>The XMP text without its previews and its list of further pictures; null when it has some and cannot be read.</summary>
     internal static byte[]? RemoveFromXmp(byte[] block)
     {
-        if (block.AsSpan().IndexOf("Thumbnails"u8) < 0)
+        if (block.AsSpan().IndexOf("Thumbnails"u8) < 0 && !FurtherPictures.Any(name => block.AsSpan().IndexOf(Encoding.UTF8.GetBytes(name)) >= 0))
         {
             return block;
         }
@@ -56,6 +66,10 @@ internal static class EmbeddedPreviews
         {
             var document = XDocument.Parse(Encoding.UTF8.GetString(block).Trim('\0', '\uFEFF', ' ', '\r', '\n'), LoadOptions.PreserveWhitespace);
             document.Descendants(XName.Get("Thumbnails", AdobeNamespace)).Remove();
+            document.Descendants().Where(element => FurtherPictures.Contains(element.Name.NamespaceName, StringComparer.Ordinal)).Remove();
+            document.Descendants().Attributes()
+                .Where(attribute => FurtherPictures.Contains(attribute.IsNamespaceDeclaration ? attribute.Value : attribute.Name.NamespaceName, StringComparer.Ordinal))
+                .Remove();
             return Encoding.UTF8.GetBytes(document.ToString(SaveOptions.DisableFormatting));
         }
         catch (XmlException)

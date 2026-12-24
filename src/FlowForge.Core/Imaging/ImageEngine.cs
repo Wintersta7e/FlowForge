@@ -129,7 +129,7 @@ internal sealed class ImageEngine
             PngChunks? png = format == ImageFormat.Png ? PngChunks.Read(bytes) : null;
             RefuseTooManyPixels(image.Width, image.Height);
             RefuseSeveralPictures(png?.Frames ?? (image.Contains("n-pages") ? Convert.ToInt64(image.Get("n-pages"), CultureInfo.InvariantCulture) : 1));
-            if (png is { Complete: false })
+            if (png is { Complete: false } || (format == ImageFormat.Gif && !GifPixels.AreAllThere(bytes)))
             {
                 throw Damaged();
             }

@@ -24,6 +24,8 @@ public class ImageEngineDamageTests
         ["png without its end"] = () => DamagedPictures.PngWithoutEnd("palette.png"),
         ["png overwritten"] = () => DamagedPictures.Overwritten("palette.png", at: 500, count: 4),
         ["gif cut"] = () => DamagedPictures.Cut("photo.gif"),
+        ["gif with an empty first block"] = () => DamagedPictures.Overwritten("photo.gif", at: 408, count: 1, value: 0),
+        ["gif cut and closed"] = () => DamagedPictures.GifCutAndClosed("photo.gif", lostBlocks: 2),
         ["webp cut"] = () => DamagedPictures.Cut("lossless.webp"),
         ["lzw tiff cut"] = () => DamagedPictures.Fixture("cut-lzw.tiff"),
         ["uncompressed tiff cut"] = () => DamagedPictures.Fixture("bigtiff.tiff")[..^200],
