@@ -10,15 +10,16 @@ public static class ImageFormats
     // file already has it, which Resize does for every format.
     private static readonly Row[] Table =
     [
-        new(ImageFormat.Jpeg, ["jpg", "jpeg"], ["jpg", "jpeg", "jfif"], ".jpg", CompressWrites: true, [[0xFF, 0xD8, 0xFF]]),
-        new(ImageFormat.Png, ["png"], ["png"], ".png", CompressWrites: true, [[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]]),
+        new(ImageFormat.Jpeg, "JPG", ["jpg", "jpeg"], ["jpg", "jpeg", "jfif"], ".jpg", CompressWrites: true, [[0xFF, 0xD8, 0xFF]]),
+        new(ImageFormat.Png, "PNG", ["png"], ["png"], ".png", CompressWrites: true, [[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]]),
 
         // "RIFF", four bytes of length, "WEBP".
-        new(ImageFormat.WebP, ["webp"], ["webp"], ".webp", CompressWrites: true, [[0x52, 0x49, 0x46, 0x46, null, null, null, null, 0x57, 0x45, 0x42, 0x50]]),
+        new(ImageFormat.WebP, "WebP", ["webp"], ["webp"], ".webp", CompressWrites: true, [[0x52, 0x49, 0x46, 0x46, null, null, null, null, 0x57, 0x45, 0x42, 0x50]]),
 
         // Either byte order, each as plain TIFF and as BigTIFF.
         new(
             ImageFormat.Tiff,
+            "TIFF",
             ["tiff"],
             ["tif", "tiff"],
             ".tiff",
@@ -26,7 +27,7 @@ public static class ImageFormats
             [[0x49, 0x49, 0x2A, 0x00], [0x4D, 0x4D, 0x00, 0x2A], [0x49, 0x49, 0x2B, 0x00], [0x4D, 0x4D, 0x00, 0x2B]]),
 
         // "GIF87a" and "GIF89a".
-        new(ImageFormat.Gif, [], ["gif"], ".gif", CompressWrites: false, [[0x47, 0x49, 0x46, 0x38, 0x37, 0x61], [0x47, 0x49, 0x46, 0x38, 0x39, 0x61]]),
+        new(ImageFormat.Gif, "GIF", [], ["gif"], ".gif", CompressWrites: false, [[0x47, 0x49, 0x46, 0x38, 0x37, 0x61], [0x47, 0x49, 0x46, 0x38, 0x39, 0x61]]),
     ];
 
     // Pictures no step can open, told by their name so that a dry run can say so.
@@ -90,6 +91,12 @@ public static class ImageFormats
     /// <summary>The format Image Resize writes for a file's ending, which is every format it can open; null when it cannot.</summary>
     internal static ImageFormat? ResizeTarget(string extension) => ByExtension(extension);
 
+    /// <summary>The formats a step can open, as a sentence names them.</summary>
+    internal static IReadOnlyList<string> Names { get; } = Table.Select(row => row.Name).ToArray();
+
+    /// <summary>The format as a sentence names it.</summary>
+    internal static string NameOf(ImageFormat format) => Array.Find(Table, row => row.Format == format)!.Name;
+
     /// <summary>The ending, dot included, a file written in this format gets.</summary>
     internal static string ExtensionOf(ImageFormat format) => Array.Find(Table, row => row.Format == format)!.Canonical;
 
@@ -120,6 +127,6 @@ public static class ImageFormats
         return true;
     }
 
-    // Words: what the 'format' setting takes. Signatures: the first bytes, null where any byte may stand.
-    private sealed record Row(ImageFormat Format, string[] Words, string[] Extensions, string Canonical, bool CompressWrites, byte?[][] Signatures);
+    // Name: what a sentence calls it. Words: what the 'format' setting takes. Signatures: the first bytes, null where any byte may stand.
+    private sealed record Row(ImageFormat Format, string Name, string[] Words, string[] Extensions, string Canonical, bool CompressWrites, byte?[][] Signatures);
 }

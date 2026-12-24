@@ -32,14 +32,20 @@ internal static class PreDecodeChecks
     /// <summary>Fails the job when the file it reads is larger than <see cref="MaxFileSizeBytes"/>.</summary>
     internal static bool FailIfTooLarge(FileJob job, string typeKey, ILogger logger)
     {
-        long length = new FileInfo(job.ContentPath).Length;
-        if (length <= MaxFileSizeBytes)
+        if (WhyTooLarge(job.ContentPath) is not { } reason)
         {
             return false;
         }
 
-        Fail(job, typeKey, $"File too large ({length / (1024 * 1024)} MB, max 500 MB).", logger);
+        Fail(job, typeKey, reason, logger);
         return true;
+    }
+
+    /// <summary>What to tell someone whose file is larger than <see cref="MaxFileSizeBytes"/>; null when it is not.</summary>
+    internal static string? WhyTooLarge(string path)
+    {
+        long length = new FileInfo(path).Length;
+        return length <= MaxFileSizeBytes ? null : $"File too large ({length / (1024 * 1024)} MB, max 500 MB).";
     }
 
     /// <summary>Fails the job when the file it reads is, by its name, a picture no node here can open.</summary>

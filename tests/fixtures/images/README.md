@@ -21,8 +21,17 @@ Synthetic images for tests that need input the tests cannot draw themselves. Eac
 | `animated.png` | 350 | `830ef2c62b57968b8d58f17ea59add671e2a23baa1c3759b43b1ce009167008b` | The frames of `animated.gif` as animated PNG (`acTL` before the first `IDAT`). |
 | `two-page.tiff` | 736 | `4a0210bdd8257d6e8c29ee3a5e4721c943215fb16b3ae4647907bcba1387172b` | The first two frames of `animated.gif` as two pages of one TIFF, RGB, LZW. |
 | `bigtiff.tiff` | 3304 | `e302dd9156635748fb369f45d5add3bc8220749f45d13b75680315affc3d442b` | The first frame of `animated.gif` as a valid BigTIFF, RGB, uncompressed. |
+| `photo-422.jpg` | 3202 | `7f94364242aba17410411d500edf2986f6786b896b8e2845c65cba35ffcf688a` | The drawing as JPEG, quality 90, 4:2:2: the colours keep every row and every second column. |
+| `cmyk-profile.jpg` | 3113 | `a6413b69021990143a854362acc1a3bf82d66a6b91254d1018350aec7eda7937` | 128×64, four-colour JPEG, quality 95, colours at full size: four fields of 32 columns, each one full ink, in the order C, M, Y, K. With a profile written by hand for this file, `Fixture inks`, free to use: ICC 2.4, class `prtr`, CMYK to Lab, one `A2B0` table (`lut8Type`) of two steps for each ink and straight curves. It makes full C Lab (60, −40, −30), M (55, 60, −5), Y (90, −5, 70), K (10, 0, 0), no ink (100, 0, 0); a mixture without K has the lowest L less 15 and the mean of a and b; every mixture with K is as K. |
+| `oriented.png` | 1214 | `49b8ca4f7a077cece61c75fb9e0e42769961a93721b472fc23b6fb11a988ae4e` | The drawing as PNG with an `eXIf` chunk before the pixels: Orientation 6, Model `Fixture One`, 300 DPI. |
+| `oriented.webp` | 658 | `91420b5271862074c75d496d064fb5d46bd107e474a71da426390dad58df00f3` | The drawing as lossless WebP with the EXIF block of `oriented.png`. |
+| `preview.jpg` | 5990 | `8b456a0347862b7168d7ed195b230d40b8bd9cb783abeccd76e3f4301150b5b8` | The drawing as JPEG, quality 90, 4:2:0. A second JPEG, 32×24, all (255, 0, 255), with the comment `what was cut off`, is in it three times: as the preview of the EXIF block of `oriented.png`, as Photoshop resource 1036 (after resource 1005, the resolution), and in base 64 under `xmp:Thumbnails` of an XMP text that also has the `xmp:Label` `Kept`. |
+| `tiled.tiff` | 2457 | `92d1911d94bc9ef55f5d108ded20131fda9d63da6a7a53a59fcd3a230b8a4322` | The drawing as classic little-endian TIFF in 20 tiles of 32×32, RGB, 8 bits, Deflate without predictor, black below row 119. |
+| `tiled-jpeg.tiff` | 16127 | `bc6a7d057233ac963e02b9a5208b1446faeba91d0af5f1471350b745fee59e54` | The tiles of `tiled.tiff` as whole JPEG files of quality 90, 4:4:4 (Compression 7, YCbCr). |
+| `jpeg-strips.tiff` | 5575 | `fbfb2c8047560f9f27da9f4997455f73277d46764c6ed10f7a1b5ffc4db7ffee` | The drawing as TIFF in strips, packed as JPEG of quality 90 (Compression 7). |
+| `float.tiff` | 12422 | `bbf9cfdd36190b0c35507592dbc97dedfa9f04e0162600e5ed00561df55094c7` | The upper left 64×48 of the drawing in grey, as 32-bit floating point numbers from 0 to 1, uncompressed. |
 
-All but the two fax files were written with Python's Pillow 12.2.0; `cut-lzw.tiff` was put together by hand from the strips Pillow compressed.
+All but the two fax files were written with Python's Pillow 12.2.0; `cut-lzw.tiff` and the two tiled files were put together by hand from parts Pillow or zlib compressed, and so were the blocks in `oriented.png`, `oriented.webp` and `preview.jpg`.
 
 **The drawing** is 160×120 pixels, and nothing in it is symmetric, so a turned, mirrored or shifted copy shows. Later lines cover earlier ones, and fractions are cut off:
 
