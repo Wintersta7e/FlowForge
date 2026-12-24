@@ -85,7 +85,10 @@ public class KeptOriginalsTests
 
         OriginalsForecast forecast = await CompareAsync(dir, graph);
 
-        Job(forecast.Dry, "b.png").PreviewClaim.Should().Be(expected);
+        FileJob open = Job(forecast.Dry, "b.png");
+        open.PreviewClaim.Should().Be(expected);
+        open.NodeLog.Should().ContainSingle(line => line.StartsWith("FolderOutput: ", StringComparison.Ordinal))
+            .Which.Should().EndWith("a.png' is a file of this run, replaced only if all of its own results are saved [dry-run]");
         Job(forecast.Live, "b.png").ErrorMessage.Should().EndWith(Stays("a.png"));
         Contents(data).Should().BeEquivalentTo(["a.png=not a picture"]);
     }
@@ -116,6 +119,72 @@ public class KeptOriginalsTests
         Job(forecast.Dry, "c.png").PreviewClaim.Should().Be(ClaimKind.MayReplace);
         Job(forecast.Live, "c.png").ErrorMessage.Should().EndWith(Stays("b.png"));
         Contents(other).Should().BeEquivalentTo(["b.png=saved as it is"]);
+    }
+
+    /// <summary>Two files trade names, but a.png has a small version too, and is no picture: no second name is ever made.</summary>
+    [Fact]
+    public async Task Dry_run_promises_no_second_name_when_a_picture_may_not_open()
+    {
+        using var dir = new TempDirectory();
+        string data = await FilesAsync(dir, "data", ("a.png", "not a picture"), ("b.png", "saved as it is"));
+        NodeDefinition source = Input(data);
+        NodeDefinition first = Rename("^b", "x");
+        NodeDefinition second = Rename("^a", "b");
+        NodeDefinition third = Rename("^x", "a");
+        NodeDefinition trading = InPlace(data);
+        NodeDefinition onlyA = Only("a.png");
+        NodeDefinition resize = PipelineBuilder.Node("ImageResize", new { width = 8 });
+        NodeDefinition small = Output(Path.Combine(dir.Path, "small"));
+        PipelineGraph graph = Graph(
+            [source, first, second, third, trading, onlyA, resize, small],
+            (source, first), (first, second), (second, third), (third, trading), (source, onlyA), (onlyA, resize), (resize, small));
+
+        OriginalsForecast forecast = await CompareAsync(dir, graph);
+
+        FileJob[] traded = [.. forecast.Dry.Jobs.Where(j => j.PreviewClaim == ClaimKind.MayReplace)];
+        traded.Should().HaveCount(2);
+        traded.SelectMany(j => j.NodeLog).Should().NotContain(line => line.Contains("second name", StringComparison.Ordinal));
+        Contents(data).Should().BeEquivalentTo(["a.png=not a picture", "b.png=saved as it is"]);
+    }
+
+    /// <summary>One output finds a.txt already there and another saves it: the first says nothing of its own was saved there.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task File_one_output_found_already_there_is_not_replaced_when_another_saved_it(bool overwrite)
+    {
+        using var dir = new TempDirectory();
+        string data = await FilesAsync(dir, "data", ("a.txt", "A"), ("b.txt", "from b"));
+        string earlier = await FilesAsync(dir, "earlier", ("a.txt", "A"));
+        NodeDefinition source = Input(data);
+        NodeDefinition onlyA = Only("a.txt");
+        NodeDefinition onlyB = Only("b.txt");
+        NodeDefinition rename = Rename("^b", "a");
+        NodeDefinition finding = PipelineBuilder.Node("FolderOutput", new { path = earlier, overwrite });
+        NodeDefinition saving = Output(Path.Combine(dir.Path, "saved"));
+        NodeDefinition replacing = InPlace(data);
+        PipelineGraph graph = Graph(
+            [source, onlyA, onlyB, rename, finding, saving, replacing],
+            (source, onlyA), (onlyA, finding), (onlyA, saving), (source, onlyB), (onlyB, rename), (rename, replacing));
+
+        OriginalsForecast forecast = await CompareAsync(dir, graph);
+
+        Contents(data).Should().BeEquivalentTo(["a.txt=A", "b.txt=from b"]);
+        forecast.Live.AlreadyThere.Should().Be(1);
+        forecast.Live.Succeeded.Should().Be(1);
+        ReplacerIn(forecast.Live).ErrorMessage.Should().EndWith(Stays("a.txt"));
+        FileJob foretold = ReplacerIn(forecast.Dry);
+        if (overwrite)
+        {
+            foretold.PreviewClaim.Should().Be(ClaimKind.MayReplace, "a file that differs would have been replaced, and a.txt then saved");
+        }
+        else
+        {
+            foretold.ErrorMessage.Should().EndWith(Stays("a.txt"));
+        }
+
+        // The filter for a.txt drops the other branch of b.txt.
+        static FileJob ReplacerIn(ExecutionResult result) => result.Jobs.Single(j => j.OriginalPath.EndsWith("b.txt", StringComparison.Ordinal) && j.Status != FileJobStatus.Skipped);
     }
 
     /// <summary>The copy of a.txt is saved elsewhere, but its other result is refused there, so a.txt still counts.</summary>
@@ -266,6 +335,79 @@ public class KeptOriginalsTests
         Contents(data).Should().BeEquivalentTo(["a.txt=A", "b.txt=from b", "c.txt=from b"]);
     }
 
+    /// <summary>a.txt is saved as c.txt, then someone works on it before b.txt takes its name. b.txt stays, so d.txt does too.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task File_changed_after_its_own_delivery_is_not_replaced(bool backup)
+    {
+        using var dir = new TempDirectory();
+        string data = await FilesAsync(dir, "data", ("a.txt", "A"), ("b.txt", "from b"), ("d.txt", "from d, longer"));
+        PipelineGraph graph = Chain(Input(data), Rename("^a", "c"), Rename("^b", "a"), Rename("^d", "b"), InPlace(data, backup: backup));
+
+        ExecutionResult result = await RunAsync(dir, graph, job =>
+        {
+            if (Path.GetFileName(job.OriginalPath) is "b.txt")
+            {
+                File.WriteAllText(Path.Combine(data, "a.txt"), "an hour of work");
+            }
+
+            return false;
+        });
+
+        Contents(data).Should().BeEquivalentTo(["a.txt=an hour of work", "b.txt=from b", "c.txt=A", "d.txt=from d, longer"]);
+        Job(result, "b.txt").ErrorMessage.Should().EndWith(Changed("a.txt"));
+        Job(result, "d.txt").ErrorMessage.Should().EndWith(Stays("b.txt"));
+    }
+
+    [Fact]
+    public async Task Names_that_go_round_get_no_second_name_when_a_file_changed()
+    {
+        using var dir = new TempDirectory();
+        string data = await RoundAsync(dir);
+        PipelineGraph graph = Chain(
+            Input(data), PipelineBuilder.Node(OriginalChangingTransform.RegisteredTypeKey, new { }), Rename("^c", "x"), Rename("^b", "c"), Rename("^a", "b"), Rename("^x", "a"), InPlace(data));
+        int links = 0;
+
+        ExecutionResult result = await RunAsync(dir, graph, _ => false, linkOriginal: (path, name) =>
+        {
+            links++;
+            return HardLink.TryCreate(path, name);
+        });
+
+        links.Should().Be(0);
+        result.Failed.Should().Be(3);
+        result.Jobs.Should().ContainSingle(j => j.ErrorMessage!.EndsWith(Changed("b.txt"), StringComparison.Ordinal));
+        Contents(data).Should().BeEquivalentTo(["a.txt=A AND MORE", "b.txt=from b AND MORE", "c.txt=third file AND MORE"]);
+    }
+
+    /// <summary>b.txt is replaced already when someone saves a.txt, in place or as a new file. That work stays, and b.txt comes back.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task File_changed_while_names_go_round_is_not_replaced(bool asNewFile)
+    {
+        using var dir = new TempDirectory();
+        string data = await RoundAsync(dir);
+        int deliveries = 0;
+
+        ExecutionResult result = await RunAsync(dir, Round(data, "copy"), _ =>
+        {
+            if (deliveries++ == 1)
+            {
+                Save(Path.Combine(data, "a.txt"), "an hour of work", asNewFile);
+            }
+
+            return false;
+        });
+
+        result.Failed.Should().Be(3);
+        result.Jobs.Should().ContainSingle(j => j.ErrorMessage!.EndsWith(Changed("a.txt"), StringComparison.Ordinal));
+        string[] kept = [.. Directory.GetFiles(data, "*.kept")];
+        Contents(data).Where(entry => !entry.Contains(".kept=", StringComparison.Ordinal)).Should().BeEquivalentTo(["a.txt=an hour of work", "b.txt=from b", "c.txt=third file"]);
+        kept.Select(File.ReadAllText).Should().BeEquivalentTo(asNewFile ? ["A"] : Array.Empty<string>(), "the file as it was has no other name any more");
+    }
+
     [Theory]
     [InlineData("copy", false, false)]
     [InlineData("move", false, false)]
@@ -376,6 +518,237 @@ public class KeptOriginalsTests
         (await File.ReadAllTextAsync(Path.Combine(data, "c.txt"))).Should().Be("third file");
     }
 
+    /// <summary>The run saved b.txt, someone then put another file there, and the run has to go back.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task File_that_came_from_elsewhere_is_not_replaced_when_names_are_put_back(bool cancelled)
+    {
+        using var dir = new TempDirectory();
+        string data = await RoundAsync(dir);
+        using var cancel = new CancellationTokenSource();
+        int deliveries = 0;
+        ExecutionResult? result = null;
+        Func<Task> run = async () => result = await RunAsync(
+            dir,
+            Round(data, "copy"),
+            _ =>
+            {
+                if (deliveries++ == 0)
+                {
+                    return false;
+                }
+
+                Save(Path.Combine(data, "b.txt"), "someone else's", asNewFile: true);
+                if (!cancelled)
+                {
+                    throw new IOException("no room");
+                }
+
+                cancel.Cancel();
+                return false;
+            },
+            ct: cancel.Token);
+
+        if (cancelled)
+        {
+            await run.Should().ThrowAsync<OperationCanceledException>();
+        }
+        else
+        {
+            await run();
+        }
+
+        string kept = Directory.GetFiles(data, "*.kept").Should().ContainSingle().Subject;
+        Path.GetFileName(kept).Should().StartWith("b.txt.");
+        KeptName.Is(kept).Should().BeTrue("the next run must know it for an original");
+        Contents(data).Should().BeEquivalentTo(["a.txt=A", "b.txt=someone else's", "c.txt=third file", $"{Path.GetFileName(kept)}=from b"]);
+        if (result is not null)
+        {
+            Job(result, "b.txt").ErrorMessage.Should().Contain($"'{kept}'");
+        }
+    }
+
+    [Fact]
+    public async Task Original_whose_name_became_free_gets_it_back()
+    {
+        using var dir = new TempDirectory();
+        string data = await RoundAsync(dir);
+        int deliveries = 0;
+
+        await RunAsync(dir, Round(data, "copy"), _ =>
+        {
+            if (deliveries++ == 0)
+            {
+                return false;
+            }
+
+            File.Delete(Path.Combine(data, "b.txt"));
+            throw new IOException("no room");
+        });
+
+        Contents(data).Should().BeEquivalentTo(["a.txt=A", "b.txt=from b", "c.txt=third file"]);
+    }
+
+    /// <summary>A second name costs no room where the disk has hard links, on Windows too.</summary>
+    [Fact]
+    public async Task Names_that_go_round_need_no_copy()
+    {
+        using var dir = new TempDirectory();
+        string data = await RoundAsync(dir);
+
+        ExecutionResult result = await RunAsync(dir, Round(data, "copy"), _ => false, createCopy: _ => throw new IOException("no copy today"));
+
+        result.Succeeded.Should().Be(3);
+    }
+
+    /// <summary>What Windows keeps beside a file's bytes, such as where a download came from, comes back with it.</summary>
+    [Fact]
+    public async Task Original_put_back_keeps_its_alternate_streams()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var dir = new TempDirectory();
+        string data = await RoundAsync(dir);
+        string stream = Path.Combine(data, "b.txt") + ":note";
+        await File.WriteAllTextAsync(stream, "a note");
+
+        await CancelBeforeAsync(dir, Round(data, "copy"), delivery: 1);
+
+        (await File.ReadAllTextAsync(stream)).Should().Be("a note");
+    }
+
+    /// <summary>Whatever file has the name, the same people may open it as before.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Names_that_go_round_keep_their_rights(bool noHardLinks, bool backup)
+    {
+        using var dir = new TempDirectory();
+        string data = await RoundAsync(dir);
+        FileRights.MakePrivate(Path.Combine(data, "a.txt"));
+        string[] files = Directory.GetFiles(data);
+        string[] rights = [.. files.Select(FileRights.Of)];
+
+        ExecutionResult result = await RunAsync(dir, Round(data, "copy", backup), _ => false, linkOriginal: noHardLinks ? (_, _) => false : null);
+
+        result.Succeeded.Should().Be(3);
+        files.Select(FileRights.Of).Should().Equal(rights);
+    }
+
+    /// <summary>Whoever opens a copy in the moment before it has its rights could read on after it.</summary>
+    [Fact]
+    public async Task Kept_copy_is_made_for_its_owner_only()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var dir = new TempDirectory();
+        string data = await RoundAsync(dir);
+        var usual = new PipelineRunner(NodeRegistry.CreateDefault(NullLoggerFactory.Instance), NullLogger<PipelineRunner>.Instance);
+        var made = new List<string>();
+
+        ExecutionResult result = await RunAsync(
+            dir,
+            Round(data, "copy"),
+            _ => false,
+            linkOriginal: (_, _) => false,
+            createCopy: path =>
+            {
+                Stream copy = usual.CreateKeptCopy(path);
+                made.Add(FileRights.Of(path));
+                return copy;
+            });
+
+        result.Succeeded.Should().Be(3);
+        made.Should().Equal(Enumerable.Repeat((UnixFileMode.UserRead | UnixFileMode.UserWrite).ToString(), 3));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Original_put_back_has_its_own_rights(bool noHardLinks, bool nameIsFree)
+    {
+        using var dir = new TempDirectory();
+        string data = await RoundAsync(dir);
+        string original = Path.Combine(data, "b.txt");
+        FileRights.MakePrivate(original);
+        string rights = FileRights.Of(original);
+        int deliveries = 0;
+
+        await RunAsync(
+            dir,
+            Round(data, "copy"),
+            _ =>
+            {
+                if (deliveries++ == 0)
+                {
+                    return false;
+                }
+
+                if (nameIsFree)
+                {
+                    File.Delete(original);
+                }
+
+                throw new IOException("no room");
+            },
+            linkOriginal: noHardLinks ? (_, _) => false : null);
+
+        Contents(data).Should().BeEquivalentTo(["a.txt=A", "b.txt=from b", "c.txt=third file"]);
+        FileRights.Of(original).Should().Be(rights);
+    }
+
+    /// <summary>Windows replaces no read-only file and deletes no read-only name, so none may be left behind.</summary>
+    [Fact]
+    public async Task Read_only_files_that_trade_names_stay_and_leave_nothing_behind()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var dir = new TempDirectory();
+        string data = await RoundAsync(dir);
+        string[] files = Directory.GetFiles(data);
+        Array.ForEach(files, file => File.SetAttributes(file, FileAttributes.ReadOnly));
+
+        ExecutionResult result = await RunAsync(dir, Round(data, "copy"), _ => false);
+
+        Array.ForEach(Directory.GetFiles(data), file => File.SetAttributes(file, FileAttributes.Normal));
+        result.Failed.Should().Be(3);
+        Contents(data).Should().BeEquivalentTo(["a.txt=A", "b.txt=from b", "c.txt=third file"]);
+    }
+
+    /// <summary>The second names are on disk before the first file takes a name, so a power cut leaves every original one.</summary>
+    [Fact]
+    public async Task Second_names_are_on_disk_before_the_first_name_goes()
+    {
+        using var dir = new TempDirectory();
+        string data = await RoundAsync(dir);
+        var events = new List<string>();
+
+        await RunAsync(
+            dir,
+            Round(data, "copy"),
+            job =>
+            {
+                events.Add($"deliver {Path.GetFileName(job.OriginalPath)}");
+                return false;
+            },
+            syncFolder: folder => events.Add($"{Path.GetFileName(folder)} with {Directory.GetFiles(folder, "*.kept").Length} second names"));
+
+        events.Should().Equal(
+            "data with 3 second names", "deliver a.txt", "data with 3 second names", "deliver c.txt", "data with 3 second names", "deliver b.txt", "data with 3 second names");
+    }
+
     /// <summary>The name of a file goes only once its own result is on the disk, not merely handed to the system.</summary>
     [Theory]
     [InlineData(true)]
@@ -393,6 +766,19 @@ public class KeptOriginalsTests
     }
 
     private static string Stays(string name) => $"'{name}' is a file of this run that stays where it is, so it was not replaced.";
+
+    private static string Changed(string name) => $"'{name}' was changed during the run, so it was not replaced.";
+
+    /// <summary>What another program does: it writes into the file, or puts a new one in its place.</summary>
+    private static void Save(string path, string content, bool asNewFile)
+    {
+        if (asNewFile)
+        {
+            File.Delete(path);
+        }
+
+        File.WriteAllText(path, content);
+    }
 
     private static FileJob Job(ExecutionResult result, string original) =>
         result.Jobs.Should().ContainSingle(j => string.Equals(Path.GetFileName(j.OriginalPath), original, StringComparison.Ordinal)).Subject;
@@ -457,15 +843,18 @@ public class KeptOriginalsTests
         Func<string, string, bool>? linkOriginal = null,
         Func<string, Stream>? createCopy = null,
         Action? onFlush = null,
+        Action<string>? syncFolder = null,
         CancellationToken ct = default)
     {
         var registry = NodeRegistry.CreateDefault(NullLoggerFactory.Instance);
+        registry.Register(OriginalChangingTransform.RegisteredTypeKey, () => new OriginalChangingTransform(grows: true), "Original Changing", NodeCategory.Transform, () => []);
         registry.Register("FolderOutput", () => new WatchedOutput(beforeDelivery, onFlush), "Folder Output", NodeCategory.Output, () => FolderOutputNode.ConfigSchema);
         var usual = new PipelineRunner(registry, NullLogger<PipelineRunner>.Instance);
         var runner = new PipelineRunner(registry, NullLogger<PipelineRunner>.Instance, maxConcurrency, dir.StagingRoot)
         {
             LinkOriginal = linkOriginal ?? usual.LinkOriginal,
             CreateKeptCopy = createCopy ?? usual.CreateKeptCopy,
+            SyncFolder = syncFolder ?? usual.SyncFolder,
         };
         ExecutionResult result = await runner.RunAsync(graph, ct: ct);
         foreach (FileJob job in result.Jobs)

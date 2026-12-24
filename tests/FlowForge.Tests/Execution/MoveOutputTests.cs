@@ -117,6 +117,52 @@ public class MoveOutputTests
         flushed.Should().BeEquivalentTo(waits ? [(copyOutput, 8L, true), (otherOutput, 8L, true)] : Array.Empty<(string?, long, bool)>());
     }
 
+    /// <summary>
+    /// First the entry of a folder the run makes, then the bytes, then the name of the copy: only after that may the
+    /// original go. Nothing waits in a pipeline that only copies.
+    /// </summary>
+    [Theory]
+    [InlineData("move")]
+    [InlineData("copy")]
+    public async Task Original_goes_once_the_name_of_its_copy_is_on_disk(string mode)
+    {
+        using var dir = new TempDirectory();
+        string input = Path.Combine(dir.Path, "in");
+        string original = Path.Combine(Directory.CreateDirectory(Path.Combine(input, "trip", "day")).FullName, "f.txt");
+        await File.WriteAllTextAsync(original, "f");
+        string output = Directory.CreateDirectory(Path.Combine(dir.Path, "out")).FullName;
+        string delivered = Path.Combine(output, "trip", "day", "f.txt");
+        var events = new List<string>();
+        void Note(string what) => events.Add($"{what}: copy {(File.Exists(delivered) ? "there" : "not there")}, original {(File.Exists(original) ? "there" : "gone")}");
+        var registry = NodeRegistry.CreateDefault(NullLoggerFactory.Instance);
+        registry.Register(
+            "FolderOutput",
+            () => new FolderOutputNode(NullLogger<FolderOutputNode>.Instance) { FlushToDisk = _ => Note("bytes") },
+            "Folder Output",
+            NodeCategory.Output,
+            () => FolderOutputNode.ConfigSchema);
+        PipelineGraph graph = PipelineBuilder.New()
+            .AddSource("FolderInput", new { path = input, recursive = true })
+            .AddOutput("FolderOutput", new { path = output, mode, preserveStructure = true, sourceBasePath = input })
+            .Build();
+        var runner = new PipelineRunner(registry, NullLogger<PipelineRunner>.Instance, stagingRoot: dir.StagingRoot) { SyncFolder = folder => Note(Path.GetFileName(folder)) };
+
+        ExecutionResult result = await runner.RunAsync(graph);
+
+        result.Succeeded.Should().Be(1);
+        bool moves = string.Equals(mode, "move", StringComparison.Ordinal);
+        File.Exists(original).Should().Be(!moves);
+        events.Should().Equal(moves
+            ?
+            [
+                "trip: copy not there, original there",
+                "out: copy not there, original there",
+                "bytes: copy not there, original there",
+                "day: copy there, original there",
+            ]
+            : Array.Empty<string>());
+    }
+
     [Fact]
     public async Task Failing_branch_keeps_the_original()
     {

@@ -121,8 +121,21 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
     }
 
     /// <summary>
+    /// Throws when the file at <paramref name="path"/> is an input that changed since the run found it: what the run saved
+    /// of it may be the state before, so no other file may take its place.
+    /// </summary>
+    public void RefuseChanged(string path)
+    {
+        if (OriginalNamed(path) is { } original && HasChanged(original))
+        {
+            throw new IOException($"'{Path.GetFileName(path)}' was changed during the run, so it was not replaced.");
+        }
+    }
+
+    /// <summary>
     /// Records what a delivery of the job is claimed to do and returns the input it brings; null when the count does not
-    /// know the job. A delivery that saves nothing whatever the real run finds does not count as one.
+    /// know the job. A delivery that saves nothing whatever the real run finds keeps the input: it fails, or the file was
+    /// already there.
     /// </summary>
     public Original? AddDelivery(FileJob job, DestinationClaim? claim)
     {
@@ -141,7 +154,7 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
             else
             {
                 original.Deliveries.Remove(job);
-                original.Undecided |= claim is not null;
+                original.Keep |= claim is not null;
             }
 
             return original;
@@ -149,8 +162,8 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
     }
 
     /// <summary>
-    /// Whether an input stays where it is: a branch of it failed, or none of its results is saved. A dry run says
-    /// <see cref="Stay.Possible"/> where the real run may still find that out. To be asked once every claim is made.
+    /// Whether an input stays where it is: a branch of it failed or was already there, or none of its results is saved. A
+    /// dry run says <see cref="Stay.Possible"/> where the real run may still find that out. To be asked once every claim is made.
     /// </summary>
     /// <param name="original">The input.</param>
     /// <param name="replacer">The job that would take its place: its own uncertainty decides nothing here.</param>
@@ -158,7 +171,7 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
     {
         lock (_lock)
         {
-            if (original.Keep || original.MayBeTwoFiles || original.Discoveries.Exists(d => d.Resolved is null))
+            if (original.Keep || original.AlreadyThere || original.MayBeTwoFiles || original.Discoveries.Exists(d => d.Resolved is null))
             {
                 return Stay.Certain;
             }
@@ -302,9 +315,11 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
             return BranchEnd.Complete;
         }
 
-        bool changed = discoveries.Exists(d => d.Stamp is not { } stamp || stamp != TryStamp(d.Path));
-        return new BranchEnd(CompletesDiscovery: true, files, changed ? KeepReason.Changed : KeepReason.None);
+        return new BranchEnd(CompletesDiscovery: true, files, HasChanged(original) ? KeepReason.Changed : KeepReason.None);
     }
+
+    private static bool HasChanged(Original original) =>
+        original.Discoveries.Exists(d => d.Stamp is not { } stamp || stamp != TryStamp(d.Path));
 
     /// <summary>
     /// Notes what one ended branch of a dry run tells about its original. A marked preview may end otherwise in the real
@@ -362,7 +377,7 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
         : [original.Discoveries[0].Path];
 
     /// <summary>The file's size and write time, or null when it is missing or cannot be read.</summary>
-    private static FileStamp? TryStamp(string path)
+    internal static FileStamp? TryStamp(string path)
     {
         try
         {
@@ -391,7 +406,7 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
         /// <summary>The jobs whose claim is to save a result of it, less those that ended without.</summary>
         public HashSet<FileJob> Deliveries { get; } = [];
 
-        /// <summary>Set once by any branch that failed or was left out, and never cleared.</summary>
+        /// <summary>Set once by any branch that failed, was left out or is sure to save nothing, and never cleared.</summary>
         public bool Keep { get; set; }
 
         /// <summary>Dry run only: true once a branch ended that the real run may let pass, or end otherwise.</summary>
