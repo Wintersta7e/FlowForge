@@ -163,7 +163,10 @@ public partial class RenameRegexNode : ITransformNode
                 // Both come from GetDirectoryName, which writes separators in one way.
                 string newDir = Path.GetDirectoryName(newPath) ?? string.Empty;
                 string folders = newDir.Length > originalDir.Length ? newDir[PathGuard.NormalizedRootPrefix(originalDir).Length..] : string.Empty;
-                newPath = NameRules.Check(job, originalDir, oldName, Path.Join(folders, Path.GetFileName(newPath)));
+
+                // The separator is given, as joining drops a file name that is empty and the last folder would take its place.
+                string newName = Path.GetFileName(newPath);
+                newPath = NameRules.Check(job, originalDir, oldName, folders.Length == 0 ? newName : Path.Join(folders, Path.DirectorySeparatorChar + newName));
             }
             else
             {

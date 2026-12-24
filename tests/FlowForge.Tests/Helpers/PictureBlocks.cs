@@ -19,6 +19,31 @@ public static class PictureBlocks
         return chunk;
     }
 
+    /// <summary>
+    /// A PNG that says it plays <paramref name="frames"/> pictures. The still one is the first of them, or it stands apart
+    /// and a frame of its own follows.
+    /// </summary>
+    public static byte[] AnimatedPng(byte[] still, uint frames, bool stillIsFrame)
+    {
+        IReadOnlyList<(string Type, byte[] Data)> parts = PictureReader.PngChunks(still);
+        byte[] size = parts[0].Data[..8];
+        byte[] pixels = [.. parts.Where(part => part.Type is "IDAT").SelectMany(part => part.Data)];
+        byte[] count = new byte[8];
+        BinaryPrimitives.WriteUInt32BigEndian(count, frames);
+
+        // Its number, its size, no offset, a tenth of a second, and nothing special about how it is drawn.
+        byte[] frame = Chunk("fcTL", [0, 0, 0, 0, .. size, .. new byte[8], 0, 1, 0, 10, 0, 0]);
+        byte[] picture = Chunk("IDAT", pixels);
+        return
+        [
+            .. still[..8],
+            .. parts.TakeWhile(part => part.Type is not "IDAT").SelectMany(part => Chunk(part.Type, part.Data)),
+            .. Chunk("acTL", count),
+            .. stillIsFrame ? [.. frame, .. picture] : (byte[])[.. picture, .. frame, .. Chunk("fdAT", [0, 0, 0, 1, .. pixels])],
+            .. Chunk("IEND"),
+        ];
+    }
+
     /// <summary>A WebP chunk, filled up to an even length.</summary>
     public static byte[] RiffChunk(string type, params byte[] data) =>
         [.. Text(type), .. BitConverter.GetBytes(data.Length), .. data, .. new byte[data.Length % 2]];

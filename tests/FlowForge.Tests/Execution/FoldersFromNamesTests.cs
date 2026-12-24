@@ -177,6 +177,25 @@ public class FoldersFromNamesTests
         TreeSnapshot.AssertUnchanged(before, TreeSnapshot.Take(dir.Path), _output, "tree");
     }
 
+    [Theory]
+    [InlineData("archive/")]
+    [InlineData(@"archive\")]
+    public async Task Folder_without_a_file_name_fails_and_the_original_stays(string replacement)
+    {
+        using var dir = new TempDirectory();
+        string input = await FilesAsync(dir, "in", ("photo.jpg", "one"));
+        Directory.CreateDirectory(Out(dir));
+        var before = TreeSnapshot.Take(dir.Path);
+        PipelineGraph graph = Chain(new { path = input }, "RenameRegex", new { pattern = @"photo\.jpg$", replacement, scope = "fullpath" }, new { path = Out(dir), mode = "move" });
+
+        ExecutionResult dry = await RunAsync(dir, graph, dryRun: true);
+        ExecutionResult live = await RunAsync(dir, graph, dryRun: false);
+
+        dry.Jobs.Should().ContainSingle().Which.ErrorMessage.Should().Be("The new name is empty.");
+        live.Jobs.Should().ContainSingle().Which.ErrorMessage.Should().Be("The new name is empty.");
+        TreeSnapshot.AssertUnchanged(before, TreeSnapshot.Take(dir.Path), _output, "tree");
+    }
+
     [Fact]
     public async Task Dots_and_spaces_at_the_end_of_a_part_go()
     {
