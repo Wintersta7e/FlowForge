@@ -86,9 +86,10 @@ Click any node to see its configuration in the Properties panel. Fields are auto
 - Text inputs, number inputs, booleans (checkboxes)
 - File and folder pickers (native OS dialogs)
 - Dropdowns for enumerated options
+- One row for each condition of a Filter
 - Hover any field label to see its tooltip description
 
-A dropdown whose saved value is not on its list shows that value with `(not available)` behind it, and keeps it until you pick another.
+A dropdown whose saved value is not on its list shows that value with `(not available)` behind it, and keeps it until you pick another. The mouse wheel does not change a closed dropdown.
 
 A number field takes a whole number, with or without your own thousands separator: with US English number formats, `1,920` is stored as 1920. Text that is not a whole number is not stored: the field is outlined in the error colour, and the line under it names the number the pipeline keeps, for example `Whole numbers only. The pipeline keeps 12.` Emptying a number field removes its value. A job's page says it shorter: `Whole numbers only. It stays 1600.`
 
@@ -98,7 +99,7 @@ FlowForge tracks all editor actions and supports full undo/redo:
 
 - **Supported actions** — add node, delete node(s), move node, connect, disconnect, and config field changes
 - **History depth** — 25 steps (oldest actions are dropped when the limit is reached)
-- **Config coalescing** — rapid edits to the same config field (e.g., typing a path) are merged into a single undo entry
+- **Config coalescing** — rapid edits to the same config field (e.g., typing a path) are merged into a single undo entry; in a Filter, typing in one box of a row is one entry
 - **Keyboard shortcuts** — Ctrl+Z (undo), Ctrl+Y or Ctrl+Shift+Z (redo)
 
 Undo/redo state is cleared when you load a new pipeline or create a new one.
@@ -123,13 +124,17 @@ Rename and image nodes never change the input folder — rename nodes copy nothi
 
 A file whose new name or path would leave the folder it belongs in fails with an error instead of being written elsewhere.
 
+New names follow the same rules on every system, so a folder can be copied to Windows later. Dots and spaces at the end of a name are dropped. A name that is then empty, or that Windows reserves, such as `CON`, fails, and the original stays. The characters `< > : " | ? *` cannot be part of a Rename Pattern (outside its tokens), a Replacement, a Prefix or a Suffix: the run stops before it starts and names the character.
+
 The private run folder is created in `%TEMP%\FlowForge\runs` on Windows, and in `FlowForge/runs` under your per-user data folder elsewhere (usually `~/.local/share/FlowForge/runs` on Linux). Each Process node handles every file before the first file is delivered, so the folder needs room for every image the run rewrites. The folder is deleted when the run ends; one a run could not delete, or not completely, is removed by the next live run. The log names the folder; on the command line, `--verbose` shows that line.
 
 Before the first step, a run compares the free space on that drive with the size of the files it may copy there. When there is too little, it warns you and goes on. The app shows the warning above the rows of the results panel, during the run and after it, and the command line prints it once. Images count at their original size, so PNG and TIFF results may need more than the warning says. When the drive is full, the file fails with a line that names the folder, and its original is not deleted.
 
 ### Folder Input (Input)
 
-Enumerates files from a directory. It leaves out files named `….<32 letters and digits>.kept`: those are originals a stopped run left under a second name (see Folder Output), and the log names them. File Filter compares file names without regard to letter case, so `*.jpg` takes `PHOTO.JPG` too. A pattern may start with a folder, such as `trip/*.jpg`; whether the letter case of that folder matters depends on the disk.
+Enumerates files from a directory. It leaves out files named `….<32 letters and digits>.kept`: those are originals a stopped run left under a second name (see Folder Output), and the log names them. With Include Subfolders on, it also leaves out the files in an output folder of the pipeline that lies inside the source folder, so a second run does not read the results of the first. The run says how many there were, for example `3 files in the output folder were left out.` A run that would save into the source folder itself, with new names that make folders there, is refused then.
+
+File Filter compares file names without regard to letter case, so `*.jpg` takes `PHOTO.JPG` too. A pattern may start with a folder, such as `trip/*.jpg`; whether the letter case of that folder matters depends on the disk.
 
 <!-- node-fields:FolderInput -->
 | Field | Label | Required | Default | Options | Example | Description |
@@ -141,17 +146,26 @@ Enumerates files from a directory. It leaves out files named `….<32 letters an
 
 ### Rename (Pattern) (Process)
 
-Renames files using token-based patterns.
+Renames files using token-based patterns. A `/` or `\` in the pattern starts a folder: `{taken:yyyy/MM}/{name}{ext}` puts photos into a folder for each year, with one for each month in it.
 
 | Token | Expands to |
 |-------|-----------|
-| `{name}` | Original filename (without extension) |
-| `{ext}` | Original extension |
+| `{name}` | File name without its extension |
+| `{ext}` | Extension, with its dot |
 | `{counter}` | Auto-incrementing number |
-| `{date:FORMAT}` | Current date (e.g., `{date:yyyy-MM-dd}`) |
+| `{taken:FORMAT}` | Date and time the photo was taken (e.g., `{taken:yyyy-MM-dd}`) |
+| `{modified:FORMAT}` | Date and time the original was last changed, in your time zone |
+| `{date:FORMAT}` | Day of the run; it has no time |
+| `{parent}` | Name of the folder the original is in |
 | `{meta:KEY}` | Metadata value (requires upstream Metadata Extract node) |
 
-A `{meta:KEY}` token whose key the file does not carry expands to an empty string; the file is still processed.
+In a date format, `yyyy` is the year, `MM` the month and `dd` the day; `HH`, `mm` and `ss` are hour, minutes and seconds. `mm` is accepted only together with an hour. Put other text in quotes: `{taken:'Year 'yyyy}` becomes `Year 2026`. Without a format, a date is written like `2026-05-01`.
+
+`{taken}` is the time the camera's clock showed; it is never converted to another time zone. It is the date the picture was taken. If the photo does not have that one, it is the date the picture was digitized, or else the date the photo says it was last edited. When there is none of them, or it cannot be read, Photos without a date taken decides: `modified` uses the date the file was last changed, and `fail` reports the photo as failed and leaves the original where it is, with `move` too. The summary counts these photos, for example `2 without a date taken`.
+
+A `{meta:KEY}` token whose key the file does not carry expands to an empty string, and the file's log says so. A file whose new name is then only an extension, such as `.jpg`, fails.
+
+In the text a token stands for, slashes and characters Windows does not allow are written as `_`. A token this node does not know, such as `{dat}`, a brace without its partner, or a date or number format that cannot be read stops the run before it starts. The message says what to write instead.
 
 <!-- node-fields:RenamePattern -->
 | Field | Label | Required | Default | Options | Example | Description |
@@ -163,7 +177,7 @@ A `{meta:KEY}` token whose key the file does not carry expands to an empty strin
 
 ### Rename (Regex) (Process)
 
-Regex find-and-replace on filenames.
+Regex find-and-replace on filenames. With the scope `fullpath`, the regex sees the whole path, and a `/` or `\` in the replacement starts a folder. With `filename`, the replacement cannot contain either.
 
 <!-- node-fields:RenameRegex -->
 | Field | Label | Required | Default | Options | Example | Description |
@@ -175,7 +189,7 @@ Regex find-and-replace on filenames.
 
 ### Rename (Add Affix) (Process)
 
-Adds a prefix and/or suffix to filenames.
+Adds a prefix and/or suffix to filenames. Neither can contain a `/` or `\`.
 
 <!-- node-fields:RenameAddAffix -->
 | Field | Label | Required | Default | Options | Example | Description |
@@ -186,14 +200,18 @@ Adds a prefix and/or suffix to filenames.
 
 ### Filter (Process)
 
-Passes on the files that meet every condition. The others are skipped: they are not delivered, and they are listed on the Skipped tab.
+Passes on the files that meet the conditions. How many must be true says whether that means every condition (`all`), at least one (`any`) or not a single one (`none`); `any` and `none` need at least one condition. The other files are skipped: they are not delivered, and they are listed on the Skipped tab.
 
-With `greaterthan` and `lessthan`:
+The Properties panel shows each condition as a row: what to look at, how to compare it, and with what. **+ Add a condition** adds a row, and **×** removes one. A size or date that cannot be read stays as you typed it, and the line under it says what to write.
+
+Sizes and dates can be compared by order. In the form this is `larger than` and `smaller than` for a size, `from` and `before` for a date; in a pipeline file it is `greaterthan` and `lessthan`:
 
 - `size` takes a number of bytes, or a number with `KB`, `MB` or `GB`, such as `500000`, `10MB` or `1.5 GB`. 1 KB is 1,024 bytes.
-- `createdAt` and `modifiedAt` take an ISO date, with a time if you need one, such as `2026-05-01` or `2026-05-01T14:30`. The time is UTC unless it ends in an offset such as `+02:00`, and a date alone means its first moment.
+- `createdAt` and `modifiedAt` take an ISO date, with a time if you need one, such as `2026-05-01` or `2026-05-01T14:30`. The time is UTC unless it ends in an offset such as `+02:00`, and a date alone means its first moment. `greaterthan` means at that moment or later, `lessthan` before it.
 
-The conditions are a JSON list, shown with one condition per line. The box checks the list while you type. Text that is not a whole list is not stored, and the line under the box says so: `This is not a whole list: check its quotes, commas and brackets. The pipeline keeps what it had.` Undo first takes back such text.
+Both dates are those of the original file, also after an image node. `size` is the size the file has when it reaches the filter.
+
+In a pipeline file the conditions are a JSON list. When the form has no rows for what is there, a text box shows it instead, with one condition per line. The box checks the list while you type. Text that is not a whole list is not stored, and the line under the box says so: `This is not a whole list: check its quotes, commas and brackets. The pipeline keeps what it had.` Undo first takes back such text.
 
 The other operators compare text, and `size` is then the number of bytes: `equals` `10MB` matches nothing. A condition with an unknown field or operator, or with a size or date that cannot be read, stops the run before it starts and names the condition.
 
@@ -206,7 +224,7 @@ The other operators compare text, and `size` is then the number of bytes: `equal
 
 ### Sort (Process)
 
-Reorders files in the pipeline.
+Reorders files in the pipeline. Dates are those of the original file, also after an image node; `size` is the size the file has at this point.
 
 <!-- node-fields:Sort -->
 | Field | Label | Required | Default | Options | Example | Description |
@@ -226,7 +244,7 @@ A resized JPG keeps the quality of its source; where that differs for brightness
 Image Resize, Image Convert and Image Compress open JPG, PNG, WebP, TIFF and GIF files. A `.jfif` file counts as JPG. FlowForge refuses a picture it cannot read completely, even if other programs still show it. A refused picture fails with the reason, its original stays, and the other files go on. These are refused:
 
 - **HEIC and BMP** — files named `.heic`, `.heif`, `.bmp` or `.dib`, in a dry run too. Export HEIC photos as JPEG and save BMP pictures as PNG first. The job Several versions therefore copies a HEIC photo to its full-size folder only; the web size and the thumbnail are listed as failed.
-- **Other content under a picture's name** — only the real run opens the file and finds out.
+- **Other content under a picture's name** — only the real run finds out.
 - **Damaged or incomplete pictures** — also when the damage is outside the part that `crop` keeps.
 - **Animated pictures and TIFFs with several pages** — only single pictures can be changed.
 - **A few kinds of TIFF** — for example tiles packed as JPEG, or colours stored as fractions. Save such a file as PNG first.
@@ -234,7 +252,7 @@ Image Resize, Image Convert and Image Compress open JPG, PNG, WebP, TIFF and GIF
 
 #### Pictures that need no change
 
-When a picture already has the format, the size and, if one is set, the DPI you ask for, Image Resize and Image Convert keep its file exactly as it is, with everything in it. Only its name may change: Image Convert to `jpg` turns `.jpeg` into `.jpg`. Image Compress always writes a new file. A dry run opens no picture, so it cannot say which ones stay. A picture that stays and goes back into its own folder under its own name counts as already there, and `move` keeps it.
+When a picture already has the format, the size and, if one is set, the DPI you ask for, Image Resize and Image Convert keep its file exactly as it is, with everything in it. Only its name may change: Image Convert to `jpg` turns `.jpeg` into `.jpg`. Image Compress always writes a new file. A dry run does not check this, so it cannot say which ones stay. A picture that stays and goes back into its own folder under its own name counts as already there, and `move` keeps it.
 
 <!-- node-fields:ImageResize -->
 | Field | Label | Required | Default | Options | Example | Description |
@@ -250,11 +268,11 @@ When a picture already has the format, the size and, if one is set, the DPI you 
 
 Converts images between formats.
 
-Converting a JPG, PNG or WebP to another of these keeps the photo's metadata. A TIFF copy loses the camera, the date and the GPS position, and so does every new file made from a TIFF. This is a side effect of the conversion, not a reliable way to hide where a photo was taken: the file can name the place elsewhere too, and a TIFF that needs no change keeps everything.
+Converting a JPG, PNG or WebP to another of these keeps the photo's metadata. A TIFF copy loses the camera, the date and the GPS position, and so does every new file made from a TIFF. This is a side effect of the conversion, not a reliable way to hide where a photo was taken: the file can name the place elsewhere too, and a TIFF that needs no change keeps everything. Use Remove Metadata to take the position out.
 
 JPG has no transparency, so transparent parts become white; the other formats keep them. TIFF files are packed with LZW, which keeps every pixel. A PNG or GIF becomes a lossless WebP, a JPG or TIFF one with a quality of 75. PNG and TIFF can hold 16 bits per colour; JPG and WebP have 8. A JPG in printing colours (CMYK) is converted to screen colours when it becomes a PNG or WebP.
 
-When any image node writes a new file, small previews stored inside the photo are left out. An HDR photo becomes a normal one, and a motion photo loses its film.
+When any image node writes a new file, small previews stored inside the photo are left out. An HDR photo becomes a normal one, and a motion photo loses its film. The new file keeps the date its original was last changed.
 
 <!-- node-fields:ImageConvert -->
 | Field | Label | Required | Default | Options | Example | Description |
@@ -275,7 +293,9 @@ Saves JPG and WebP images with the quality you set. PNG files keep every pixel, 
 
 ### Metadata Extract (Process)
 
-Reads EXIF and file metadata into pipeline variables for use in downstream Rename Pattern nodes via `{meta:KEY}`. A `{meta:KEY}` token takes the full key as written in `keys`, for example `{meta:EXIF:DateTaken}`.
+Reads EXIF and file metadata into pipeline variables for use in downstream Rename Pattern nodes via `{meta:KEY}`. A `{meta:KEY}` token takes the full key as written in `keys`, for example `{meta:EXIF:DateTaken}`, which becomes `2026_05_01 10_20_30`. To write that date in another way, use `{taken:FORMAT}`; it needs no Metadata Extract.
+
+`File:CreatedAt` and `File:ModifiedAt` are the dates of the original, and `File:SizeBytes` is the size the file has at this point. Numbers are written with a decimal point in every language. Damaged XMP data costs only its own tags, and the file's log says so.
 
 <!-- node-fields:MetadataExtract -->
 | Field | Label | Required | Default | Options | Example | Description |
@@ -286,6 +306,22 @@ Reads EXIF and file metadata into pipeline variables for use in downstream Renam
 ### Remove Metadata (Process)
 
 Takes location, camera data, comments and previews out of JPEG, PNG and WebP. The picture itself is not changed.
+
+Author and copyright go too. The picture, its colour profile, the way it is turned and its resolution stay. The picture is not saved again, so it loses no quality. A photo from a phone also loses the second picture that makes it brighter on an HDR screen, and a motion photo its film.
+
+There is nothing to set. Put this node last, just before Folder Output: a Metadata Extract behind it no longer finds the camera or the position. `{taken}` still works there, because it reads the original.
+
+A file that is damaged or animated, or of another kind, fails; nothing is saved of it, and its original stays. Convert a TIFF or GIF with Image Convert first. FlowForge cannot open HEIC photos, so they need another program.
+
+The node does not touch these, and they can still say something about you or the place:
+
+- the names of the file and its folders, also when they were made from the photo's data
+- the date the file was last changed
+- the name of the colour profile
+- a backup (`.bak`) of a file that was replaced, which still holds everything
+- what the picture shows, and data hidden inside its pixels
+
+The job Web Export has this node. To keep author and copyright, delete the node and connect the two beside it; the location then stays as well.
 
 <!-- node-fields:MetadataRemove -->
 | Field | Label | Required | Default | Options | Example | Description |
@@ -308,7 +344,9 @@ Copies or moves processed files to a destination.
 | `backupSuffix` | Backup Suffix | no | `.bak` | — | — | File extension appended to backup copies (e.g. .bak, .orig) |
 <!-- /node-fields -->
 
-When the output folder is the input folder or inside it and `overwrite` is on, a delivered file may replace an input: for example, when Rename (Pattern) numbers `002.txt` and `a.txt` as `001.txt` and `002.txt`, `a.txt` is delivered onto the input `002.txt`. Every input is still read as it was when the run started, because a file takes the name of another only after everything the run makes of that other file is saved. When one of those results fails, the other file stays, and the one that wanted its name fails with `'002.txt' is a file of this run that stays where it is, so it was not replaced.` An input that another program changed after the run found it stays too, with `'002.txt' was changed during the run, so it was not replaced.`: what the run saved of it may be the state before the change.
+Preserve Folder Structure keeps the folders a file has below the input folder, or below Source Base Path when that is set. A file outside that base folder is saved without its folders. Folders made by a rename node come inside the kept ones. When a folder already has the name of a result, the result gets a number, such as `trip_1`.
+
+When the output folder is the input folder and `overwrite` is on, a delivered file may replace an input: for example, when Rename (Pattern) numbers `002.txt` and `a.txt` as `001.txt` and `002.txt`, `a.txt` is delivered onto the input `002.txt`. Every input is still read as it was when the run started, because a file takes the name of another only after everything the run makes of that other file is saved. When one of those results fails, the other file stays, and the one that wanted its name fails with `'002.txt' is a file of this run that stays where it is, so it was not replaced.` An input that another program changed after the run found it stays too, with `'002.txt' was changed during the run, so it was not replaced.`: what the run saved of it may be the state before the change.
 
 A file that is replaced passes its access rights on to the new one, and its backup has them too: a file only you may open stays one. When the rights cannot be kept, the file there stays and the delivery fails. Disks without access rights, such as exFAT drives, have none to keep. On Linux and macOS the owner, the group and access lists of the old file are not passed on: the new file is yours, and the rights of a group may then apply to your own group. An encrypted file is only replaced by an encrypted one. What Windows keeps beside a file's content, such as the mark of a download, stays with the backup and does not pass to the new file.
 
@@ -324,7 +362,7 @@ Files travel only along the wires: a pipeline may branch and merge, and each out
 
 ### Dry Run (Preview)
 
-Click **Dry Run** to simulate the pipeline; a dry run writes, moves and deletes nothing; lists folders and reads file sizes and dates; opens no file content. The execution log shows what *would* happen — useful for verifying your pipeline before committing to changes.
+Click **Dry Run** to simulate the pipeline. A dry run writes, moves and deletes nothing. It lists folders and reads file sizes and dates. It opens no file, unless you ask it to read the dates photos were taken. The execution log shows what *would* happen — useful for verifying your pipeline before committing to changes.
 
 The summary line counts the files a real run would write, replace, skip or fail, for example `Dry run: 3 photos, up to 9 files would be written, up to 9 may replace files, 9 checked at the run`. `up to` stands there when a file of the same name has to be compared first, or when an earlier file decides whether one is replaced; only the real run can tell. A row says the same about its own file:
 
@@ -333,12 +371,14 @@ The summary line counts the files a real run would write, replace, skip or fail,
 - `checked at the run` — the real run opens a picture, or compares a file already there, before it can tell.
 - `name decided at the run` — the file may get another name. When the name depends on something only the real run reads, such as a picture's tags, or when a filter may still let the file through, the dry run cannot look up what is there: with `overwrite` on, such a file may replace one although its row does not say so.
 
-If you change the pipeline after a dry run, the summary starts with `Preview out of date.`
+If you change the pipeline after a dry run, the summary starts with `Preview out of date.` Undoing the change takes that away.
+
+When names use `{taken}`, the summary also says `dates taken not read`: the names are made from the dates the files were last changed. Click **Read the dates** above the rows to repeat the dry run with each photo opened for the date it was taken, and for nothing else. The names are then those a real run gives. Photos that are only online are downloaded for this. The button goes when the preview is out of date.
 
 When an output is set to `move`, the dry run also says what the real run does with each original. Hover a file's row to read it; if a file has several results, the line is in the log of one of them:
 
 - **It would be deleted** — once every copy of it is in place, unless it changes before then or another program is still writing to it.
-- **It would be replaced** — the run saves a file with other content under its name. This happens only when `overwrite` is on and the output folder is the input folder or inside it.
+- **It would be replaced** — the run saves a file with other content under its name. This happens only when `overwrite` is on and results go into the input folder.
 - **It would be kept** — with the reason, for example that one of its results fails.
 - **It may be deleted, replaced or kept** — the line names what is possible; that depends on files a dry run does not open: a picture the real run may not be able to read, or an existing file it has to compare first.
 
@@ -363,7 +403,7 @@ The **Demo** button on the toolbar toggles the "forge lit" running visuals (stat
 
 Pipeline files are human-readable JSON and can be version-controlled or shared.
 
-Files saved by an older version of FlowForge still open. If something in them now works differently, the app lists the changes above the page or the canvas, with the steps they are about, until you click **Got it**. The file on disk stays as it was. The pipeline counts as unsaved until you save it, and after that the file opens without the list. The command line lists the same changes and runs nothing until you have opened and saved the file again in the app. A file saved by a newer version is refused.
+Files saved by an older version of FlowForge, which have the file version 1.0, still open. If something in them now works differently, the app lists the changes above the page or the canvas, with the steps they are about, until you click **Got it**. The file on disk stays as it was. The pipeline counts as unsaved until you save it, and after that the file opens without the list. The command line lists the same changes and runs nothing until you have opened and saved the file again in the app. A file saved by a newer version is refused.
 
 ## Running a Pipeline Twice
 
@@ -379,7 +419,7 @@ With `move`, an original is kept when any of its results was already there. Flow
 
 A pipeline that names files with `{counter}` cannot be topped up: a new file in the input folder shifts the numbers of the files after it, and those then meet different files under their new names. Image work is done again on every run, because only the finished picture can be compared.
 
-A dry run never opens a file. Where only the content can tell, the file's row says `checked at the run`, and with `overwrite` on also `may replace a file`.
+A dry run does not open files to compare them. Where only the content can tell, the file's row says `checked at the run`, and with `overwrite` on also `may replace a file`.
 
 FlowForge follows links to see that two paths lead to the same folder. It cannot see this for a Linux bind mount or for a network share with two names, so do not point two outputs at one folder that way.
 
@@ -421,7 +461,7 @@ A dry run's summary has a line such as `Originals to delete: 3 (2 more decided a
 
 The line above it has the form `Files to replace: 3 (1 with a backup), up to 2 more may be replaced`. The last part is there only when the real run has to compare files with the same name, or when an earlier file decides who gets a name. Each such file is named in the list too, for example `[OK] lake.jpg (replaces a file, keeps a backup)` or `[OK] lake.jpg (may replace a file)`.
 
-A dry run opens no file. Where a name uses `{taken}`, it shows the date the file was last changed instead, says so, and counts the file as unresolved. With `--read-dates` it opens each photo for the date it was taken, and for nothing else, and uses the names the run gives; `--verbose` lists them. Files that are only online are downloaded for it. A line such as `Photos      : 2 without a date taken` counts the files that have no such date, or none that can be read.
+Without `--read-dates`, a dry run opens no file. Where a name uses `{taken}`, it shows the date the file was last changed instead, says so, and counts the file as unresolved. With `--read-dates`, which does the same as the button **Read the dates** in the app, it opens each photo for the date it was taken, and for nothing else, and uses the names the run gives; `--verbose` lists them. Files that are only online are downloaded for it. A line such as `Photos      : 2 without a date taken` counts the files that have no such date, or none that can be read.
 
 The summary ends with a `Checked at run or unresolved: n` line: the number of files whose preview may still differ from the real run, because an image node opens them only in the real run, because a file with that name already exists and is compared only then, or because their name or order depends on something only the real run can read. With `--format json`, each such job's `previewMarker` says which (`checkedAtRun` or `unresolved`); it is `null` for every other job and in a real run. `previewClaim` says what the output would do under the file's name:
 
