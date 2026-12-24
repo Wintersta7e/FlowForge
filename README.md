@@ -160,6 +160,8 @@ dotnet format FlowForge.sln --verify-no-changes
 
 `bash scripts/gate.sh` does all of this and also checks the packages for known vulnerabilities.
 
+On Linux, the tests need `jq` and `unzip`.
+
 Avalonia's build tools report anonymous data about each build to the makers of Avalonia. To turn that off, set the environment variable `AVALONIA_TELEMETRY_OPTOUT=1`. The finished programs are not affected.
 
 CI builds and tests every pull request on Linux and Windows and checks the packages. These checks are required for a merge. The formatting check also runs but is not required.
