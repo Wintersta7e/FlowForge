@@ -29,9 +29,11 @@ public partial class ReleaseWorkflowTests
         IReadOnlyList<Job> jobs = await ReadJobsAsync();
         _output.WriteLine($"[release] jobs: {string.Join(", ", jobs.Select(job => $"{job.Name}({string.Join('+', job.Needs)})"))}");
 
-        Job publish = jobs.Should().ContainSingle(job => job.Has("gh release create")).Subject;
-        jobs.Where(job => job.Has("contents: write")).Should().Equal([publish], "no other job may write to the repository");
+        Job publish = jobs.Should().ContainSingle(job => job.Has("release create")).Subject;
+        publish.Lines.Should().ContainSingle(line => line.Contains("release create", StringComparison.Ordinal))
+            .Which.Should().Contain(" downloads/* ", "all files go into one release at once").And.Contain(" --verify-tag ");
         Before(publish, jobs).Should().BeEquivalentTo(jobs.Where(job => job != publish).Select(job => job.Name));
+        jobs.Should().NotContain(job => job.Lines.Exists(line => line.TrimStart().StartsWith("if:", StringComparison.Ordinal)), "no job may run after a failed one");
 
         Job tests = jobs.Should().ContainSingle(job => job.Has("uses: ./.github/workflows/ci.yml"), "a release passes the tests every change passes").Subject;
         Job build = jobs.Should().ContainSingle(job => job.Has("scripts/release.sh build")).Subject;
@@ -43,15 +45,90 @@ public partial class ReleaseWorkflowTests
     }
 
     [Fact]
-    public async Task No_release_is_ever_deleted()
+    public async Task Only_the_job_that_publishes_may_write_and_it_runs_no_code_of_others()
+    {
+        string[] workflow = await ReadWorkflowAsync("release.yml");
+        workflow.TakeWhile(line => !string.Equals(line, "jobs:", StringComparison.Ordinal))
+            .Should().ContainInConsecutiveOrder("permissions:", "  contents: read", "");
+
+        IReadOnlyList<Job> jobs = await ReadJobsAsync();
+        Job publish = jobs.Should().ContainSingle(job => job.Has("release create")).Subject;
+        workflow.Should().ContainSingle(line => line.Contains(": write", StringComparison.Ordinal) || line.Contains("write-all", StringComparison.Ordinal))
+            .Which.Should().Be("      contents: write");
+        publish.Lines.Should().Contain("      contents: write").And.Contain("          persist-credentials: false");
+        jobs.Where(job => job.Has("github.token") || job.Has("secrets.")).Should().Equal(publish);
+
+        publish.Has("dotnet").Should().BeFalse("the code of packages runs in a build");
+        publish.Lines.Where(line => line.Contains("scripts/", StringComparison.Ordinal))
+            .Should().Equal("      - run: bash scripts/release.sh compare downloads \"$SUMS\"", "      - run: bash scripts/release.sh notes \"$GITHUB_REF_NAME\" notes.md");
+    }
+
+    [Fact]
+    public async Task Every_job_gets_the_files_that_were_built()
+    {
+        IReadOnlyList<Job> jobs = await ReadJobsAsync();
+        Job build = jobs.Should().ContainSingle(job => job.Has("scripts/release.sh build")).Subject;
+        build.Lines.Should().Contain("      cache: release-${{ github.run_id }}-${{ github.run_attempt }}")
+            .And.Contain("          key: release-${{ github.run_id }}-${{ github.run_attempt }}", "each try of each run has its own files")
+            .And.Contain("      sums: ${{ steps.sums.outputs.sums }}");
+        InOrder(build, "scripts/release.sh check downloads", "scripts/release.sh sums downloads", "actions/cache/save@");
+
+        var takers = jobs.Where(job => job.Has("actions/cache/restore@")).ToList();
+        takers.Should().HaveCount(2, "one job checks the files and one publishes them");
+        takers.Should().OnlyContain(job => job.Needs.Contains(build.Name), "a job reads the outputs of the jobs it names only");
+        foreach (Job job in takers)
+        {
+            job.Lines.Should().Contain("          key: ${{ needs.build.outputs.cache }}").And.Contain("          SUMS: ${{ needs.build.outputs.sums }}")
+                .And.Contain("          fail-on-cache-miss: true", $"{job.Name} must not go on without files");
+            job.Has("restore-keys").Should().BeFalse("the files of another run are not wanted");
+            InOrder(job, "actions/cache/restore@", "scripts/release.sh compare downloads \"$SUMS\"", job.Has("release create") ? "release create" : "scripts/release.sh check downloads");
+        }
+
+        jobs.Where(job => job.Has("windows-latest") && job.Has("actions/cache/")).Should().NotBeEmpty()
+            .And.OnlyContain(job => job.Has("enableCrossOsArchive: true"), "Windows finds nothing of Linux without it");
+    }
+
+    [Fact]
+    public async Task No_workflow_hands_files_over_as_an_artifact()
+    {
+        foreach (string file in Directory.GetFiles(RepoRoot.Combine(".github", "workflows")))
+        {
+            (await File.ReadAllTextAsync(file)).Should().NotContain("-artifact@", Path.GetFileName(file));
+        }
+    }
+
+    [Fact]
+    public async Task No_release_and_no_tag_is_ever_changed_or_deleted()
     {
         string text = string.Join('\n', await ReadWorkflowAsync("release.yml"));
-        text.Should().NotContainAny("release delete", "--cleanup-tag");
+        text.Should().NotContainAny("release delete", "release edit", "release upload", "--clobber", "--cleanup-tag", "--method", "-X ", "git/refs", "git push");
+    }
+
+    [Fact]
+    public async Task A_second_run_for_a_tag_waits_and_stops_before_a_second_release()
+    {
+        string[] workflow = await ReadWorkflowAsync("release.yml");
+        workflow.Should().ContainInConsecutiveOrder("concurrency:", "  group: release-${{ github.ref }}");
+        string.Join('\n', workflow).Should().NotContain("cancel-in-progress: true");
+
+        Job publish = (await ReadJobsAsync()).Should().ContainSingle(job => job.Has("release create")).Subject;
+        InOrder(publish, ".tag_name == env.GITHUB_REF_NAME", "exit 1", "/commits/tags/$GITHUB_REF_NAME", "$(git rev-parse HEAD)", "exit 1", "release create");
     }
 
     [Fact]
     public async Task Tests_can_be_started_by_the_release_workflow() =>
         (await ReadWorkflowAsync("ci.yml")).Should().Contain("  workflow_call:");
+
+    // Each text stands in the job after the one before it.
+    private static void InOrder(Job job, params string[] texts)
+    {
+        int line = -1;
+        foreach (string text in texts)
+        {
+            line = job.Lines.FindIndex(line + 1, other => other.Contains(text, StringComparison.Ordinal));
+            line.Should().BePositive($"{job.Name} has '{text}' in its place: {string.Join(" -> ", texts)}");
+        }
+    }
 
     // Every job that must have passed before this one starts.
     private static HashSet<string> Before(Job job, IReadOnlyList<Job> jobs)
@@ -98,7 +175,7 @@ public partial class ReleaseWorkflowTests
     private sealed record Job(string Name, List<string> Lines)
     {
         public IReadOnlyList<string> Needs => Lines.Select(line => line.Trim()).Where(line => line.StartsWith("needs: ", StringComparison.Ordinal))
-            .Select(line => line["needs: ".Length..]).ToList();
+            .SelectMany(line => line["needs: ".Length..].Trim('[', ']').Split(", ")).ToList();
 
         public bool Has(string text) => Lines.Exists(line => line.Contains(text, StringComparison.Ordinal));
     }
