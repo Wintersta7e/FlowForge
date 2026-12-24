@@ -12,8 +12,6 @@ using FlowForge.Tests.Helpers;
 using FlowForge.UI.ViewModels;
 using FlowForge.UI.Views;
 using FluentAssertions;
-using SixLabors.ImageSharp.Metadata.Profiles.Exif;
-using SixLabors.ImageSharp.PixelFormats;
 using Xunit.Abstractions;
 
 namespace FlowForge.Tests.Visual;
@@ -298,10 +296,6 @@ public sealed class JobPageTests
             return;
         }
 
-        Directory.CreateDirectory(input);
-        using var image = new SixLabors.ImageSharp.Image<Rgba32>(64, 48);
-        image.Metadata.ExifProfile = new ExifProfile();
-        image.Metadata.ExifProfile.SetValue(ExifTag.DateTimeOriginal, "2026:05:01 10:20:30");
-        SixLabors.ImageSharp.ImageExtensions.SaveAsJpeg(image, Path.Combine(input, "dated.jpg"));
+        TestFileFactory.CreateTaggedImage(Path.Combine(input, "dated.jpg"), 64, 48, dateTaken: "2026:05:01 10:20:30");
     }
 }

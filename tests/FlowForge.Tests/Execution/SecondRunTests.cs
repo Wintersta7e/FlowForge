@@ -7,7 +7,6 @@ using FlowForge.Core.Pipeline;
 using FlowForge.Tests.Helpers;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using SixLabors.ImageSharp;
 using Xunit.Abstractions;
 
 namespace FlowForge.Tests.Execution;
@@ -363,10 +362,10 @@ public partial class SecondRunTests
 
         ExecutionResult result = await CreateRunner(dir).RunAsync(graph);
 
-        ImageInfo info = await Image.IdentifyAsync(photo);
-        _output.WriteLine($"[in-place] resize: {Counts(result)} size={info.Width}x{info.Height}");
+        (int width, int height) = PictureReader.Size(photo);
+        _output.WriteLine($"[in-place] resize: {Counts(result)} size={width}x{height}");
         result.Succeeded.Should().Be(1, Errors(result));
-        info.Width.Should().Be(100);
+        width.Should().Be(100);
     }
 
     [Fact]

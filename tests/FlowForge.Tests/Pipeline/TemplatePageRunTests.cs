@@ -5,7 +5,6 @@ using FlowForge.Core.Pipeline.Templates;
 using FlowForge.Tests.Helpers;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using SixLabors.ImageSharp;
 using Xunit.Abstractions;
 
 namespace FlowForge.Tests.Pipeline;
@@ -63,8 +62,8 @@ public class TemplatePageRunTests
         var written = Directory.GetFiles(output, "*", SearchOption.AllDirectories)
             .Select(file =>
             {
-                ImageInfo info = Image.Identify(file);
-                return $"{Path.GetRelativePath(output, file).Replace(Path.DirectorySeparatorChar, '/')} {info.Width}x{info.Height}";
+                (int width, int height) = PictureReader.Size(file);
+                return $"{Path.GetRelativePath(output, file).Replace(Path.DirectorySeparatorChar, '/')} {width}x{height}";
             })
             .Order(StringComparer.Ordinal).ToList();
         written.ForEach(_output.WriteLine);

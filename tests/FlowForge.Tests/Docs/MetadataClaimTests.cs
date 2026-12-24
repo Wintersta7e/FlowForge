@@ -3,10 +3,9 @@ using FlowForge.Core.Execution;
 using FlowForge.Core.Pipeline;
 using FlowForge.Tests.Helpers;
 using FluentAssertions;
+using MetadataExtractor;
+using MetadataExtractor.Formats.Exif;
 using Microsoft.Extensions.Logging.Abstractions;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Metadata.Profiles.Exif;
-using SixLabors.ImageSharp.PixelFormats;
 using Xunit.Abstractions;
 
 namespace FlowForge.Tests.Docs;
@@ -83,13 +82,7 @@ public partial class MetadataClaimTests
     {
         using var dir = new TempDirectory();
         string input = Path.Combine(dir.Path, "in");
-        Directory.CreateDirectory(input);
-        using (var image = new Image<Rgb24>(40, 30))
-        {
-            image.Metadata.ExifProfile = new ExifProfile();
-            image.Metadata.ExifProfile.SetValue(ExifTag.GPSLatitudeRef, "N");
-            await image.SaveAsJpegAsync(Path.Combine(input, "photo.jpg"));
-        }
+        TestFileFactory.CreateTaggedImage(Path.Combine(input, "photo.jpg"), 40, 30, latitudeRef: "N");
 
         object config = typeKey switch
         {
@@ -105,10 +98,9 @@ public partial class MetadataClaimTests
         var runner = new PipelineRunner(NodeRegistry.CreateDefault(NullLoggerFactory.Instance), NullLogger<PipelineRunner>.Instance, stagingRoot: dir.StagingRoot);
         await runner.RunAsync(graph);
 
-        using Image copy = await Image.LoadAsync(Directory.GetFiles(dir.OutputPath).Single());
-        IExifValue<string>? position = null;
-        copy.Metadata.ExifProfile?.TryGetValue(ExifTag.GPSLatitudeRef, out position);
-        (position?.Value).Should().Be(kept ? "N" : null);
+        string copy = System.IO.Directory.GetFiles(dir.OutputPath).Single();
+        string? position = ImageMetadataReader.ReadMetadata(copy).OfType<GpsDirectory>().FirstOrDefault()?.GetString(GpsDirectory.TagLatitudeRef);
+        position.Should().Be(kept ? "N" : null);
     }
 
     // Judged clause by clause: "never changes the input" must not excuse "removes EXIF data" beside it.

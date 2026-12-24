@@ -82,8 +82,8 @@ public sealed class FirstRunTests
 
     private static string SizeOf(string picture)
     {
-        SixLabors.ImageSharp.ImageInfo info = SixLabors.ImageSharp.Image.Identify(picture);
-        return $"{info.Width}x{info.Height}";
+        (int width, int height) = PictureReader.Size(picture);
+        return $"{width}x{height}";
     }
 
     private static string? Summary(VisualSession session) => session.ById<TextBlock>("RunSummary").Text;

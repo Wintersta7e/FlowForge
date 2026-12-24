@@ -9,7 +9,6 @@ using FlowForge.Tests.Helpers;
 using MetadataExtractor.Formats.Jpeg;
 using MetadataExtractor.Formats.Png;
 using Microsoft.Extensions.Logging.Abstractions;
-using SixLabors.ImageSharp;
 using Xunit.Abstractions;
 
 namespace FlowForge.Tests.Nodes;
@@ -141,10 +140,8 @@ public class ImageConvertNodeTests
         job.CurrentPath.Should().Be(expectedPath);
         File.Exists(expectedPath).Should().BeFalse("the converted file is staged, not written beside the source");
 
-        using Image image = await Image.LoadAsync(job.ContentPath);
-        image.Width.Should().Be(100);
-        image.Height.Should().Be(100);
-        image.Metadata.DecodedImageFormat!.Name.Should().Be("PNG");
+        PictureReader.Size(job.ContentPath).Should().Be((100, 100));
+        PictureReader.Format(job.ContentPath).Should().Be("PNG");
         (await File.ReadAllBytesAsync(inputPath)).Should().Equal(sourceBytes, "the source is never rewritten");
     }
 
@@ -174,10 +171,8 @@ public class ImageConvertNodeTests
         job.CurrentPath.Should().Be(expectedPath);
         File.Exists(expectedPath).Should().BeFalse("the converted file is staged, not written beside the source");
 
-        using Image image = await Image.LoadAsync(job.ContentPath);
-        image.Width.Should().Be(80);
-        image.Height.Should().Be(60);
-        image.Metadata.DecodedImageFormat!.Name.Should().Be("JPEG");
+        PictureReader.Size(job.ContentPath).Should().Be((80, 60));
+        PictureReader.Format(job.ContentPath).Should().Be("JPEG");
         (await File.ReadAllBytesAsync(inputPath)).Should().Equal(sourceBytes, "the source is never rewritten");
     }
 

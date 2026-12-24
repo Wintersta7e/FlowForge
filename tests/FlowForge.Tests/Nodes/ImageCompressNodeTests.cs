@@ -25,12 +25,12 @@ public class ImageCompressNodeTests
     }
 
     [Fact]
-    public async Task Compress_jpeg_quality50_reduces_or_maintains_size()
+    public async Task Compress_jpeg_quality50_reduces_the_size_of_a_photo()
     {
         using var dir = new TempDirectory();
         using RunContext ctx = TestRunContext.Live(dir.StagingRoot);
         string filePath = Path.Combine(dir.Path, "photo.jpg");
-        TestFileFactory.CreateTestImage(filePath, width: 200, height: 200);
+        TestFileFactory.CreatePhoto(filePath, 200, 200, seed: 1, quality: 95);
         long originalSize = new FileInfo(filePath).Length;
         byte[] sourceBytes = await File.ReadAllBytesAsync(filePath);
 
@@ -50,7 +50,7 @@ public class ImageCompressNodeTests
         job.ContentPath.Should().NotBe(filePath);
         byte[] compressed = await File.ReadAllBytesAsync(job.ContentPath);
         compressed.Take(2).Should().Equal(new byte[] { 0xFF, 0xD8 }, Magic(compressed));
-        compressed.LongLength.Should().BeLessThanOrEqualTo(originalSize);
+        compressed.LongLength.Should().BeLessThan(originalSize);
         (await File.ReadAllBytesAsync(filePath)).Should().Equal(sourceBytes, "the source is never rewritten");
     }
 
