@@ -6,15 +6,15 @@
   <ItemGroup>
     <PackageLicence Include="packages/Avalonia/licence.md"
                     Packages="Avalonia;Avalonia.Desktop;Avalonia.Fonts.Inter;Avalonia.FreeDesktop;Avalonia.Native;Avalonia.Remote.Protocol;Avalonia.Skia;Avalonia.Themes.Fluent;Avalonia.Win32;Avalonia.X11"
-                    Source="https://raw.githubusercontent.com/AvaloniaUI/Avalonia/984c3b833f29806eb159fb7f12a6132e936b75df/licence.md"
+                    Source="https://raw.githubusercontent.com/AvaloniaUI/Avalonia/33b76110c35c1e5843fecb309f56f995bd4b0c14/licence.md"
                     Sha256="213814d306090074d234d760239ff0f67eb9b8d20eefb4d5631bb39dbe0b769b" />
     <PackageNotice Include="packages/Avalonia/NOTICE.md"
                    Packages="Avalonia;Avalonia.Desktop;Avalonia.Fonts.Inter;Avalonia.FreeDesktop;Avalonia.Native;Avalonia.Remote.Protocol;Avalonia.Skia;Avalonia.Themes.Fluent;Avalonia.Win32;Avalonia.X11"
-                   Source="https://raw.githubusercontent.com/AvaloniaUI/Avalonia/984c3b833f29806eb159fb7f12a6132e936b75df/NOTICE.md"
+                   Source="https://raw.githubusercontent.com/AvaloniaUI/Avalonia/33b76110c35c1e5843fecb309f56f995bd4b0c14/NOTICE.md"
                    Sha256="0e1ecea8b94eaacec8ade631994149d678940d05163b21d6f4be3d5dccb0a08d" />
     <PackageLicence Include="packages/MetadataExtractor/LICENSE"
                     Packages="MetadataExtractor"
-                    Source="https://raw.githubusercontent.com/drewnoakes/metadata-extractor-dotnet/15be36f1f918e6cdba0bfa8feb7af7f8ac13b69f/LICENSE"
+                    Source="https://raw.githubusercontent.com/drewnoakes/metadata-extractor-dotnet/b25e9ed8bb09a43b9c353b6bfb1a5b0f89aaa959/LICENSE"
                     Sha256="fa8ee9b6d608a5d996a974840c87357a7853e8b2d142f937e43218ba5ab50fb3" />
     <!-- The package names no commit. This is the only one that ever touched the file. -->
     <PackageLicence Include="packages/MicroCom.Runtime/LICENSE"
@@ -25,7 +25,7 @@
          program starter, which an installed SDK holds without its texts. -->
     <PackageLicence Include="packages/Microsoft.Extensions/LICENSE.TXT"
                     Packages="Microsoft.Extensions.DependencyInjection;Microsoft.Extensions.DependencyInjection.Abstractions;Microsoft.Extensions.Logging;Microsoft.Extensions.Logging.Abstractions;Microsoft.Extensions.Options;Microsoft.Extensions.Primitives;Microsoft.NETCore.App.Host"
-                    Source="https://raw.githubusercontent.com/dotnet/dotnet/4099f83977f4d29604a9aeb971fb0a7bc1d5f699/src/runtime/LICENSE.TXT"
+                    Source="https://raw.githubusercontent.com/dotnet/dotnet/70751fcf866e05a69b085a8d9e233b5da81aef80/src/runtime/LICENSE.TXT"
                     Sha256="cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310" />
     <PackageNotice Include="packages/Microsoft.NETCore.App.Host/THIRD-PARTY-NOTICES.TXT"
                    Packages="Microsoft.NETCore.App.Host"

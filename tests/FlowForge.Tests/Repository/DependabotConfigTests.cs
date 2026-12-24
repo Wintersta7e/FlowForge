@@ -55,6 +55,11 @@ public class DependabotConfigTests
         List<string> versionCaps = [];
         for (int i = 0; i < lines.Length; i++)
         {
+            if (lines[i].TrimStart().StartsWith('#'))
+            {
+                continue;
+            }
+
             if (lines[i].StartsWith(VersionCapNameLine, StringComparison.Ordinal)
                 && i + 1 < lines.Length
                 && lines[i + 1].StartsWith(VersionCapRangeLine, StringComparison.Ordinal))
@@ -84,8 +89,11 @@ public class DependabotConfigTests
 
         string.Join("\n", kept).Should().Be(ExpectedWithoutVersionCaps.ReplaceLineEndings("\n") + "\n");
         projectFiles.Should().NotBeEmpty();
-        versionCaps.Where(name => !projectTexts.Exists(t => t.Contains($"Include=\"{name}\"", StringComparison.Ordinal)))
+        versionCaps.Where(name => !projectTexts.Exists(t => t.Contains(IncludeOf(name), StringComparison.Ordinal)))
             .Should().BeEmpty("a version cap must be deleted when its package is no longer referenced");
+
+        // "Name.*" caps every package whose name starts that way.
+        static string IncludeOf(string name) => name.EndsWith('*') ? $"Include=\"{name[..^1]}" : $"Include=\"{name}\"";
     }
 
     // From 8.0.0 on, FluentAssertions is no longer under the Apache licence and asks for money for commercial work.
@@ -97,6 +105,25 @@ public class DependabotConfigTests
 
         string project = await File.ReadAllTextAsync(RepoRoot.Combine("tests", "FlowForge.Tests", "FlowForge.Tests.csproj"));
         project.Should().Contain("<PackageReference Include=\"FluentAssertions\" Version=\"7.");
+    }
+
+    // The app targets .NET 10, and these packages carry the number of the .NET they belong to. A range holds back
+    // security updates too; update-types would hold back version updates only.
+    [Fact]
+    public async Task Microsoft_extensions_stay_on_the_line_of_the_apps_dotnet()
+    {
+        string config = (await File.ReadAllTextAsync(RepoRoot.Combine(".github", "dependabot.yml"))).ReplaceLineEndings("\n");
+        config.Should().Contain("      - dependency-name: \"Microsoft.Extensions.*\"\n        versions: [\">= 11.0.0\"]\n");
+
+        (await File.ReadAllTextAsync(RepoRoot.Combine("Directory.Build.props"))).Should().Contain("<TargetFramework>net10.0</TargetFramework>");
+        foreach (string name in new[] { "Core", "UI", "CLI", "Tests" })
+        {
+            string folder = string.Equals(name, "Tests", StringComparison.Ordinal) ? "tests" : "src";
+            string project = await File.ReadAllTextAsync(RepoRoot.Combine(folder, $"FlowForge.{name}", $"FlowForge.{name}.csproj"));
+            string[] versions = project.Split("<PackageReference Include=\"Microsoft.Extensions.")[1..]
+                .Select(rest => rest.Split("Version=\"")[1]).ToArray();
+            versions.Should().NotBeEmpty().And.OnlyContain(version => version.StartsWith("10.", StringComparison.Ordinal));
+        }
     }
 
     // A group without applies-to covers version updates only, so a security update
