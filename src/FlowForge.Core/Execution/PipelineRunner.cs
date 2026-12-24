@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using FlowForge.Core.Imaging;
 using FlowForge.Core.Models;
 using FlowForge.Core.Nodes.Base;
 using FlowForge.Core.Pipeline;
@@ -33,6 +34,9 @@ public class PipelineRunner
     /// <summary>Opens each of the two files a claim compares.</summary>
     internal Func<string, Stream> OpenForComparing { get; init; } = FileComparison.OpenForReading;
 
+    /// <summary>Opens a photo for the date it was taken.</summary>
+    internal Func<string, Stream> OpenForDates { get; init; } = PhotoDate.Open;
+
     /// <summary>Gives an input a second name before a file it trades names with takes its place; false when the disk cannot.</summary>
     internal Func<string, string, bool> LinkOriginal { get; init; } = HardLink.TryCreate;
 
@@ -59,16 +63,31 @@ public class PipelineRunner
         _stagingRoot = stagingRoot ?? DefaultStagingRoot;
     }
 
-    public async Task<ExecutionResult> RunAsync(
+    public Task<ExecutionResult> RunAsync(
         PipelineGraph graph,
         bool dryRun = false,
         IProgress<PipelineProgressEvent>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) => RunAsync(graph, dryRun, readDates: false, progress, ct);
+
+    /// <param name="graph">The pipeline.</param>
+    /// <param name="dryRun">True to write, move and delete nothing.</param>
+    /// <param name="readDates">
+    /// True to let a dry run open the photos for the date they were taken, and for nothing else, where a name needs it. A
+    /// real run always reads it.
+    /// </param>
+    /// <param name="progress">Hears what the run does.</param>
+    /// <param name="ct">Stops the run.</param>
+    public async Task<ExecutionResult> RunAsync(
+        PipelineGraph graph,
+        bool dryRun,
+        bool readDates,
+        IProgress<PipelineProgressEvent>? progress,
+        CancellationToken ct)
     {
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         var stopwatch = Stopwatch.StartNew();
         var result = new ExecutionResult { IsDryRun = dryRun };
-        using RunContext context = new(dryRun, _stagingRoot, OpenForComparing, _logger, new FolderMap(IdentifyFolder)) { SyncFolder = SyncFolder };
+        using RunContext context = new(dryRun, _stagingRoot, OpenForComparing, _logger, new FolderMap(IdentifyFolder)) { SyncFolder = SyncFolder, OpenForDates = OpenForDates, ReadDates = readDates };
         bool succeeded = false;
 
         try
@@ -130,6 +149,7 @@ public class PipelineRunner
         {
             stopwatch.Stop();
             result.Duration = stopwatch.Elapsed;
+            (result.WithoutDateTaken, result.DatesNotRead) = (context.WithoutDateTaken, context.DatesNotRead);
 
             _logger.LogInformation(
                 "Pipeline {Outcome}: {Total} files, {Succeeded} succeeded, {Failed} failed, {Skipped} skipped, {AlreadyThere} of them already there ({Duration}ms)",

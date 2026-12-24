@@ -77,7 +77,7 @@ internal sealed class InputReplacements
             bool changed = false;
             switch (_lineages.StayOf(replaced, delivery.Job))
             {
-                case Stay.Certain when delivery.Claim!.Kind.IsComparedAtRun():
+                case Stay.Certain when delivery.Claim!.Kind.IsComparedAtRun() || delivery.Job.NameIsGuess:
                     LeaveInPlace(delivery);
                     changed = true;
                     break;
@@ -178,6 +178,7 @@ internal sealed class InputReplacements
     private void LeaveInPlace(Delivery delivery)
     {
         var claim = new DestinationClaim(delivery.Claim!.Path, ClaimKind.ComparedAtRun, BackupPath: null);
+        delivery.Job.MayFailAtRun |= delivery.Job.NameIsGuess;
         _replaced.Remove(delivery.Job);
         _deliveries[_place[delivery.Job]] = delivery with { Claim = claim };
         delivery.Job.PreviewClaim = claim.Kind;

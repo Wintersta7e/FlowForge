@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using FlowForge.Core.Execution;
 using FlowForge.Core.Models;
@@ -17,6 +18,9 @@ namespace FlowForge.Core.Nodes.Transforms;
 public class MetadataExtractNode : ITransformNode
 {
     private readonly ILogger<MetadataExtractNode> _logger;
+
+    // The library asks for the Windows encoding by name when it repairs XMP text a program wrote badly.
+    static MetadataExtractNode() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
     public MetadataExtractNode(ILogger<MetadataExtractNode> logger)
     {
@@ -67,7 +71,7 @@ public class MetadataExtractNode : ITransformNode
         }
     }
 
-    public Task<IEnumerable<FileJob>> TransformAsync(FileJob job, RunContext context, CancellationToken ct = default)
+    public async Task<IEnumerable<FileJob>> TransformAsync(FileJob job, RunContext context, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
 
@@ -76,8 +80,15 @@ public class MetadataExtractNode : ITransformNode
         {
             ReadFileKeysOnly(job);
             job.MayFailAtRun |= hasExifKeys;
-            IEnumerable<FileJob> dryRunResult = new[] { job };
-            return Task.FromResult(dryRunResult);
+            foreach (string key in context.ReadDates ? _keys.Where(IsDateTaken) : [])
+            {
+                if (await DateTakenAsync(job, context, ct).ConfigureAwait(false) is { } date)
+                {
+                    job.Metadata[key] = date;
+                }
+            }
+
+            return [job];
         }
 
         // Read EXIF metadata at most once per file (PERF-05)
@@ -89,7 +100,8 @@ public class MetadataExtractNode : ITransformNode
 
         foreach (string key in _keys)
         {
-            string? value = ExtractValue(key, job, exifDirectories);
+            string? value = !IsDateTaken(key) ? ExtractValue(key, job, exifDirectories)
+                : await DateTakenAsync(job, context, ct).ConfigureAwait(false);
             if (value != null)
             {
                 job.Metadata[key] = value;
@@ -101,9 +113,16 @@ public class MetadataExtractNode : ITransformNode
         }
 
         job.NodeLog.Add($"MetadataExtract: extracted {job.Metadata.Count} keys");
-        IEnumerable<FileJob> result = new[] { job };
-        return Task.FromResult(result);
+        return [job];
     }
+
+    private static bool IsDateTaken(string key) => key.Equals("EXIF:DateTaken", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The date the original was taken, written as cameras do but for the colons, which no name can have.</summary>
+    private static async Task<string?> DateTakenAsync(FileJob job, RunContext context, CancellationToken ct) =>
+        File.Exists(job.OriginalPath)
+            ? (await context.DateTakenAsync(job, ct).ConfigureAwait(false)).Taken?.ToString("yyyy_MM_dd HH_mm_ss", CultureInfo.InvariantCulture)
+            : null;
 
     /// <summary>
     /// A dry run opens no file content, so it reads only the <c>File:</c> keys, from a stat. A marked job's
@@ -170,7 +189,7 @@ public class MetadataExtractNode : ITransformNode
 
             return directories;
         }
-        catch (ImageProcessingException ex)
+        catch (Exception ex) when (ex is not (IOException or UnauthorizedAccessException or OperationCanceledException))
         {
             _logger.LogWarning("MetadataExtract: failed to read EXIF from '{FileName}': {ErrorMessage}",
                 Path.GetFileName(filePath), ex.Message);
@@ -217,8 +236,6 @@ public class MetadataExtractNode : ITransformNode
 
         return fieldName switch
         {
-            "datetaken" => ExtractExifTag(directories, ExifDirectoryBase.TagDateTimeOriginal)
-                ?? ExtractExifTag(directories, ExifDirectoryBase.TagDateTime),
             "cameramodel" => ExtractExifTag(directories, ExifDirectoryBase.TagModel),
             "cameramake" => ExtractExifTag(directories, ExifDirectoryBase.TagMake),
             "gps" => ExtractGps(directories),

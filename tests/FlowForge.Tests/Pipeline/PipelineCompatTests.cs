@@ -125,6 +125,38 @@ public class PipelineCompatTests
         }
         """;
 
+    private const string AffixWithColonVersion1 = $$"""
+        {
+          "name": "Rename with a colon",
+          "version": "1.0",
+          "nodes": [
+            { "id": "{{InputId}}", "typeKey": "FolderInput", "config": { "path": "in" } },
+            { "id": "{{RenameId}}", "typeKey": "RenameAddAffix", "config": { "prefix": "12:30 " } },
+            { "id": "{{OutputId}}", "typeKey": "FolderOutput", "config": { "path": "out" } }
+          ],
+          "connections": [
+            { "fromNode": "{{InputId}}", "toNode": "{{RenameId}}" },
+            { "fromNode": "{{RenameId}}", "toNode": "{{OutputId}}" }
+          ]
+        }
+        """;
+
+    private const string RegexWithColonVersion1 = $$"""
+        {
+          "name": "Regex with a colon",
+          "version": "1.0",
+          "nodes": [
+            { "id": "{{InputId}}", "typeKey": "FolderInput", "config": { "path": "in" } },
+            { "id": "{{RenameId}}", "typeKey": "RenameRegex", "config": { "pattern": "_", "replacement": ":" } },
+            { "id": "{{OutputId}}", "typeKey": "FolderOutput", "config": { "path": "out" } }
+          ],
+          "connections": [
+            { "fromNode": "{{InputId}}", "toNode": "{{RenameId}}" },
+            { "fromNode": "{{RenameId}}", "toNode": "{{OutputId}}" }
+          ]
+        }
+        """;
+
     private const string MoveVersion1 = $$"""
         {
           "name": "Move",
@@ -420,6 +452,8 @@ public class PipelineCompatTests
         ["pattern-makes-folders|RenamePattern"] = PatternWithFolderVersion1,
         ["pattern-makes-folders|RenameRegex"] = RegexWithFolderVersion1,
         ["pattern-part-refused|RenamePattern"] = PatternWithUnknownPartVersion1,
+        ["typed-character-refused|RenameRegex"] = RegexWithColonVersion1,
+        ["typed-character-refused|RenameAddAffix"] = AffixWithColonVersion1,
         ["pattern-characters-replaced|RenamePattern"] = PatternWithPhotoDateVersion1,
         ["pattern-one-letter-date|RenamePattern"] = PatternWithOneLetterVersion1,
         ["picture-dates-kept|graph"] = ResizeVersion1,
@@ -655,6 +689,23 @@ public class PipelineCompatTests
         graph.LoadNotices.Any(n => string.Equals(n.Code, "pattern-makes-folders", StringComparison.Ordinal)).Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData("RenameAddAffix", "{ \"suffix\": \"?\" }", true)]
+    [InlineData("RenameAddAffix", "{ \"suffix\": \" (1)\" }", false)]
+    [InlineData("RenameRegex", "{ \"pattern\": \"x\", \"replacement\": \"$1|${n}\" }", true)]
+    [InlineData("RenameRegex", "{ \"pattern\": \"x\", \"replacement\": \"$1_${n}\" }", false)]
+    [InlineData("RenameRegex", "{ \"pattern\": \"^D:\", \"replacement\": \"E:\", \"scope\": \"fullpath\" }", false)]
+    [InlineData("RenameRegex", "{ \"pattern\": \"^D:\", \"replacement\": \"E:\" }", true)]
+    public async Task Version_1_0_rename_hears_of_a_typed_character_that_is_refused_now(string typeKey, string config, bool expected)
+    {
+        using var dir = new TempDirectory();
+        string json = RenameVersion1.Replace("RenameAddAffix", typeKey, StringComparison.Ordinal).Replace("{ \"prefix\": \"new_\" }", config, StringComparison.Ordinal);
+
+        PipelineGraph graph = await LoadAsync(dir, json);
+
+        graph.LoadNotices.Any(n => string.Equals(n.Code, "typed-character-refused", StringComparison.Ordinal)).Should().Be(expected);
+    }
+
     // A pattern that never ran, or runs as it did, gets none.
     [Theory]
     [InlineData("{name}_{counter:000}{date:yyyy-MM-dd}{ext}", null)]
@@ -669,7 +720,9 @@ public class PipelineCompatTests
     [InlineData("{date:%}_{dat}{ext}", null)]
     [InlineData("{counter:Q}{ext}", null)]
     [InlineData("{meta:EXIF:CameraModel}{ext}", "pattern-characters-replaced")]
-    [InlineData("{date:yyyy HH:mm}{ext}", "pattern-characters-replaced")]
+    [InlineData("{date:yyyy HH:mm}{ext}", "pattern-part-refused")]
+    [InlineData("{date:t}{ext}", "pattern-part-refused")]
+    [InlineData("{date:yyyy:MM}{ext}", "pattern-characters-replaced")]
     [InlineData("{counter:0':'0}{ext}", "pattern-characters-replaced")]
     [InlineData("{meta:File:SizeBytes}{ext}", null)]
     [InlineData("{date:M}{ext}", "pattern-one-letter-date")]

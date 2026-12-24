@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using FlowForge.Core.Execution;
+using FlowForge.Core.Imaging;
 using FlowForge.Core.Models;
 using FlowForge.Core.Nodes.Transforms;
 using FlowForge.Core.Nodes.Base;
@@ -403,6 +404,28 @@ public class MetadataExtractNodeTests
         FileJob job = await ReadAsync(TestFileFactory.ImageFixturePath("photo-tagged.jpg"), "EXIF:GPS");
 
         job.NodeLog.Should().NotContain(line => line.Contains("XMP", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// XMP text with a stray control character, which the library repairs, and one it has an error of its own for. Neither
+    /// may stop the file.
+    /// </summary>
+    [Theory]
+    [InlineData("<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description xmlns:dc='http://purl.org/dc/elements/1.1/' dc:source='Caf\u00e9\u0001'/></rdf:RDF></x:xmpmeta>", true)]
+    [InlineData("\0\0\0\0\0\0", false)]
+    public async Task Text_the_library_stumbles_over_does_not_stop_the_file(string xmp, bool readable)
+    {
+        using var dir = new TempDirectory();
+        string photo = Path.Combine(dir.Path, "photo.tif");
+        await File.WriteAllBytesAsync(photo, DatedPhoto.Exif("2024:05:06 07:08:09", xmp: xmp));
+
+        FileJob job = await ReadAsync(photo, "EXIF:DateTaken", "EXIF:Detected File Type Name");
+        PhotoDate date = await PhotoDate.ReadAsync(photo, PhotoDate.Open, CancellationToken.None);
+
+        job.Status.Should().NotBe(FileJobStatus.Failed);
+        job.Metadata.ContainsKey("EXIF:DateTaken").Should().Be(readable);
+        job.Metadata.ContainsKey("EXIF:Detected File Type Name").Should().Be(readable);
+        date.Unreadable.Should().Be(!readable);
     }
 
     private static async Task<FileJob> ReadAsync(string photo, params string[] keys)

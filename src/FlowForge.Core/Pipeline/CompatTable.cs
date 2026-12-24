@@ -79,8 +79,12 @@ internal static class CompatTable
     private const string FoldersInNamesMessage = "\"/\" now makes folders. Older versions left the folders out.";
 
     private const string PatternRefusedMessage =
-        "The pattern has a part this step does not know, such as {dat} or YYYY in a date, or a character Windows does not allow. "
-        + "Older versions wrote it into the name or left it out; now the run stops until you correct it.";
+        "The pattern has a part this step does not know, such as {dat} or YYYY in a date, a time in {date}, which has none, "
+        + "or a character Windows does not allow. Older versions wrote such a part into the name, 00 for a time, or left it out; now the run stops until you correct it.";
+
+    private const string TypedCharacterMessage =
+        "The text of this step has a character Windows does not allow in a name, such as \":\". Older versions wrote it into the name "
+        + "where the system allowed it; now the run stops until you correct it.";
 
     private const string PatternCleanedMessage = "Characters Windows does not allow, such as \":\", are now written as \"_\".";
 
@@ -145,6 +149,8 @@ internal static class CompatTable
         new("pattern-makes-folders", "1.0", "RenamePattern", null, config => HasPattern(config, RenamePatternNode.HasFolders), FoldersInNamesMessage),
         new("pattern-makes-folders", "1.0", "RenameRegex", null, RenameRegexNode.HasTypedFolders, FoldersInNamesMessage),
         new("pattern-part-refused", "1.0", "RenamePattern", null, config => HasPattern(config, RenamePatternNode.RefusesWhatRan), PatternRefusedMessage),
+        new("typed-character-refused", "1.0", "RenameRegex", null, RenameRegexNode.RefusesCharacters, TypedCharacterMessage),
+        new("typed-character-refused", "1.0", "RenameAddAffix", null, RenameAddAffixNode.RefusesCharacters, TypedCharacterMessage),
         new("pattern-characters-replaced", "1.0", "RenamePattern", null, config => HasPattern(config, RenamePatternNode.CleansValues), PatternCleanedMessage),
         new("pattern-one-letter-date", "1.0", "RenamePattern", null, config => HasPattern(config, RenamePatternNode.HasOneLetterDate), OneLetterDateMessage),
         new("picture-dates-kept", "1.0", null, HasImageStep, null, PictureDatesMessage),

@@ -1,3 +1,4 @@
+using System;
 using FlowForge.Core.Nodes.Base;
 using FlowForge.Core.Nodes.Transforms;
 
@@ -33,10 +34,12 @@ internal static class PageRefusal
         ("RenameRegex", "pattern") => isEmpty
             ? "Write the text to look for."
             : @"This text to look for cannot be read. Letters and digits always work; put \ before any other sign.",
-        ("RenameRegex", "replacement") => NameRules.HasSeparator(answer ?? string.Empty) ? "Leave out slashes." : "Write the text to put in its place.",
+        ("RenameRegex", "replacement") => NameRules.HasSeparator(answer ?? string.Empty) ? "Leave out slashes."
+            : NameRules.CheckCharacters(answer ?? string.Empty) ?? "Write the text to put in its place.",
         ("RenameAddAffix", "prefix" or "suffix") => isEmpty
             ? "Write the text to add to each name."
-            : "Leave out slashes and double dots.",
+            : NameRules.HasSeparator(answer!) || answer!.Contains("..", StringComparison.Ordinal) ? "Leave out slashes and double dots."
+            : NameRules.CheckCharacters(answer!) ?? "Leave out slashes and double dots.",
         _ => InGeneral(field, answer, isEmpty),
     };
 

@@ -121,6 +121,35 @@ public sealed class DestinationRegistry
 
         // A job the real run may refuse before it gets here leaves the name to others.
         bool mayNotArrive = _dryRun && MarkUnresolvedFolder(job, outputRoot, destinationPath);
+        if (!job.NameIsGuess)
+        {
+            return await ClaimNameAsync(job, outputRoot, destinationPath, overwrite, backupSuffix, mayNotArrive, ct).ConfigureAwait(false);
+        }
+
+        // Refused under every name.
+        RefuseUnusableRoot(outputRoot);
+        StateOfFolders(FoldersFor(outputRoot, Path.Combine(outputRoot, Path.GetFileName(destinationPath))));
+        try
+        {
+            return await ClaimNameAsync(job, outputRoot, destinationPath, overwrite, backupSuffix, mayNotArrive, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
+        {
+            job.MayFailAtRun = true;
+            job.NodeLog.Add($"Not decided yet: {ex.Message} The date the photo was taken may give another name. [dry-run]");
+            return new DestinationClaim(destinationPath, IsAbsent(destinationPath) ? ClaimKind.New : ClaimKind.ComparedAtRun, BackupPath: null);
+        }
+    }
+
+    private async Task<DestinationClaim> ClaimNameAsync(
+        FileJob job,
+        string outputRoot,
+        string destinationPath,
+        bool overwrite,
+        string? backupSuffix,
+        bool mayNotArrive,
+        CancellationToken ct)
+    {
         while (true)
         {
             ct.ThrowIfCancellationRequested();
@@ -231,14 +260,7 @@ public sealed class DestinationRegistry
     /// </summary>
     private static void RefuseUnusableFolders(string outputRoot, string destinationPath)
     {
-        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(outputRoot));
-        string existing = root;
-        while (IsAbsent(existing) && Path.GetDirectoryName(existing) is { } parent)
-        {
-            existing = parent;
-        }
-
-        RefuseFileAsFolder(existing);
+        string root = RefuseUnusableRoot(outputRoot);
         string destination = Path.GetFullPath(destinationPath);
         string current = root;
         foreach (string component in Path.GetRelativePath(root, destination).Split(Path.DirectorySeparatorChar))
@@ -254,6 +276,20 @@ public sealed class DestinationRegistry
                 RefuseFileAsFolder(current);
             }
         }
+    }
+
+    /// <summary>Refuses an output folder that is, or lies below, a file; otherwise returns its full path.</summary>
+    private static string RefuseUnusableRoot(string outputRoot)
+    {
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(outputRoot));
+        string existing = root;
+        while (IsAbsent(existing) && Path.GetDirectoryName(existing) is { } parent)
+        {
+            existing = parent;
+        }
+
+        RefuseFileAsFolder(existing);
+        return root;
     }
 
     private static void RefuseFileAsFolder(string path)
@@ -677,7 +713,7 @@ public sealed class DestinationRegistry
     {
         // A folder that cannot be resolved refuses the claim itself.
         string? folder = Folders.TryResolve(Path.GetDirectoryName(Path.GetFullPath(destinationPath)) ?? string.Empty);
-        string? tree = job.MadeFolders is { Length: 0 } ? null : Folders.TryResolve(outputRoot);
+        string? tree = job.MadeFolders is { Length: 0 } && !job.MayMakeFoldersAtRun ? null : Folders.TryResolve(outputRoot);
         lock (_gate)
         {
             if (MayMissJobs || (folder is not null && IsUnresolved(folder)))

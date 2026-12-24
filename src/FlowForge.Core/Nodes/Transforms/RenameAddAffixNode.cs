@@ -51,6 +51,11 @@ public class RenameAddAffixNode : ITransformNode
             throw new NodeConfigurationException("Rename (Add Affix): 'suffix' must not contain path separators or '..' sequences.");
         }
 
+        if ((NameRules.CheckCharacters(_prefix) ?? NameRules.CheckCharacters(_suffix)) is { } reason)
+        {
+            throw new NodeConfigurationException($"Rename (Add Affix): {reason}");
+        }
+
         if (string.IsNullOrEmpty(_prefix) && string.IsNullOrEmpty(_suffix))
         {
             throw new NodeConfigurationException("Rename (Add Affix): no text to add is set. Write some under Prefix or Suffix ('prefix' or 'suffix' in the pipeline file).");
@@ -58,6 +63,10 @@ public class RenameAddAffixNode : ITransformNode
 
         _logger.LogDebug("RenameAddAffix: configured with Prefix={Prefix}, Suffix={Suffix}", _prefix, _suffix);
     }
+
+    /// <summary>Whether settings that ran where the system allowed it are refused now for a character Windows does not take in a name.</summary>
+    internal static bool RefusesCharacters(IDictionary<string, JsonElement> config) =>
+        NameRules.CheckCharacters(SettingValue.Of(config, "prefix") + SettingValue.Of(config, "suffix")) is not null;
 
     public Task<IEnumerable<FileJob>> TransformAsync(FileJob job, RunContext context, CancellationToken ct = default)
     {
@@ -69,7 +78,7 @@ public class RenameAddAffixNode : ITransformNode
         string extension = Path.GetExtension(job.CurrentPath);
 
         string newFileName = $"{_prefix}{nameWithoutExt}{_suffix}{extension}";
-        string newPath = NameRules.Check(directory, oldName, newFileName);
+        string newPath = NameRules.Check(job, directory, oldName, newFileName);
 
         // The rename is logical: only the name changes; the output resolves name clashes.
         job.CurrentPath = newPath;

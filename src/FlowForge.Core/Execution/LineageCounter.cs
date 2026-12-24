@@ -221,7 +221,7 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
                 original.Deliveries.Remove(terminal);
             }
 
-            original.AlreadyThere |= terminal.AlreadyThere;
+            original.AlreadyThere |= terminal.AlreadyThere && !unresolved;
             NoteForecast(original, terminal);
             discovery.Live--;
             if (discovery.Live > 0)

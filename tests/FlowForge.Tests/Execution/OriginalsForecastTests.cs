@@ -529,12 +529,16 @@ public class OriginalsForecastTests
         int goneOfUndecided = 0;
         int refused = 0;
         int traded = 0;
+        int undated = 0;
+        int guessed = 0;
         var wrong = new List<string>();
         for (int seed = 0; seed < pipelines; seed++)
         {
             using var dir = new TempDirectory();
             PipelineGraph graph = await RandomMovePipeline.CreateAsync(dir.Path, seed, dir.StagingRoot);
-            OriginalsForecast forecast = await OriginalsForecast.CompareAsync(graph, dir.StagingRoot);
+            OriginalsForecast forecast = await OriginalsForecast.CompareAsync(graph, dir.StagingRoot, readDates: seed % 2 == 1);
+            undated += forecast.Live.WithoutDateTaken;
+            guessed += forecast.Dry.DatesNotRead ? 1 : 0;
             foreach (string verdict in forecast.Said.Values)
             {
                 said[verdict]++;
@@ -546,12 +550,14 @@ public class OriginalsForecastTests
             wrong.AddRange(forecast.Contradictions().Select(c => string.Create(CultureInfo.InvariantCulture, $"seed {seed}: {c.Replace(dir.Path, string.Empty, StringComparison.Ordinal)}")));
         }
 
-        _output.WriteLine($"[random] pipelines={pipelines} to-delete={said[Delete]} kept={said[Keep]} undecided={said[Undecided]} of-which-gone={goneOfUndecided} replaced={said[Replace]} may-be-replaced={said[MayBeReplaced]} anything={said[OriginalsForecast.Anything]} refused={refused} traded={traded} contradictions={wrong.Count}");
+        _output.WriteLine($"[random] pipelines={pipelines} to-delete={said[Delete]} kept={said[Keep]} undecided={said[Undecided]} of-which-gone={goneOfUndecided} replaced={said[Replace]} may-be-replaced={said[MayBeReplaced]} anything={said[OriginalsForecast.Anything]} refused={refused} traded={traded} undated={undated} guessed={guessed} contradictions={wrong.Count}");
         wrong.ForEach(_output.WriteLine);
         wrong.Should().BeEmpty();
         said.Values.Should().OnlyContain(count => count > 0, "each answer must be given to be tested");
         refused.Should().BePositive("a file that stays must have been wanted by another");
         traded.Should().BePositive("files must have traded names");
+        undated.Should().BePositive("photos without a date must have been named after one");
+        guessed.Should().BePositive("dry runs must have named photos without reading their dates");
         goneOfUndecided.Should().BeInRange(1, said[Undecided] - 1, "both outcomes must happen to what was left open");
     }
 

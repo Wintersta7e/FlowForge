@@ -114,9 +114,9 @@ internal static class RandomMovePipeline
         var feeds = new List<NodeDefinition> { Add(graph, "FolderInput", new { path = folder }) };
         int[] steps = shape switch
         {
-            0 => [4, 3, .. Enumerable.Range(0, random.Next(2)).Select(_ => random.Next(9))],
+            0 => [4, 3, .. Enumerable.Range(0, random.Next(2)).Select(_ => random.Next(10))],
             1 => [6, 0, 1, 2],
-            _ => [.. Enumerable.Range(0, 1 + random.Next(4)).Select(_ => random.Next(9))],
+            _ => [.. Enumerable.Range(0, 1 + random.Next(4)).Select(_ => random.Next(10))],
         };
         foreach (int step in steps)
         {
@@ -125,6 +125,7 @@ internal static class RandomMovePipeline
                 0 => ("RenameRegex", new { pattern = "^a", replacement = "b" }),
                 1 => ("RenameRegex", new { pattern = "^b", replacement = "1" }),
                 2 => ("RenameRegex", new { pattern = "^1", replacement = "a" }),
+                9 => ("RenamePattern", new { pattern = "{taken:yyyy}{ext}" }),
                 3 => ("RenamePattern", new { pattern = "{counter}{ext}" }),
                 4 => ("Sort", new { field = "filename", direction = "desc" }),
                 5 => ("Sort", new { field = "size", direction = "asc" }),
@@ -190,7 +191,18 @@ internal static class RandomMovePipeline
         string path = Path.Combine(folder, name);
         if (path.EndsWith(".png", StringComparison.Ordinal) && random.Next(3) > 0)
         {
-            TestFileFactory.CreateTestPng(path, 40, 40);
+            switch (random.Next(4))
+            {
+                case 0:
+                    DatedPhoto.Png(path, DatedPhoto.Exif(random.Next(2) == 0 ? "2024:05:06 07:08:09" : "2023:01:02 03:04:05"), 40);
+                    break;
+                case 1:
+                    DatedPhoto.Png(path, DatedPhoto.Exif("some day in the summer"), 40);
+                    break;
+                default:
+                    TestFileFactory.CreateTestPng(path, 40, 40);
+                    break;
+            }
         }
         else
         {
@@ -198,7 +210,7 @@ internal static class RandomMovePipeline
         }
     }
 
-    private static (string TypeKey, object Config) RandomTransform(Random random) => random.Next(14) switch
+    private static (string TypeKey, object Config) RandomTransform(Random random) => random.Next(16) switch
     {
         0 => ("RenamePattern", new { pattern = "x{ext}" }),
         1 => ("RenamePattern", new { pattern = "{counter}{ext}" }),
@@ -213,6 +225,8 @@ internal static class RandomMovePipeline
         10 => ("RenamePattern", new { pattern = "{date:yyyy/MM}/{name}{ext}" }),
         11 => ("RenamePattern", new { pattern = "{meta:File:SizeBytes}/x{ext}" }),
         12 => ("RenameRegex", new { pattern = "([^/\\\\]*)$", replacement = "sub/$1", scope = "fullpath" }),
+        13 => ("RenamePattern", new { pattern = "{taken:yyyy/MM}/{name}{ext}" }),
+        14 => ("RenamePattern", new { pattern = "{taken:yyyy}{ext}", dateTakenFallback = random.Next(2) == 0 ? "modified" : "fail" }),
         _ => ("MetadataExtract", new { keys = new[] { "EXIF:DateTaken", "File:SizeBytes" } }),
     };
 

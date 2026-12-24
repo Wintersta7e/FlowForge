@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using FlowForge.Core.Imaging;
 using FlowForge.Core.Models;
 using FlowForge.Core.Nodes.Base;
 using Microsoft.Extensions.Logging;
@@ -21,6 +23,11 @@ public sealed class RunContext : IDisposable
 
     /// <summary>Each job <see cref="Branch"/> made and no check has taken yet, with the id of the job it was made from.</summary>
     private readonly Dictionary<Guid, (FileJob Branch, Guid Source)> _untaken = [];
+
+    /// <summary>The date each original was taken, by its path. Several steps and branches may ask for it.</summary>
+    private readonly ConcurrentDictionary<string, PhotoDate> _datesTaken = new(StringComparer.Ordinal);
+
+    private readonly ConcurrentDictionary<string, bool> _withoutDateTaken = new(StringComparer.Ordinal);
 
     private string? _runDirectory;
     private FileStream? _lock;
@@ -50,6 +57,18 @@ public sealed class RunContext : IDisposable
     }
 
     public bool DryRun { get; }
+
+    /// <summary>True when photos may be opened for the date they were taken: always in a real run, in a dry run on request.</summary>
+    public bool ReadDates { get => field || !DryRun; init; }
+
+    /// <summary>Dry run only: true once a step named a file after another date, since the one it was taken is not read.</summary>
+    internal bool DatesNotRead { get; set; }
+
+    /// <summary>How many originals a step found no date taken for.</summary>
+    internal int WithoutDateTaken => _withoutDateTaken.Count;
+
+    /// <summary>Opens a photo for the date it was taken.</summary>
+    internal Func<string, Stream> OpenForDates { get; init; } = PhotoDate.Open;
 
     /// <summary>32 lowercase hex digits, unique to this run.</summary>
     public string RunId { get; }
@@ -109,6 +128,24 @@ public sealed class RunContext : IDisposable
 
         return path;
     }
+
+    /// <summary>
+    /// When the job's original was taken, read from the file once in a run. Throws when it cannot be opened, which says
+    /// nothing about its date.
+    /// </summary>
+    internal async Task<PhotoDate> DateTakenAsync(FileJob job, CancellationToken ct)
+    {
+        if (!_datesTaken.TryGetValue(job.OriginalPath, out PhotoDate? date))
+        {
+            date = await PhotoDate.ReadAsync(job.OriginalPath, OpenForDates, ct).ConfigureAwait(false);
+            _datesTaken[job.OriginalPath] = date;
+        }
+
+        return date;
+    }
+
+    /// <summary>Counts an original that was to be named after the date it was taken and has none.</summary>
+    internal void CountWithoutDateTaken(FileJob job) => _withoutDateTaken[job.OriginalPath] = true;
 
     /// <summary>Releases the lock and deletes this run's staging folder.</summary>
     public void Dispose()
