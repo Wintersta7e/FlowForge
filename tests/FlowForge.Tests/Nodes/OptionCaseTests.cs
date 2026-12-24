@@ -41,7 +41,7 @@ public sealed class OptionCaseTests
             Refusals(option).Should().BeEmpty("'{0}' is on the list", option);
             IReadOnlyList<GraphIssue> refusals = Refusals(option.ToUpperInvariant());
             _output.WriteLine($"{typeKey}.{key} {option.ToUpperInvariant()}: {(refusals.Count == 0 ? "taken" : refusals[0].Message)}");
-            refusals.Any().Should().Be(field.OptionsMatchCase);
+            (refusals.Count > 0).Should().Be(field.OptionsMatchCase);
         }
 
         IReadOnlyList<GraphIssue> Refusals(string option)
