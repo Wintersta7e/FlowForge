@@ -9,10 +9,15 @@
              x:DataType="vm:MainWindowViewModel">
 
     <UserControl.Styles>
-        <!-- Below 1100 px the live counts give way, so the run controls stay on screen
-             down to the window's minimum width and the file name keeps some room. -->
-        <ContainerQuery Name="toolbar" Query="max-width:1099">
+        <!-- In a narrower window the live counts give way, then the app's name beside its logo, so
+             the run controls stay on screen and the file name stays readable down to the minimum width. -->
+        <ContainerQuery Name="toolbar" Query="max-width:1199">
             <Style Selector="StackPanel.liveStats, Border.liveStatsRule">
+                <Setter Property="IsVisible" Value="False" />
+            </Style>
+        </ContainerQuery>
+        <ContainerQuery Name="toolbar" Query="max-width:1049">
+            <Style Selector="StackPanel.wordmark">
                 <Setter Property="IsVisible" Value="False" />
             </Style>
         </ContainerQuery>
@@ -57,6 +62,7 @@
 
             <!-- 1. Brand text + subtitle -->
             <StackPanel Grid.Column="1"
+                        Classes="wordmark"
                         Orientation="Vertical"
                         VerticalAlignment="Center"
                         Margin="10,0,0,0">
@@ -97,27 +103,37 @@
                     VerticalAlignment="Center"
                     Margin="16,0" />
 
-            <!-- 3. Open file: its folder, then its name, trimmed to the space the
-                 other groups leave; the full path or name on hover. -->
-            <Grid Grid.Column="3"
-                  ColumnDefinitions="Auto,*"
-                  VerticalAlignment="Center"
-                  Background="Transparent"
-                  AutomationProperties.AutomationId="ToolbarDocumentPath"
-                  ToolTip.Tip="{Binding DocumentToolTip}">
-                <TextBlock Grid.Column="0"
-                           Text="{Binding DocumentFolder, StringFormat='/{0}/'}"
-                           IsVisible="{Binding DocumentFolder, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                           FontFamily="{DynamicResource MwMono}"
-                           FontSize="12"
-                           Foreground="{DynamicResource MwFaint}" />
-                <TextBlock Grid.Column="1"
-                           Text="{Binding DocumentName}"
-                           TextTrimming="CharacterEllipsis"
-                           FontFamily="{DynamicResource MwMono}"
-                           FontSize="12"
-                           Foreground="{DynamicResource MwBone}" />
-            </Grid>
+            <!-- 3. Open file: its folder, its name and the mark for unsaved changes; the full path or
+                 name on hover. The panel hands out room in the order of its children, from the right:
+                 the mark always has its own, the name comes next, and the folder gets what is left. -->
+            <Border Grid.Column="3"
+                    VerticalAlignment="Center"
+                    Background="Transparent"
+                    ClipToBounds="True"
+                    Padding="0,0,8,0"
+                    AutomationProperties.AutomationId="ToolbarDocumentPath"
+                    ToolTip.Tip="{Binding DocumentToolTip}">
+                <DockPanel HorizontalAlignment="Left">
+                    <TextBlock DockPanel.Dock="Right"
+                               Text=" *"
+                               IsVisible="{Binding IsDirty}"
+                               FontFamily="{DynamicResource MwMono}"
+                               FontSize="12"
+                               Foreground="{DynamicResource MwBone}" />
+                    <TextBlock DockPanel.Dock="Right"
+                               Text="{Binding DocumentName}"
+                               TextTrimming="CharacterEllipsis"
+                               FontFamily="{DynamicResource MwMono}"
+                               FontSize="12"
+                               Foreground="{DynamicResource MwBone}" />
+                    <TextBlock Text="{Binding DocumentFolder, StringFormat='/{0}/'}"
+                               IsVisible="{Binding DocumentFolder, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                               TextTrimming="LeadingCharacterEllipsis"
+                               FontFamily="{DynamicResource MwMono}"
+                               FontSize="12"
+                               Foreground="{DynamicResource MwFaint}" />
+                </DockPanel>
+            </Border>
 
             <!-- 4. File ops (compact icons) -->
             <StackPanel Grid.Column="4"

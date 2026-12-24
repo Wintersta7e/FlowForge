@@ -167,7 +167,7 @@ public sealed class UnsavedChangesTests
     }
 
     [AvaloniaFact]
-    public async Task DirtyMarker_AppendsToTitleAndDocumentName()
+    public async Task DirtyMarker_AppendsToTitleAndNotToTheFileName()
     {
         using Fixture fixture = await Fixture.CreateAsync();
         MainWindowViewModel vm = fixture.ViewModel;
@@ -180,7 +180,7 @@ public sealed class UnsavedChangesTests
         await vm.LoadTemplateCommand.ExecuteAsync(Template);
         _output.WriteLine($"template: title='{vm.Title}' name='{vm.DocumentName}' raised=[{string.Join(", ", raised.Distinct(StringComparer.Ordinal))}]");
         vm.Title.Should().EndWith(Marker);
-        vm.DocumentName.Should().Be(TemplateFile + Marker);
+        vm.DocumentName.Should().Be(TemplateFile, "the toolbar draws the mark on its own, so that shortening the name spares it");
         raised.Should().Contain([nameof(MainWindowViewModel.IsDirty), nameof(MainWindowViewModel.Title), nameof(MainWindowViewModel.DocumentName)]);
 
         await fixture.SaveAsAsync("saved.ffpipe");
@@ -198,7 +198,8 @@ public sealed class UnsavedChangesTests
         foreach ((string template, string name) in new[] { ("photo-versions", "several-versions.ffpipe"), ("batch-sequential-rename", "batch-rename.ffpipe") })
         {
             await vm.LoadTemplateCommand.ExecuteAsync(template);
-            vm.DocumentName.Should().Be(name + Marker);
+            vm.DocumentName.Should().Be(name);
+            vm.IsDirty.Should().BeTrue();
             vm.CurrentFilePath.Should().BeNull();
             vm.DocumentFolder.Should().BeEmpty();
         }

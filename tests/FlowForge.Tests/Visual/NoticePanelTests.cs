@@ -127,7 +127,8 @@ public sealed class NoticePanelTests
         string path = await WriteAsync(session, "old", "1.0", withPage: false);
         await OpenAsync(session, "Open", path);
 
-        vm.DocumentName.Should().Be("old.ffpipe *");
+        vm.IsDirty.Should().BeTrue();
+        vm.DocumentName.Should().Be("old.ffpipe");
         vm.Title.Should().Be("FlowForge - old *");
         vm.Editor.AddNode("Filter", default, vm.Registry);
         vm.UndoCommand.Execute(null);

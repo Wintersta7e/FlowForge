@@ -25,6 +25,7 @@ public sealed class ToolbarTests
     private const int ColourTolerance = 8;
     private const string DocumentSlotId = "ToolbarDocumentPath";
     private const string HelpButtonName = "Keyboard Shortcuts";
+    private const string LongFolder = "pictures-from-the-old-camera-that-nobody-has-sorted-yet";
 
     private readonly ITestOutputHelper _output;
 
@@ -115,7 +116,7 @@ public sealed class ToolbarTests
         session.RenderUntil(() => session.ShownText(slot).Contains(name, StringComparer.Ordinal), "the open file's name in the slot");
 
         PrintSlot($"open name-length={name.Length}", session, slot);
-        session.ShownText(slot).Should().Equal($"/{Path.GetFileName(session.Temp.Path)}/", name);
+        session.ShownText(slot).Should().BeEquivalentTo($"/{Path.GetFileName(session.Temp.Path)}/", name);
         (ToolTip.GetTip(slot) as string).Should().Be(path, "hovering the slot shows the full path");
         session.InsideClient(HelpButtonName, help).Should().BeTrue("a long file name is trimmed, not pushing the toolbar off screen");
         TextBlock sourceCount = session.ById<TextBlock>("ToolbarSourceCount");
@@ -131,6 +132,75 @@ public sealed class ToolbarTests
         session.InsideClient(HelpButtonName, help).Should().BeTrue("the shortcuts button stays on screen at the window's minimum size");
         sourceCount.IsEffectivelyVisible.Should().BeFalse("the live counts give way to the run controls in a narrow window");
     }
+
+    [AvaloniaTheory]
+    [InlineData(LongFolder, "old.ffpipe")]
+    [InlineData(LongFolder, "photos-of-the-summer-by-the-lake-sorted-by-day-and-then-by-hour.ffpipe")]
+    [InlineData("jobs", "photos-of-the-summer-by-the-lake-sorted-by-day-and-then-by-hour.ffpipe")]
+    [InlineData("jobs", "old.ffpipe")]
+    [InlineData(null, "untitled.ffpipe")]
+    public void Path_gives_way_folder_first_and_stays_clear_of_the_icons(string? folder, string name)
+    {
+        using var session = VisualSession.Open(_output);
+        MainWindowViewModel vm = session.ViewModel;
+        Control slot = session.ById<Control>(DocumentSlotId);
+        Button firstIcon = session.ButtonNamed("New Pipeline");
+        Button help = session.ButtonNamed(HelpButtonName);
+        vm.CurrentFilePath = folder is null ? null : Path.Combine(session.Temp.Path, folder, name);
+        vm.Editor.AddNode("Filter", new Point(80, 160), vm.Registry);
+
+        // From the smallest window up, both sides of every width at which something in the bar gives way.
+        foreach (int width in new[] { 900, 950, 1000, 1049, 1050, 1100, 1150, 1199, 1200, 1300, 1400 })
+        {
+            session.Window.Width = width;
+            session.RenderUntil(() => (int)session.Window.ClientSize.Width == width, $"the window {width} wide");
+            foreach ((bool running, bool demo) in new[] { (false, false), (true, false), (false, true) })
+            {
+                vm.ExecutionLog.IsRunning = running;
+                vm.IsDemoMode = demo;
+                session.Pump();
+                PixelRect icons = session.BoundsInWindow(firstIcon);
+                var texts = slot.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible).ToList();
+                TextBlock shownName = texts.Single(text => string.Equals(text.Text, name, StringComparison.Ordinal));
+                TextBlock mark = texts.Single(text => string.Equals(text.Text, " *", StringComparison.Ordinal));
+                TextBlock? shownFolder = texts.SingleOrDefault(text => text.Text!.StartsWith('/'));
+                string state = $"{width} px, running={running}, demo={demo}: folder='{(shownFolder is null ? null : Drawn(shownFolder))}' name='{Drawn(shownName)}'";
+                _output.WriteLine($"{state} at {session.BoundsInWindow(shownName)}, mark at {session.BoundsInWindow(mark)}, icons from {icons.X}");
+
+                texts.Should().OnlyContain(text => session.BoundsInWindow(text).Right <= icons.X, state);
+                texts.Should().OnlyContain(text => string.IsNullOrWhiteSpace(Drawn(text)) || text.TextLayout.Width <= text.Bounds.Width + 1, "what is left of a text is drawn whole; {0}", state);
+                session.InsideClient(HelpButtonName, help).Should().BeTrue(state);
+                Drawn(mark).Should().Be(" *", state);
+                session.BoundsInWindow(mark).X.Should().BeGreaterThanOrEqualTo(session.BoundsInWindow(shownName).Right - 1, state);
+                Drawn(shownName).Length.Should().BeGreaterThanOrEqualTo(Math.Min(name.Length, 12), state);
+                if (!string.Equals(Drawn(shownName), name, StringComparison.Ordinal))
+                {
+                    Drawn(shownName).Should().EndWith("\u2026", state);
+                    (shownFolder is null ? string.Empty : Drawn(shownFolder)).Length.Should().BeLessThanOrEqualTo(1, "the folder goes before a letter of the name does; {0}", state);
+                }
+                else if (shownFolder is not null && Drawn(shownFolder).Length > 1)
+                {
+                    Drawn(shownFolder).Should().EndWith("/", state);
+                }
+            }
+
+            vm.IsDemoMode = false;
+            if (width is 900 or 1100 && string.Equals(folder, LongFolder, StringComparison.Ordinal) && name.Length < 12)
+            {
+                session.Pump();
+                session.Capture(width == 900 ? VisualFrames.MinToolbarLongPath : VisualFrames.ToolbarLongPath).Dispose();
+            }
+        }
+
+        ToolTip.GetTip(slot).Should().Be(vm.CurrentFilePath ?? name);
+        vm.UndoCommand.Execute(null);
+        session.Pump();
+        session.ShownText(slot).Should().NotContain(" *", "nothing is unsaved any more");
+    }
+
+    // What is left of a text after it was shortened.
+    private static string Drawn(TextBlock text) =>
+        string.Concat(text.TextLayout.TextLines.SelectMany(line => line.TextRuns).Select(run => run.Text.ToString()));
 
     // The left padding of a toolbar button, clear of its icon, and the brightest pixel of its icon.
     private static (PixelRect Band, Color Background, Color Icon) Paint(VisualSession session, WriteableBitmap frame, Button button)
