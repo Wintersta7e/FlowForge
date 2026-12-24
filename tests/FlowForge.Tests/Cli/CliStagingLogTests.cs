@@ -48,7 +48,7 @@ public class CliStagingLogTests
         string warning = $"in the staging folder '{PipelineRunner.DefaultStagingRoot}'";
         bool json = string.Equals(format, "json", StringComparison.Ordinal);
         run.ExitCode.Should().Be(0, run.StdErr);
-        (json ? run.StdErr : run.StdOut).Should().Contain(warning);
+        (json ? run.StdErr : run.StdOut).Split(warning).Should().HaveCount(2, "the warning is printed once");
         (json ? run.StdOut : run.StdErr).Should().NotContain(warning);
         if (json)
         {
