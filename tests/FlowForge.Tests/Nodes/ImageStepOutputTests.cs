@@ -319,7 +319,7 @@ public class ImageStepOutputTests
         difference.Should().BeLessThanOrEqualTo(most, what);
     }
 
-    private static Dictionary<string, string?> Tags(string path)
+    internal static Dictionary<string, string?> Tags(string path)
     {
         IReadOnlyList<MetadataExtractor.Directory> all = ImageMetadataReader.ReadMetadata(path);
         ExifIfd0Directory? main = all.OfType<ExifIfd0Directory>().FirstOrDefault(d => d.ContainsTag(ExifDirectoryBase.TagModel));

@@ -125,6 +125,24 @@ public static class PictureReader
         return (header[8], header[9]);
     }
 
+    /// <summary>The filters a PNG's rows were written with, each once: 0 for none, 1 to 4 for the ways to predict a pixel.</summary>
+    public static int[] PngFilters(string path)
+    {
+        (int bits, int colourType) = PngKind(path);
+        int channels = colourType switch { 0 or 3 => 1, 2 => 3, 4 => 2, _ => 4 };
+        (int width, int height) = Size(path);
+        byte[] row = new byte[((width * channels * bits) + 7) / 8];
+        using ZLibStream zlib = Unpacked(PngChunks(path));
+        var filters = new SortedSet<int>();
+        for (int y = 0; y < height; y++)
+        {
+            filters.Add(zlib.ReadByte());
+            zlib.ReadExactly(row);
+        }
+
+        return [.. filters];
+    }
+
     /// <summary>The pixels of a PNG with sixteen bits per sample, which the other tools here cut down to eight.</summary>
     public static PictureSamples Png16(string path)
     {
@@ -139,8 +157,7 @@ public static class PictureReader
         (int width, int height) = (BinaryPrimitives.ReadInt32BigEndian(header), BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(4)));
         int channels = colourType switch { 0 => 1, 2 => 3, 4 => 2, _ => 4 };
         int step = channels * 2;
-        byte[] packed = [.. chunks.Where(chunk => string.Equals(chunk.Type, "IDAT", StringComparison.Ordinal)).SelectMany(chunk => chunk.Data)];
-        using var zlib = new ZLibStream(new MemoryStream(packed), CompressionMode.Decompress);
+        using ZLibStream zlib = Unpacked(chunks);
         byte[] above = new byte[width * step];
         ushort[] values = new ushort[width * height * channels];
         for (int y = 0; y < height; y++)
@@ -233,6 +250,12 @@ public static class PictureReader
         }
 
         return chunks;
+    }
+
+    private static ZLibStream Unpacked(List<(string Type, byte[] Data)> chunks)
+    {
+        byte[] packed = [.. chunks.Where(chunk => string.Equals(chunk.Type, "IDAT", StringComparison.Ordinal)).SelectMany(chunk => chunk.Data)];
+        return new ZLibStream(new MemoryStream(packed), CompressionMode.Decompress);
     }
 
     // PNG's fourth filter: whichever of the three neighbours is nearest to left + up - corner.

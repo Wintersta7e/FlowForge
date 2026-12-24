@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.IO.Compression;
 using System.Numerics;
 using System.Text;
 using SkiaSharp;
@@ -85,8 +86,9 @@ public static class TestFileFactory
     /// Creates a JPEG landscape: a sky that fades towards the horizon, a sun and two ranges of hills.
     /// <paramref name="seed"/>, 1 to 5, moves the sun and the hills and changes the light. With
     /// <paramref name="fullColour"/> the colours keep every pixel (4:4:4), else every second one (4:2:0).
+    /// <paramref name="grain"/> is how far each pixel strays at most, as it does in a photo from a camera.
     /// </summary>
-    public static void CreatePhoto(string filePath, int width, int height, int seed, int quality = 75, bool fullColour = false)
+    public static void CreatePhoto(string filePath, int width, int height, int seed, int quality = 75, bool fullColour = false, int grain = 0)
     {
         var skyTop = new Vector3(60, 110 + (10 * seed), 180);
         var skyLow = new Vector3(250, 220 - (10 * seed), 150 + (10 * seed));
@@ -97,6 +99,7 @@ public static class TestFileFactory
         float sunRadius = Math.Min(width, height) * 0.06f;
 
         var pixels = new SKColor[width * height];
+        uint state = (uint)seed;
         for (int y = 0; y < height; y++)
         {
             for (int x = 0; x < width; x++)
@@ -114,6 +117,12 @@ public static class TestFileFactory
                 else if (y > farEdge)
                 {
                     colour = farHill;
+                }
+
+                if (grain > 0)
+                {
+                    state = (state * 1_664_525) + 1_013_904_223;
+                    colour = Vector3.Clamp(colour + new Vector3((((state >> 16) / 65535f * 2) - 1) * grain), Vector3.Zero, new Vector3(255));
                 }
 
                 pixels[(y * width) + x] = new SKColor((byte)colour.X, (byte)colour.Y, (byte)colour.Z);
@@ -137,6 +146,34 @@ public static class TestFileFactory
 
         bool png = string.Equals(Path.GetExtension(filePath), ".png", StringComparison.OrdinalIgnoreCase);
         Save(filePath, side, pixels, png ? SKEncodedImageFormat.Png : SKEncodedImageFormat.Jpeg);
+    }
+
+    /// <summary>Creates a PNG with sixteen bits per sample: one channel is grey, four are colour and alpha.</summary>
+    public static void CreatePng16(string filePath, int width, int height, int channels, Func<int, int, int, ushort> value)
+    {
+        byte[] rows = new byte[height * (1 + (width * channels * 2))];
+        int at = 0;
+        for (int y = 0; y < height; y++)
+        {
+            at++; // The filter of the row: none.
+            for (int i = 0; i < width * channels; i++, at += 2)
+            {
+                BinaryPrimitives.WriteUInt16BigEndian(rows.AsSpan(at), value(i / channels, y, i % channels));
+            }
+        }
+
+        using var packed = new MemoryStream();
+        using (var zlib = new ZLibStream(packed, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            zlib.Write(rows);
+        }
+
+        byte[] header = [0, 0, 0, 0, 0, 0, 0, 0, 16, (byte)(channels == 1 ? 0 : 6), 0, 0, 0];
+        BinaryPrimitives.WriteInt32BigEndian(header, width);
+        BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(4), height);
+        CreateFolderOf(filePath);
+        File.WriteAllBytes(
+            filePath, [0x89, .. "PNG\r\n"u8, 0x1A, 0x0A, .. PngChunk("IHDR"u8, header), .. PngChunk("IDAT"u8, packed.ToArray()), .. PngChunk("IEND"u8, [])]);
     }
 
     /// <summary>Creates multiple test images in a directory.</summary>
@@ -294,7 +331,16 @@ public static class TestFileFactory
         return stream.ToArray();
     }
 
-    private static uint PngChecksum(ReadOnlySpan<byte> typeAndData)
+    private static byte[] PngChunk(ReadOnlySpan<byte> type, byte[] data)
+    {
+        byte[] chunk = [0, 0, 0, 0, .. type, .. data, 0, 0, 0, 0];
+        BinaryPrimitives.WriteInt32BigEndian(chunk, data.Length);
+        BinaryPrimitives.WriteUInt32BigEndian(chunk.AsSpan(chunk.Length - 4), PngChecksum(chunk.AsSpan(4, 4 + data.Length)));
+        return chunk;
+    }
+
+    /// <summary>The checksum a PNG chunk ends with, over its type and its data.</summary>
+    public static uint PngChecksum(ReadOnlySpan<byte> typeAndData)
     {
         uint sum = uint.MaxValue;
         foreach (byte value in typeAndData)
