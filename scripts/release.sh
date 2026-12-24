@@ -90,6 +90,7 @@ write_notes() {
 # Both programs go into one folder, so a file both bring must be the same file.
 same_files() {
     local name shared=0 differing=0
+    (cd "$1" && find . -type f -print0) >"$work/names" || fail "$1 could not be listed"
     while IFS= read -r -d '' name; do
         [ -f "$2/$name" ] || continue
         shared=$((shared + 1))
@@ -97,7 +98,7 @@ same_files() {
             echo "FAIL: the two programs bring different files: $name" >&2
             differing=$((differing + 1))
         fi
-    done < <(cd "$1" && find . -type f -print0)
+    done <"$work/names"
     echo "shared=$shared differing=$differing"
     if [ "$shared" -eq 0 ] || [ "$differing" -gt 0 ]; then
         fail "the two programs cannot share a folder"
@@ -198,9 +199,12 @@ query() {
 # check_beside <label> <folder a download was unpacked to> <the one folder it should hold>
 check_beside() {
     local name
+    # Through a file, because a loop that reads from a command does not see it fail.
+    find "$2" -mindepth 1 -maxdepth 1 ! -name "$3" | sed 's|.*/||' | sort >"$work/beside" ||
+        report "$1: the unpacked download could not be listed"
     while IFS= read -r name; do
         report "$1: $name lies beside the folder $3"
-    done < <(find "$2" -mindepth 1 -maxdepth 1 ! -name "$3" | sed 's|.*/||' | sort)
+    done <"$work/beside"
 }
 
 check_app() {
@@ -274,10 +278,12 @@ check_app() {
     done <"$work/packages"
     [ "$packages" -gt 1 ] || report "$platform: no package was found"
 
+    query '(.parts + .runtimes)[] | "\(.name) \(.licenceFiles[])"' "$manifest" >"$work/texts" ||
+        report "$platform: the list of parts could not be read"
     while read -r name file; do
         parts=$((parts + 1))
         has_text "$folder/licenses/native/$name" "$file" || report "$platform: no licence text $file for the part $name"
-    done < <(query '(.parts + .runtimes)[] | "\(.name) \(.licenceFiles[])"' "$manifest")
+    done <"$work/texts"
     [ "$parts" -gt 0 ] || report "$platform: the list of parts is empty"
 
     echo "$platform: files=$(find "$folder" -type f | wc -l | tr -d ' ') named_in_notices=$count packages=$packages texts_of_parts=$parts"
@@ -312,9 +318,11 @@ check_sources() {
     fi
     [ "$rust" -gt 0 ] || report "sources: no Rust package was found"
 
+    (cd "$folder" && find . ! -type d | sed 's|^\./||' | sort | comm -23 - <(sort -u "$work/listed")) >"$work/unlisted" ||
+        report "sources: the folder could not be listed"
     while IFS= read -r name; do
         report "sources: $name is there, but the list of parts does not name it"
-    done < <(cd "$folder" && find . ! -type d | sed 's|^\./||' | sort | comm -23 - <(sort -u "$work/listed"))
+    done <"$work/unlisted"
     echo "sources: files=$(find "$folder" -type f | wc -l | tr -d ' ') parts_and_build_files=$count rust_packages=$rust"
 }
 
@@ -383,12 +391,13 @@ check() {
 
 # Reads each file itself, because sha256sum marks its lines differently on Windows.
 sums() {
-    local name lines=""
+    local name names lines=""
+    names=$(cd "$1" && find . -mindepth 1 | sed 's|^\./||' | sort) || fail "$1 could not be listed"
+    [ -n "$names" ] || fail "$1 holds no file"
     while IFS= read -r name; do
         [ -f "$1/$name" ] || fail "$1/$name is no file"
         lines+="$(sha256sum <"$1/$name" | cut -d ' ' -f 1) $name"$'\n'
-    done < <(cd "$1" && find . -mindepth 1 | sed 's|^\./||' | sort)
-    [ -n "$lines" ] || fail "$1 holds no file"
+    done <<<"$names"
     printf '%s' "$lines"
 }
 
