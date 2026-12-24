@@ -13,19 +13,34 @@ namespace FlowForge.Tests.Imaging;
 public class ImageRunCancelTests
 {
     private const int Pictures = 3;
+    private const int MostRuns = 20;
 
     private readonly ITestOutputHelper _output;
 
     public ImageRunCancelTests(ITestOutputHelper output) => _output = output;
 
-    // The sources are JPG, so jpg stops the reading of a picture that would stay as it is.
+    // The sources are JPG, so jpg stops the reading of a picture that would stay as it is. On a busy machine the library
+    // can finish a picture, a small one above all, before it reports any work. Nothing was stopped then, so the run
+    // proves nothing and is repeated.
     [Theory]
     [InlineData("png")]
     [InlineData("jpg")]
     public async Task Stopped_while_the_library_works(string format)
     {
+        int runs = 1;
+        while (!await StopsAtTheSecondPictureAsync(format))
+        {
+            runs++.Should().BeLessThan(MostRuns, "the library reports its work in nearly every run");
+        }
+
+        _output.WriteLine($"[cancel] runs needed: {runs}");
+    }
+
+    /// <returns>False when the library reported no work on the second picture, so that nothing was stopped.</returns>
+    private async Task<bool> StopsAtTheSecondPictureAsync(string format)
+    {
         using var dir = new TempDirectory();
-        Dictionary<string, string> before = CreateInput(dir);
+        Dictionary<string, string> before = CreateInput(dir, width: 2400, height: 1800);
         using var cancel = new CancellationTokenSource();
         var after = new List<PictureMoment>();
         int opened = 0;
@@ -42,12 +57,18 @@ public class ImageRunCancelTests
             }
         };
 
-        await FluentActions.Awaiting(() => Runner(dir).RunAsync(Graph(dir, format), ct: cancel.Token)).Should().ThrowAsync<OperationCanceledException>();
+        Exception? end = await Record.ExceptionAsync(() => Runner(dir).RunAsync(Graph(dir, format), ct: cancel.Token));
+        if (end is null && !cancel.IsCancellationRequested)
+        {
+            return false;
+        }
 
+        end.Should().BeAssignableTo<OperationCanceledException>();
         _output.WriteLine($"[cancel] at work, picture {opened} of {Pictures}, then {string.Join(", ", after)}");
         opened.Should().Be(2, "the cancel came in the middle of the second picture");
         after.Should().Equal([PictureMoment.Closed], "the library stopped, and the picture was let go without a result");
         NothingIsDelivered(dir, before);
+        return true;
     }
 
     [Fact]
@@ -108,13 +129,13 @@ public class ImageRunCancelTests
         }
     }
 
-    private static Dictionary<string, string> CreateInput(TempDirectory dir)
+    private static Dictionary<string, string> CreateInput(TempDirectory dir, int width = 1200, int height = 900)
     {
         string input = Directory.CreateDirectory(Path.Combine(dir.Path, "in")).FullName;
         Directory.CreateDirectory(dir.OutputPath);
         for (int i = 1; i <= Pictures; i++)
         {
-            TestFileFactory.CreatePhoto(Path.Combine(input, $"photo{i}.jpg"), 1200, 900, seed: i, quality: 90);
+            TestFileFactory.CreatePhoto(Path.Combine(input, $"photo{i}.jpg"), width, height, seed: i, quality: 90);
         }
 
         return Directory.GetFiles(input).ToDictionary(path => path, Hash, StringComparer.Ordinal);
