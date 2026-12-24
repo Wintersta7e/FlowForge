@@ -60,7 +60,7 @@ Versions 1.0.0–2.0.0 were tagged and released at the time; those tags and rele
 - **`.jfif` files count as JPG** — Image Compress keeps their name unless an Output Format is picked.
 - **Downloads for Windows and Linux** — releases are now built for both systems, each with the app and the `flowforge` command in one folder. Before, only Windows was built, without the command. A release is offered only after all tests passed and both downloads were unpacked, checked and tried.
 - **Every licence text is inside** — a download holds the licence of each package, of .NET and of all parts of the picture library. The [third-party notices](THIRD-PARTY-NOTICES.md) name each part, its licence and its holder.
-- **The sources of the picture library** — a release offers them beside the app, together with those of the Rust packages in it.
+- **The sources of the picture library** — a release offers them beside the app, together with those of every part and Rust package in it.
 - **Several versions** — a new job that copies a folder of photos into three folders: full size, web size and thumbnails. Both sizes can be changed. HEIC photos go to the full-size folder only and are listed as failed for the other two.
 - **A dry run says which originals a `move` deletes** — each original's log says that it would be deleted, that it would be kept and why, that the run replaces it with another file, or that this depends on files a dry run does not open. The CLI summary and its JSON count them (`originalsToDelete`, `originalsUndecided`).
 - **A sample pipeline with branches** — `samples/photo-versions.ffpipe` turns one folder of photos into full-size copies, a web size and thumbnails.

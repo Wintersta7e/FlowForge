@@ -31,7 +31,7 @@ A download brings the .NET runtime along, so that nothing has to be installed fi
 | `Microsoft.NETCore.App.Runtime.*` (the runtime) | MIT, two files on Windows excepted | .NET Foundation and Contributors |
 | `Microsoft.NETCore.App.Host` (starts the programs) | MIT | .NET Foundation and Contributors |
 
-In the Windows download, Microsoft puts two files of the runtime under its .NET Library License: `coreclr.dll` and `Microsoft.DiaSymReader.Native.amd64.dll`. The text is in `licenses/packages/Microsoft.NETCore.App.Runtime.win-x64/dotnet_library_license.htm`. The Linux download has no such file.
+In the Windows download, Microsoft puts two files of the runtime under its .NET Library License: `coreclr.dll` and `Microsoft.DiaSymReader.Native.amd64.dll`. The text is in `licenses/packages/Microsoft.NETCore.App.Runtime.win-x64/dotnet_library_license.htm`. Whoever uses the Windows download accepts Microsoft's terms for these two files. The Linux download has no such file.
 
 You may pass these two files on as a part of FlowForge, or of a version you have changed, but not on their own. Whoever gets them from you has to agree to terms that protect them at least as much as Microsoft's do, so keep that text with them. By those terms you also answer for claims against Microsoft that come from your passing them on.
 
@@ -103,6 +103,6 @@ The last two are only in the Windows file. Some of the parts under the LGPL brin
 
 librsvg is built with many Rust packages. `licenses/native/rust-packages.txt` lists each with its licence and holds the texts. The packages under the Mozilla Public License 2.0 are named there too, with its text.
 
-**Sources.** The licences of the parts under the LGPL and the MPL ask that you can get the sources. A release offers them beside the app, in the file whose name ends in `picture-library-sources.zip`: the sources of these parts and of all the Rust packages, and the scripts that build the library. `licenses/native-components.json` lists each version, its address and its SHA-256. If you pass FlowForge on, pass that file on too, or say where to get it and see to it that it stays there.
+**Sources.** The licences of the parts under the LGPL and the MPL ask that you can get the sources. To build the library you need those of its other parts too. So a release offers them beside the app, in the file whose name ends in `picture-library-sources.zip`: the sources of the parts in the list above and of all the Rust packages, and the scripts that build the library. Those of libnsgif are inside the archive of libvips. Only the last four in the list are left out, because they come with the compilers. `licenses/native-components.json` lists each version, its address and its SHA-256. If you pass FlowForge on, pass that file on too, or say where to get it and see to it that it stays there.
 
 This software is based in part on the work of the Independent JPEG Group, and in part on the work of the FreeType Team (<https://freetype.org>). This product includes Gain Map technology under license by Adobe.

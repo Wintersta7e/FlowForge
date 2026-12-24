@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Collects what has to go with the picture library's file: the licence text of
-# every part inside it, and the sources of the parts whose licence asks for
-# them. licenses/native-components.json names each part, its address, its
-# SHA-256 and its licence files; the Rust packages come from the Cargo.lock in
-# librsvg's own archive. Stops at a failed download, a wrong hash or a
+# every part inside it, and the sources of all these parts, because the LGPL asks
+# for everything that is needed to build the file again. Of the runtimes, which
+# the compilers put in, only the texts are kept. licenses/native-components.json
+# names each part, its address, its SHA-256 and its licence files; the Rust
+# packages come from the Cargo.lock in librsvg's own archive. Stops at a failed download, a wrong hash or a
 # missing text, and the output folder appears only when everything is there.
 # Runs on Linux and in Git Bash on Windows.
 set -euo pipefail
@@ -101,7 +102,7 @@ while read -r part archive file; do
     cat "$work/unpacked/$archive/$file" >"$texts/$part/$file"
 done <"$work/texts"
 
-query '((.parts[] | select(.sources)), .buildFiles[]) | .file' >"$work/sources"
+query '(.parts + .buildFiles)[] | select(.file) | .file' >"$work/sources"
 while read -r file; do
     cp "$work/parts.d/$file" "$sources/"
 done <"$work/sources"

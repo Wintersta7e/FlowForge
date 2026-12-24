@@ -169,4 +169,4 @@ Read the [user guide](docs/USER_GUIDE.md), the notes on the [sample pipelines](s
 
 FlowForge is released under the [MIT licence](LICENSE). The desktop app includes four OFL-1.1 font families: Instrument Serif, Oswald, JetBrains Mono and Inter. [Third-party notices](THIRD-PARTY-NOTICES.md) lists the licences of the fonts and packages.
 
-The image steps use the libvips library, which is under the LGPL 3.0. It is a file of its own beside the app, so you can replace it with your own version. [This list](licenses/native-components.json) says where to get its sources, and those of the parts inside it whose licences ask for that.
+The image steps use the libvips library, which is under the LGPL 3.0. It is a file of its own beside the app, so you can replace it with your own version. [This list](licenses/native-components.json) says where to get its sources, and those of the parts inside it.
