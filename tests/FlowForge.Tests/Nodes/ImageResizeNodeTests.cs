@@ -186,9 +186,9 @@ public class ImageResizeNodeTests
 
     [Theory]
     [InlineData("""{ "width": 640, "mode": "min" }""", "would shrink as far as it still covers width 640, and never enlarge")]
-    [InlineData("""{ "width": 640, "height": 480, "mode": "crop" }""", "would resize to 640x480 (Crop)")]
-    [InlineData("""{ "height": 480, "mode": "pad" }""", "would resize to height 480 (Pad)")]
-    [InlineData("""{ "width": 640, "height": 480, "maintainAspect": false }""", "would resize to 640x480 (Stretch)")]
+    [InlineData("""{ "width": 640, "height": 480, "mode": "crop" }""", "would resize to 640x480 (Crop), unless it has that size already")]
+    [InlineData("""{ "height": 480, "mode": "pad" }""", "would resize to height 480 (Pad), unless it has that size already")]
+    [InlineData("""{ "width": 640, "height": 480, "maintainAspect": false }""", "would resize to 640x480 (Stretch), unless it has that size already")]
     public async Task Dry_run_says_what_the_mode_would_do(string config, string expected)
     {
         var node = new ImageResizeNode(NullLogger<ImageResizeNode>.Instance);

@@ -10,6 +10,9 @@ internal sealed record ImageHeader(ImageFormat Format, int Width, int Height)
     /// <summary>Four printing inks instead of red, green and blue.</summary>
     public bool Cmyk { get; init; }
 
+    /// <summary>False when the file gives no resolution.</summary>
+    public bool StatesDpi { get; init; }
+
     /// <summary>Dots per inch, 96 when the file gives none.</summary>
     public double HorizontalDpi { get; init; }
 

@@ -341,10 +341,11 @@ public class ImageConvertNodeTests
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
 
+    // A fax page is black and white and packed small; written again it would become grey and larger.
     [Theory]
-    [InlineData("ccitt-g3.tiff")]
-    [InlineData("ccitt-g4.tiff")]
-    public async Task Convert_to_tiff_writes_lzw_for_ccitt_input(string fixture)
+    [InlineData("ccitt-g3.tiff", 3)]
+    [InlineData("ccitt-g4.tiff", 4)]
+    public async Task Convert_to_tiff_leaves_a_fax_page_as_it_is(string fixture, int compression)
     {
         using var dir = new TempDirectory();
         using RunContext ctx = TestRunContext.Live(dir.StagingRoot);
@@ -364,7 +365,8 @@ public class ImageConvertNodeTests
         await node.TransformAsync(job, ctx);
 
         job.Status.Should().NotBe(FileJobStatus.Failed);
-        TiffTagReader.ReadCompression(job.ContentPath).Should().Be(5, "TIFF output is written as LZW");
+        job.ContentPath.Should().Be(inputPath);
+        TiffTagReader.ReadCompression(job.ContentPath).Should().Be(compression);
         (await File.ReadAllBytesAsync(inputPath)).Should().Equal(await File.ReadAllBytesAsync(TestFileFactory.ImageFixturePath(fixture)));
     }
 

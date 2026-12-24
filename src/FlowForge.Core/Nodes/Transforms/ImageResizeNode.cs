@@ -138,24 +138,31 @@ public class ImageResizeNode : ITransformNode
             return new[] { job };
         }
 
-        string outcome = string.Empty;
-        long? written = await _step.RewriteAsync(
+        ResizePlan? size = null;
+        bool alreadyFits = false;
+        PictureResult? result = await _step.RewriteAsync(
             job,
             context,
-            picture =>
+            source =>
             {
-                ResizePlan size = ResizeGeometry.Plan(picture.Width, picture.Height, _width, _height, _resizeMode, _maintainAspect);
-                outcome = EffectiveMode == ResizeMode.Max && (size.Width, size.Height) == (picture.Width, picture.Height)
-                    ? $"already fits {DescribeBox()}, kept at {size.Width}x{size.Height}"
-                    : $"resized to {size.Width}x{size.Height} ({EffectiveMode})";
+                size = ResizeGeometry.Plan(source.Width, source.Height, _width, _height, _resizeMode, _maintainAspect);
+                alreadyFits = EffectiveMode == ResizeMode.Max && size.Keeps(source.Width, source.Height);
 
                 // Not null: an unresolved format failed the job above.
                 return new ImageOutput(target!.Value) { Size = size, Dpi = _dpi };
             },
             ct).ConfigureAwait(false);
-        if (written is not null)
+        if (result is { } picture)
         {
-            job.NodeLog.Add($"ImageResize: {outcome}");
+            string done = (alreadyFits, picture.Unchanged) switch
+            {
+                (true, true) => $"already fits {DescribeBox()}, unchanged at",
+                (true, false) => $"already fits {DescribeBox()}, kept at",
+                (false, true) => "unchanged at",
+                (false, false) => "resized to",
+            };
+            string mode = alreadyFits || picture.Unchanged ? string.Empty : $" ({EffectiveMode})";
+            job.NodeLog.Add($"ImageResize: {done} {size!.Width}x{size.Height}{mode}");
         }
 
         return new[] { job };
@@ -167,7 +174,7 @@ public class ImageResizeNode : ITransformNode
     {
         ResizeMode.Max => $"shrink to fit {DescribeBox()}; a picture that already fits keeps its size",
         ResizeMode.Min => $"shrink as far as it still covers {DescribeBox()}, and never enlarge",
-        ResizeMode mode => $"resize to {DescribeBox()} ({mode})",
+        ResizeMode mode => $"resize to {DescribeBox()} ({mode}), unless it has that size already",
     };
 
     private string DescribeBox() => (_width, _height) switch

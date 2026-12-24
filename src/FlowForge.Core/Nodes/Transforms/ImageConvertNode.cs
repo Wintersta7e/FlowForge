@@ -59,15 +59,17 @@ public class ImageConvertNode : ITransformNode
         {
             job.MarkContentRewrittenAtRun();
             job.CurrentPath = newPath;
-            job.NodeLog.Add($"ImageConvert: would convert to {_format}");
+            job.NodeLog.Add($"ImageConvert: would convert to {_format}; a picture that is {ImageFormats.NameOf(_target)} already keeps its content");
             return new[] { job };
         }
 
-        if (await _step.RewriteAsync(job, context, _ => new ImageOutput(_target), ct).ConfigureAwait(false) is not null)
+        if (await _step.RewriteAsync(job, context, _ => new ImageOutput(_target), ct).ConfigureAwait(false) is { } picture)
         {
             string oldName = job.FileName;
             job.CurrentPath = newPath;
-            job.NodeLog.Add($"ImageConvert: '{oldName}' → '{job.FileName}'");
+            job.NodeLog.Add(picture.Unchanged
+                ? $"ImageConvert: '{oldName}' → '{job.FileName}', content unchanged: it is {ImageFormats.NameOf(_target)} already"
+                : $"ImageConvert: '{oldName}' → '{job.FileName}'");
         }
 
         return new[] { job };

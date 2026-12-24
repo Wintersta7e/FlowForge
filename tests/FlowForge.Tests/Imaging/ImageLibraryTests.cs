@@ -17,8 +17,8 @@ public class ImageLibraryTests
 
     public ImageLibraryTests(ITestOutputHelper output) => _output = output;
 
-    // The picture takes seconds to write, so the token is cancelled in the middle of it. What was read by then lies
-    // in the library's memory until the picture is disposed.
+    // Cancelled at the first pixels of each call. What was read by then lies in the library's memory until the picture
+    // is disposed.
     [Fact]
     public async Task A_save_stops_when_it_is_cancelled_and_leaves_no_memory_behind()
     {
@@ -33,12 +33,14 @@ public class ImageLibraryTests
 
         FluentActions.Invoking(() => engine.Write(saved, new ImageOutput(ImageFormat.Png), beforeSave.Token)).Should().Throw<OperationCanceledException>();
 
-        using var duringSave = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+        using var duringSave = new CancellationTokenSource();
+        ImageEngine.Watcher = CancelAtTheFirstPixels(duringSave);
         var time = System.Diagnostics.Stopwatch.StartNew();
         FluentActions.Invoking(() => engine.Write(saved, new ImageOutput(ImageFormat.Png) { PngLevel = 9 }, duringSave.Token)).Should().Throw<OperationCanceledException>();
         _output.WriteLine($"[cancel] save ended after {time.ElapsedMilliseconds} ms");
 
-        using var duringRead = new CancellationTokenSource(TimeSpan.FromMilliseconds(20));
+        using var duringRead = new CancellationTokenSource();
+        ImageEngine.Watcher = CancelAtTheFirstPixels(duringRead);
         time.Restart();
         FluentActions.Invoking(() => engine.ReadWhole(read, duringRead.Token)).Should().Throw<OperationCanceledException>();
         _output.WriteLine($"[cancel] reading ended after {time.ElapsedMilliseconds} ms");
@@ -124,6 +126,14 @@ public class ImageLibraryTests
         _output.WriteLine($"[memory] {atOnce} bytes left at once, {ImageEngine.LibraryMemory} in the end");
         ImageEngine.LibraryMemory.Should().Be(0);
     }
+
+    private static Action<PictureMoment> CancelAtTheFirstPixels(CancellationTokenSource cancel) => moment =>
+    {
+        if (moment == PictureMoment.LibraryAtWork)
+        {
+            cancel.Cancel();
+        }
+    };
 
     private static async Task<FileJob> DamagedJobAsync(TempDirectory dir)
     {

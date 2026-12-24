@@ -300,6 +300,7 @@ public class PipelineCompatTests
         ["compress-webp-lossy|ImageCompress"] = CompressToWebpVersion1,
         ["image-input-refused|graph"] = ResizeVersion1,
         ["jpeg-alpha-flattened|graph"] = ConvertToJpegVersion1,
+        ["image-unchanged-kept|graph"] = ConvertToJpegVersion1,
         ["resize-max-never-enlarges|ImageResize"] = ResizeVersion1,
         ["resize-min-covers|ImageResize"] = ResizeToCoverVersion1,
         ["resize-dpi-per-inch|ImageResize"] = ResizeWithDpiVersion1,
@@ -501,12 +502,33 @@ public class PipelineCompatTests
         (await LoadAsync(dir, json)).LoadNotices.Any(n => string.Equals(n.Code, "resize-min-covers", StringComparison.Ordinal)).Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData("ImageConvert", """{ "format": "jpg" }""", true)]
+    [InlineData("ImageConvert", """{ "format": "TIFF" }""", true)]
+    [InlineData("ImageConvert", """{ "format": "bmp" }""", false)]
+    [InlineData("ImageConvert", "{ }", false)]
+    [InlineData("ImageResize", """{ "width": 640 }""", true)]
+    [InlineData("ImageResize", """{ "height": 480, "mode": "crop", "dpi": 300 }""", true)]
+    [InlineData("ImageResize", """{ "width": 640, "mode": "exact" }""", false)]
+    [InlineData("ImageResize", """{ "width": 640, "dpi": 70000 }""", false)]
+    [InlineData("ImageResize", "{ }", false)]
+    [InlineData("ImageCompress", """{ "quality": 80, "format": "jpg" }""", false)]
+    public async Task Version_1_0_file_hears_of_unchanged_pictures_only_when_a_step_can_meet_one(string typeKey, string config, bool expected)
+    {
+        using var dir = new TempDirectory();
+        string json = ResizeVersion1
+            .Replace("\"ImageResize\"", $"\"{typeKey}\"", StringComparison.Ordinal)
+            .Replace("""{ "width": 640 }""", config, StringComparison.Ordinal);
+
+        (await LoadAsync(dir, json)).LoadNotices.Count(n => string.Equals(n.Code, "image-unchanged-kept", StringComparison.Ordinal)).Should().Be(expected ? 1 : 0);
+    }
+
     [Fact]
     public async Task Version_1_0_file_without_an_image_step_hears_nothing_of_pictures()
     {
         using var dir = new TempDirectory();
 
-        (await LoadAsync(dir, RenameVersion1)).LoadNotices.Select(n => n.Code).Should().NotContain("image-input-refused").And.NotContain("jpeg-alpha-flattened");
+        (await LoadAsync(dir, RenameVersion1)).LoadNotices.Select(n => n.Code).Should().NotContain("image-input-refused").And.NotContain("jpeg-alpha-flattened").And.NotContain("image-unchanged-kept");
     }
 
     // The window shows them to people who never saw the file from inside.

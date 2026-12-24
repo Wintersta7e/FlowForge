@@ -14,4 +14,7 @@ internal sealed record ResizePlan(int ScaledWidth, int ScaledHeight, int Left, i
 
     /// <summary>True when the result has bars.</summary>
     public bool HasBars => Width > ScaledWidth || Height > ScaledHeight;
+
+    /// <summary>True when a picture of this size comes out as it was.</summary>
+    public bool Keeps(int width, int height) => (ScaledWidth, ScaledHeight, Width, Height) == (width, height, width, height);
 }
