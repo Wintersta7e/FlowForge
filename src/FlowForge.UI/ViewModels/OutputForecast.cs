@@ -4,6 +4,8 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using FlowForge.Core.Execution;
+using FlowForge.Core.Nodes.Base;
+using FlowForge.Core.Nodes.Transforms;
 using FlowForge.Core.Pipeline;
 
 namespace FlowForge.UI.ViewModels;
@@ -15,6 +17,8 @@ namespace FlowForge.UI.ViewModels;
 internal static class OutputForecast
 {
     private const string NothingArrives = "nothing reaches this folder";
+
+    private static readonly ConfigField ResizeModes = ImageResizeNode.ConfigSchema.Single(field => string.Equals(field.Key, "mode", StringComparison.Ordinal));
 
     private static readonly (string Key, string Fallback)[] Marks =
     [
@@ -167,13 +171,14 @@ internal static class OutputForecast
         }
     }
 
-    // As Image Resize reads its settings: a missing mode is "max" (an unknown one stops the run), a DPI of 0 is none, and keeping the shape is on unless turned off.
+    // As Image Resize reads its settings: a missing or blank mode is "max", a DPI of 0 is none, and keeping the shape is on unless turned off.
     private static IEnumerable<string> Resized(NodeDefinition step)
     {
         int? width = Number(step, "width");
         int? height = Number(step, "height");
         bool distorts = step.Config.TryGetValue("maintainAspect", out JsonElement keeps) && keeps.ValueKind == JsonValueKind.False;
-        string mode = distorts ? "stretch" : Text(step, "mode") is { Length: > 0 } set ? set.ToLowerInvariant() : "max";
+        string? set = step.Config.TryGetValue("mode", out JsonElement value) ? value.ToString() : null;
+        string mode = distorts ? "stretch" : string.IsNullOrWhiteSpace(set) ? "max" : set.ToLowerInvariant();
         string size = (width, height) switch
         {
             (null, null) => "size not set",
@@ -185,14 +190,16 @@ internal static class OutputForecast
         yield return mode switch
         {
             _ when width is null && height is null => size,
+
+            // It stops the run, so a size would be a promise nobody keeps.
+            _ when SelectText.OffListNote(ResizeModes, set) is not null => "resize mode not available",
             "crop" when box => $"cropped to {size}",
             "pad" when box => $"fitted into {size} with margins",
             "stretch" when box => $"stretched to {size}",
             "min" when box => $"shrunk to cover {size}",
-            "crop" or "pad" or "stretch" => $"resized to {size}",
             "max" => width == height ? $"at most {width} px" : $"at most {size}",
             "min" => $"at most {size}",
-            _ => "resize mode not on the list",
+            _ => $"resized to {size}",
         };
         if (Number(step, "dpi") is { } dpi and not 0)
         {
