@@ -35,12 +35,24 @@ internal sealed class ImageEngine
 
     private static ILogger? _libraryLog;
 
+    private static readonly AsyncLocal<Action<PictureMoment>?> CurrentWatcher = new();
+
     private readonly ILogger _logger;
 
     public ImageEngine(ILogger logger)
     {
         ArgumentNullException.ThrowIfNull(logger);
         _logger = logger;
+    }
+
+    /// <summary>
+    /// Told what is done with each picture, on the thread that does it. It holds for the code that sets it and the runs
+    /// started from there. Only tests set it.
+    /// </summary>
+    internal static Action<PictureMoment>? Watcher
+    {
+        get => CurrentWatcher.Value;
+        set => CurrentWatcher.Value = value;
     }
 
     /// <summary>The bytes the library holds at this moment, for the test that nothing stays behind.</summary>
@@ -51,6 +63,7 @@ internal sealed class ImageEngine
     public async Task<SourcePicture> OpenAsync(string path, CancellationToken ct)
     {
         EnsureStarted();
+        Watcher?.Invoke(PictureMoment.Opening);
         if (PreDecodeChecks.WhyTooLarge(path) is { } reason)
         {
             throw new ImageRefusedException(reason);
@@ -98,7 +111,7 @@ internal sealed class ImageEngine
             {
                 // On an image of its own: the pixels of one can be read only once.
                 using Image image = Load(source.Bytes, source.Header.Format);
-                image.SetProgress(new Progress<int>(), ct);
+                image.SetProgress(new WorkReport(Watcher), ct);
                 return image.Avg();
             },
             ct);
@@ -158,14 +171,15 @@ internal sealed class ImageEngine
     private static ImageHeader Describe(Image image, byte[] bytes, ImageFormat format, PngChunks? png)
     {
         JpegSegments? jpeg = format == ImageFormat.Jpeg ? JpegSegments.Read(bytes) : null;
-        (double across, double down) = Resolution(image, format, png);
+        (double Across, double Down)? resolution = Resolution(image, format, png);
         return new ImageHeader(format, image.Width, image.Height)
         {
             HasTransparency = image.HasAlpha(),
             SixteenBits = image.Format == Enums.BandFormat.Ushort,
             Cmyk = image.Interpretation == Enums.Interpretation.Cmyk,
-            HorizontalDpi = across,
-            VerticalDpi = down,
+            StatesDpi = resolution is not null,
+            HorizontalDpi = resolution?.Across ?? DefaultDpi,
+            VerticalDpi = resolution?.Down ?? DefaultDpi,
             JpegQuality = jpeg?.BrightnessTable is { } table ? JpegQuality.Estimate(table) : null,
             HalvedColours = jpeg?.HalvedColours ?? false,
             Palette = png?.Palette ?? false,
@@ -173,19 +187,19 @@ internal sealed class ImageEngine
         };
     }
 
-    // When a file says nothing, or nothing a printer could do, the library still gives a number.
-    private static (double Across, double Down) Resolution(Image image, ImageFormat format, PngChunks? png)
+    // Null when a file says nothing, or nothing a printer could do. The library still gives a number then.
+    private static (double Across, double Down)? Resolution(Image image, ImageFormat format, PngChunks? png)
     {
         if (!image.Contains(ResolutionUnit) && png is not { StatesResolution: true })
         {
-            return (DefaultDpi, DefaultDpi);
+            return null;
         }
 
         // The library reads the EXIF block of a WebP, then sets one pixel per millimetre all the same.
         (double across, double down) = format == ImageFormat.WebP
             ? (DpiInExif(image, "XResolution"), DpiInExif(image, "YResolution"))
             : (image.Xres * MillimetresPerInch, image.Yres * MillimetresPerInch);
-        return across is > 0 and <= MaxDpi && down is > 0 and <= MaxDpi ? (across, down) : (DefaultDpi, DefaultDpi);
+        return across is > 0 and <= MaxDpi && down is > 0 and <= MaxDpi ? (across, down) : null;
     }
 
     // The library gives an EXIF fraction as "300/1 (300, Rational, 1 components, 8 bytes)".
@@ -219,7 +233,7 @@ internal sealed class ImageEngine
         stages.Then(image => image.Mutate(RemovePreviews));
 
         // With no one to report to, the library would ignore the token.
-        stages.Current.SetProgress(new Progress<int>(), ct);
+        stages.Current.SetProgress(new WorkReport(Watcher), ct);
         return Save(stages.Current, source.Header, output);
     }
 
@@ -458,6 +472,7 @@ internal sealed class ImageEngine
     {
         try
         {
+            Watcher?.Invoke(PictureMoment.LibraryCalled);
             return work();
         }
         catch (VipsException ex)
@@ -539,6 +554,7 @@ internal sealed class ImageEngine
         {
             _image?.Dispose();
             _image = null;
+            Watcher?.Invoke(PictureMoment.Closed);
         }
 
         // Its pixels come in one pass from first to last row, so a second result needs a second opening.
@@ -548,6 +564,12 @@ internal sealed class ImageEngine
             _image = null;
             return image;
         }
+    }
+
+    // The library calls from threads of its own, which know nothing of the watcher.
+    private sealed class WorkReport(Action<PictureMoment>? watcher) : IProgress<int>
+    {
+        public void Report(int value) => watcher?.Invoke(PictureMoment.LibraryAtWork);
     }
 
     /// <summary>The images a result is built from, one out of the other; all are disposed together.</summary>

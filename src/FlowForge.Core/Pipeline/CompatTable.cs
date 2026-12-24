@@ -16,8 +16,8 @@ internal static class CompatTable
     // People read these in the window behind the step's name and a colon, and in the command's output. So they use the
     // words the window shows, and a change to the whole pipeline names the steps it is about.
     private const string TiffLzwMessage =
-        "TIFF files this step writes no longer keep the compression of the source file. They are now packed with LZW, which is "
-        + "lossless: every pixel stays as it is. They also no longer say which camera took a photo, and when.";
+        "TIFF files this step writes are now packed with LZW, whatever the source file used. LZW is lossless: every pixel stays "
+        + "as it is. They also no longer say which camera took a photo, and when.";
 
     private const string CollisionSuffixMessage =
         "When two files of one run get the same name, the later one is now saved with a number at the end (_1, _2 and so on) "
@@ -46,6 +46,10 @@ internal static class CompatTable
     private const string JpegTransparencyMessage =
         "Pictures that Image Convert, Image Compress or Image Resize saves as JPG now get white where they were transparent, since "
         + "JPG has no transparency. Before, whatever colour was hidden there showed.";
+
+    private const string PictureUnchangedMessage =
+        "A picture that Image Convert or Image Resize need not change now keeps its file exactly as it is: it has the wanted format "
+        + "and size, and the DPI if one is set. Before, it was saved again, which could cost a JPG or WebP a little quality each time.";
 
     private const string ResizeDpiMessage =
         "The DPI number is now always dots per inch. Before, a picture that stored its resolution per metre or centimetre, as PNG "
@@ -110,6 +114,7 @@ internal static class CompatTable
         new("compress-webp-lossy", "1.0", "ImageCompress", null, MayWriteWebp, CompressWebpMessage),
         new("image-input-refused", "1.0", null, HasImageStep, null, RefusedPicturesMessage),
         new("jpeg-alpha-flattened", "1.0", null, WritesJpeg, null, JpegTransparencyMessage),
+        new("image-unchanged-kept", "1.0", null, MayKeepPictures, null, PictureUnchangedMessage),
         new("resize-max-never-enlarges", "1.0", "ImageResize", null, IsResizeMax, ResizeMaxMessage),
         new("resize-min-covers", "1.0", "ImageResize", null, IsResizeMinWithBothSides, ResizeMinMessage),
         new("resize-dpi-per-inch", "1.0", "ImageResize", null, config => HasNumber(config, "dpi") && !ImageResizeNode.RefusesDpi(config), ResizeDpiMessage),
@@ -175,6 +180,18 @@ internal static class CompatTable
 
     private static bool HasImageStep(PipelineGraph graph) =>
         graph.Nodes.Any(n => n.TypeKey is "ImageConvert" or "ImageCompress" or "ImageResize");
+
+    /// <summary>
+    /// True when a step can meet a picture that is already what it would make of it. A step whose settings stop the run
+    /// meets none, and Image Compress packs every picture again.
+    /// </summary>
+    private static bool MayKeepPictures(PipelineGraph graph) => graph.Nodes.Any(n => n.TypeKey switch
+    {
+        "ImageConvert" => SettingValue.Of(n.Config, "format") is { } format && ImageFormats.ConvertTarget(format) is not null,
+        "ImageResize" => (HasNumber(n.Config, "width") || HasNumber(n.Config, "height"))
+            && !ImageResizeNode.RefusesMode(n.Config) && !ImageResizeNode.RefusesDpi(n.Config),
+        _ => false,
+    });
 
     private static bool HasTransform(PipelineGraph graph) =>
         graph.Nodes.Any(n => BuiltInNodes.IsRegistered(n.TypeKey)

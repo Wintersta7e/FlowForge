@@ -28,6 +28,7 @@ public class ImageStepRefusalTests
     [InlineData("ImageCompress", "png")]
     [InlineData("ImageCompress", "webp")]
     [InlineData("ImageResize", "max")]
+    [InlineData("ImageResize", "fits")]
     [InlineData("ImageResize", "min")]
     [InlineData("ImageResize", "crop")]
     [InlineData("ImageResize", "pad")]
@@ -68,12 +69,19 @@ public class ImageStepRefusalTests
         before.Remove("healthy.png");
         Hashes(input).Should().BeEquivalentTo(before);
         Directory.GetFiles(dir.OutputPath).Select(Path.GetFileName).Should().Equal(typeKey is "ImageResize" ? "healthy.png" : $"healthy.{choice}");
-        Directory.GetFileSystemEntries(dir.StagingRoot).Should().BeEmpty();
+
+        // With the healthy picture unchanged, nothing was staged at all.
+        if (Directory.Exists(dir.StagingRoot))
+        {
+            Directory.GetFileSystemEntries(dir.StagingRoot).Should().BeEmpty();
+        }
     }
 
     private static List<(string Name, byte[] Bytes, string Sentence)> Refused() =>
     [
         ("cut.jpg", DamagedPictures.Cut("photo-tagged.jpg"), Damaged),
+        ("last-bytes.jpg", DamagedPictures.Fixture("photo-tagged.jpg")[..^2], Damaged),
+        ("last-bytes.webp", DamagedPictures.Fixture("lossless.webp")[..^2], Damaged),
         ("last-rows.jpg", DamagedPictures.JpegCutAndClosed("photo-tagged.jpg", lostBytes: 40), Damaged),
         ("last-tile.tiff", DamagedPictures.Overwritten("tiled.tiff", at: 2457 - 60, count: 40), Damaged),
         ("closed.jpg", DamagedPictures.JpegCutAndClosed("photo-tagged.jpg", lostBytes: 500), Damaged),
@@ -112,9 +120,11 @@ public class ImageStepRefusalTests
         .Build();
 
     // The crop is a strip through the middle, so what is damaged in the last rows lies far outside it.
+    // With "fits" every healthy picture stays as it is, as it does when it is converted to its own format.
     private static object Config(string typeKey, string choice) => typeKey switch
     {
         "ImageConvert" => new { format = choice },
+        "ImageResize" when choice is "fits" => new { width = 32768 },
         "ImageResize" => new { width = 64, height = 8, mode = choice },
         _ => new { quality = 80, format = choice },
     };
