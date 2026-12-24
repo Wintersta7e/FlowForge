@@ -29,7 +29,8 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
     /// </summary>
     /// <param name="job">The file.</param>
     /// <param name="moveAhead">True when an output that moves files lies ahead of it, so a dry run says what becomes of it.</param>
-    public void AddOriginal(FileJob job, bool moveAhead = false)
+    /// <returns>The resolved path and the size as noted, each null when it could not be read.</returns>
+    public (string? Resolved, long? Size) AddOriginal(FileJob job, bool moveAhead = false)
     {
         string path = job.OriginalPath;
         string? resolved = PathGuard.TryResolvePath(path);
@@ -42,6 +43,8 @@ internal sealed class LineageCounter(DestinationRegistry destinations, bool dryR
             original.MoveAhead |= moveAhead;
             _discoveryOf[job.Id] = discovery;
         }
+
+        return (resolved, stamp?.Length);
     }
 
     /// <summary>Counts <paramref name="branch"/> as one more live branch beside <paramref name="job"/>.</summary>
