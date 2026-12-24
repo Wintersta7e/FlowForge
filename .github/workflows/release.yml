@@ -109,7 +109,7 @@ jobs:
             echo "::error::$GITHUB_REF_NAME has a release or a draft already, and this run leaves it alone. If it is a draft that a stopped run of this workflow left, look at it, delete it by hand and run the failed job again: $there"
             exit 1
           fi
-          tagged=$(gh api "repos/$GH_REPO/commits/tags/$GITHUB_REF_NAME" --jq .sha)
+          tagged=$(gh api "repos/$GH_REPO/commits/refs/tags/$GITHUB_REF_NAME" --jq .sha)
           if [ "$tagged" != "$(git rev-parse HEAD)" ]; then
             echo "::error::The tag names $tagged now, but the downloads were built from $(git rev-parse HEAD)."
             exit 1

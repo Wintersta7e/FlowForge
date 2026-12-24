@@ -112,7 +112,8 @@ public partial class ReleaseWorkflowTests
         string.Join('\n', workflow).Should().NotContain("cancel-in-progress: true");
 
         Job publish = (await ReadJobsAsync()).Should().ContainSingle(job => job.Has("release create")).Subject;
-        InOrder(publish, ".tag_name == env.GITHUB_REF_NAME", "exit 1", "/commits/tags/$GITHUB_REF_NAME", "$(git rev-parse HEAD)", "exit 1", "release create");
+        // GitHub finds a tag with a message of its own only by its full name.
+        InOrder(publish, ".tag_name == env.GITHUB_REF_NAME", "exit 1", "/commits/refs/tags/$GITHUB_REF_NAME", "$(git rev-parse HEAD)", "exit 1", "release create");
 
         // A run stopped in the middle leaves a draft that no run touches, so the message must say what a person can do.
         publish.Lines.Should().ContainSingle(line => line.Contains("has a release or a draft already", StringComparison.Ordinal))
