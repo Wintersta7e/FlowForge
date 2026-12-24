@@ -4,7 +4,14 @@
 
 ### Installation
 
-Build from source (requires the .NET 10 SDK):
+Download the file for your system from the [latest release](https://github.com/Wintersta7e/FlowForge/releases/latest) and unpack it:
+
+- **Windows** — `FlowForge-win-x64.zip`; start `FlowForge.UI.exe` in the folder
+- **Linux** — `FlowForge-linux-x64.tar.gz`; start `FlowForge.UI` in the folder
+
+You do not need to install .NET. The programs are not signed, so Windows may warn you on the first start.
+
+Or build from source (requires the .NET 10 SDK):
 
 ```bash
 git clone https://github.com/Wintersta7e/FlowForge.git
@@ -425,13 +432,15 @@ FlowForge follows links to see that two paths lead to the same folder. It cannot
 
 ## CLI Runner
 
-Run pipelines from the command line for automation. From the source tree, run the CLI project directly:
+Run pipelines from the command line for automation. The download holds the command beside the app: `flowforge` (`flowforge.exe` on Windows). The examples below call it by that name; if your system does not find it, give the path to it.
+
+From the source tree, run the CLI project directly:
 
 ```bash
 dotnet run --project src/FlowForge.CLI -- run pipeline.ffpipe
 ```
 
-Or publish it, which produces `flowforge` (`flowforge.exe` on Windows) in `<folder>`; the examples below call that command:
+Or publish it, which produces `flowforge` in `<folder>`:
 
 ```bash
 dotnet publish src/FlowForge.CLI -c Release -o <folder>

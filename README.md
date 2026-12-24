@@ -49,9 +49,26 @@ There are 12 kinds of step. The editor lists them on the left. A step in a pipel
 
 The [user guide](docs/USER_GUIDE.md#nodes) lists the settings of every step.
 
+## Download
+
+The [latest release](https://github.com/Wintersta7e/FlowForge/releases/latest) has a file for each system:
+
+| System | File | Program to start |
+| --- | --- | --- |
+| Windows | `FlowForge-win-x64.zip` | `FlowForge.UI.exe` |
+| Linux | `FlowForge-linux-x64.tar.gz` | `FlowForge.UI` |
+
+Unpack the whole file, open the folder in it and start the program. You do not need to install .NET or anything else. The Linux version uses X11, Fontconfig and ICU, which desktop systems normally have. Both files are for 64-bit Intel and AMD processors.
+
+The programs are not signed, so Windows may warn you on the first start.
+
+The third file of a release holds the sources of the picture library. You do not need it to use the app.
+
+Now try [your first run](#your-first-run).
+
 ## Getting started
 
-You need [Git](https://git-scm.com/downloads) and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). Get the code and start the app:
+This part is about building FlowForge yourself. You need [Git](https://git-scm.com/downloads) and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). Get the code and start the app:
 
 ```bash
 git clone https://github.com/Wintersta7e/FlowForge.git
@@ -79,7 +96,9 @@ To make your own pipeline, press Ctrl+N and drag steps from the list on the left
 
 ## Command line
 
-This example numbers the files in `input` and saves the copies in `renamed`. Both folders must exist, so create them first and put a few files in `input`.
+The download holds the command beside the app: `flowforge`, or `flowforge.exe` on Windows. In a copy of the source code, `dotnet run --project src/FlowForge.CLI --` takes its place.
+
+This example uses a sample pipeline from the source code. It numbers the files in `input` and saves the copies in `renamed`. Both folders must exist, so create them first and put a few files in `input`.
 
 ```bash
 dotnet run --project src/FlowForge.CLI -- run samples/batch-sequential-rename.ffpipe --input input --output renamed --dry-run
@@ -89,7 +108,7 @@ With `--dry-run` nothing is written. Leave it out to run the pipeline for real.
 
 `--input` and `--output` replace the folders saved in the pipeline. If a pipeline has several Folder Outputs, `--output` changes only the first.
 
-To get a `flowforge` command you can use in scripts, publish it to a folder of your choice:
+To build the `flowforge` command yourself, publish it to a folder of your choice:
 
 ```bash
 dotnet publish src/FlowForge.CLI -c Release -o <folder>
@@ -133,7 +152,7 @@ Limits:
 
 ## Status
 
-FlowForge is still in development. There is no installer or download yet, and support is not guaranteed. <!-- platforms -->It is built and tested on Windows and Linux; macOS is untested.<!-- /platforms -->
+There is a [download](#download) but no installer, and support is not guaranteed. <!-- platforms -->It is built and tested on Windows and Linux; macOS is untested.<!-- /platforms -->
 
 ## For developers
 
