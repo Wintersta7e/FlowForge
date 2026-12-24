@@ -13,58 +13,68 @@ namespace FlowForge.Core.Pipeline;
 /// </summary>
 internal static class CompatTable
 {
+    // People read these in the window behind the step's name and a colon, and in the command's output. So they use the
+    // words the window shows, and a change to the whole pipeline names the steps it is about.
     private const string TiffLzwMessage =
-        "TIFF files this node writes are now LZW-compressed (lossless) instead of keeping the source file's compression.";
+        "TIFF files this step writes no longer keep the compression of the source file. They are now packed with LZW, which is "
+        + "lossless: every pixel stays as it is. They also no longer say which camera took a photo, and when.";
 
     private const string CollisionSuffixMessage =
-        "When two files in one run get the same output name, the later one is now saved with a numbered suffix "
-        + "(_1, _2 and so on) instead of failing or replacing the first. An existing file with 'overwrite' off still fails.";
+        "When two files of one run get the same name, the later one is now saved with a number at the end (_1, _2 and so on) "
+        + "instead of failing or replacing the first. A file that was in the folder before still stays, and the new one fails, "
+        + "while Overwrite Existing is off.";
 
     private const string SourceUnchangedMessage =
-        "Transforms no longer change, rename or delete files in the input folder. Their results now appear only in output folders.";
+        "The steps between the input and the output no longer change, rename or delete files in the input folder. Their results "
+        + "now appear only in the output folders.";
 
     private const string RenameAtOutputMessage =
-        "Renames no longer check or change the input folder. Name clashes are now resolved only in the output folder, "
-        + "with a numbered suffix (_1, _2 and so on).";
+        "The rename steps no longer look at the input folder or change anything in it. When two files get the same name, that is "
+        + "now settled in the output folder, with a number at the end (_1, _2 and so on).";
 
     private const string MoveAfterDeliveriesMessage =
-        "'move' now copies the result and deletes the original only after every delivery of it has succeeded.";
+        "With Mode set to move, this step now copies the result first. It deletes the original only after every output has its copy.";
 
     private const string CompressRenameMessage =
-        "A set 'format' now also changes the file's extension to match the encoded bytes "
-        + "(photo.png saved as WebP becomes photo.webp) instead of keeping the old name.";
+        "Choosing an Output Format now also changes the ending of the file name, so photo.png saved as WebP becomes photo.webp. "
+        + "Before, the file kept its old name.";
+
+    private const string CompressWebpMessage =
+        "WebP files this step writes now always follow the Quality number, so they may look a little different and be much smaller. "
+        + "Before, that number did nothing for pictures from files that keep every pixel, such as PNG.";
+
+    private const string JpegTransparencyMessage =
+        "Pictures that Image Convert or Image Compress saves as JPG now get white where they were transparent, since JPG has no "
+        + "transparency. Before, whatever colour was hidden there showed.";
 
     private const string ResizeDpiMessage =
-        "'dpi' is now always dots per inch. Before, a picture that stored its resolution per metre or centimetre, "
-        + "as PNG files do, got the number in that unit.";
+        "The DPI number is now always dots per inch. Before, a picture that stored its resolution per metre or centimetre, as PNG "
+        + "files do, got the number in that unit.";
 
     private const string FilterReadsMessage =
-        "'greaterthan' and 'lessthan' now compare sizes as numbers (KB, MB and GB are read) and dates as dates instead of "
-        + "comparing them as text, so other files may pass. An unknown field or operator, or a size or date that cannot be "
-        + "read, is now refused before the run.";
+        "The operators greaterthan and lessthan now compare sizes as numbers (KB, MB and GB are understood) and dates as dates, not "
+        + "as text, so other files may pass. A field, operator, size or date this step cannot read now stops the pipeline before it runs.";
 
     private const string ResizeMaxMessage =
-        "Mode 'max' no longer enlarges: a picture smaller than the given width and height now keeps its size.";
+        "With Resize Mode set to max, pictures are no longer enlarged. One that is smaller than the given width and height now keeps its size.";
 
     private const string ResizeModeMessage =
-        "The Resize Mode of this step ('mode' in the file) is a word it does not know, so the pipeline no longer runs. Before, "
-        + "the step said nothing and worked as 'max', or as 'stretch' with Maintain Aspect Ratio off. Choose 'max' to fit each "
-        + "picture into the width and height, or 'stretch' to get exactly that size, as a word like 'exact' may have meant.";
+        "The Resize Mode of this step is a word it does not know, so the pipeline no longer runs. Before, the step worked as max, or "
+        + "as stretch with Maintain Aspect Ratio off. Choose max to fit each picture into the width and height, or stretch to get "
+        + "exactly that size, as a word like exact may have meant.";
 
     private const string ResizeDpiRangeMessage =
-        "The DPI of this step ('dpi' in the file) is not a whole number from 0 to 65535, so the pipeline no longer runs. Before, "
-        + "a number below 0 or one written as text was ignored, and one above 65535 came out as a different number in JPG files. "
-        + "Write a number in that range; 0 keeps what each picture has.";
+        "The DPI of this step is not a whole number from 0 to 65535, so the pipeline no longer runs. Before, a number below 0 or one "
+        + "written as text was ignored, and one above 65535 came out as a different number in JPG files. Write a number in that "
+        + "range; 0 keeps what each picture has.";
 
     private const string RoutingMessage =
-        "Files now travel only along connections, so each output receives only what is wired to it, instead of every node "
-        + "and every output receiving every file. A node that is not on a path from a source to an output, or a connection "
-        + "that is not allowed, is now refused when the pipeline runs, naming it.";
+        "Files now go only where a pipe leads. Before, every file went through every step and into every output. A step that is not on "
+        + "a way from an input to an output, or a pipe between steps that do not fit, now stops the pipeline before it runs.";
 
     private static readonly string CompressFormatMessage =
-        "The Output Format of this step ('format' in the file) is not one it can write, so the pipeline no longer runs. Before, "
-        + "it ran and this step failed for every file. Choose "
-        + $"{ImageFormats.OneOf(ImageFormats.CompressTargets)}, or use an Image Convert step for other formats.";
+        "The Output Format of this step is not one it can write, so the pipeline no longer runs. Before, it ran and this step failed "
+        + $"for every file. Choose {ImageFormats.OneOf(ImageFormats.CompressTargets)}, or use an Image Convert step for other formats.";
 
     private static readonly string ConvertBmpMessage =
         "This step saved pictures as BMP, a format FlowForge no longer writes or opens, so the pipeline no longer runs. Choose "
@@ -88,6 +98,8 @@ internal static class CompatTable
             RenameAtOutputMessage),
         new("move-after-all-deliveries", "1.0", "FolderOutput", null, IsMove, MoveAfterDeliveriesMessage),
         new("compress-override-renames", "1.0", "ImageCompress", null, config => HasText(config, "format") && !IsCompressFormatThatFailed(config), CompressRenameMessage),
+        new("compress-webp-lossy", "1.0", "ImageCompress", null, MayWriteWebp, CompressWebpMessage),
+        new("jpeg-alpha-flattened", "1.0", null, WritesJpeg, null, JpegTransparencyMessage),
         new("resize-max-never-enlarges", "1.0", "ImageResize", null, IsResizeMax, ResizeMaxMessage),
         new("resize-dpi-per-inch", "1.0", "ImageResize", null, config => HasNumber(config, "dpi") && !ImageResizeNode.RefusesDpi(config), ResizeDpiMessage),
         new("resize-mode-unknown", "1.0", "ImageResize", null, ImageResizeNode.RefusesMode, ResizeModeMessage),
@@ -199,6 +211,16 @@ internal static class CompatTable
     /// <summary>A format that made every file fail. One that is not text was ignored, and the refusal alone says so now.</summary>
     private static bool IsCompressFormatThatFailed(IDictionary<string, JsonElement> config) =>
         HasText(config, "format") && SettingValue.Of(config, "format") is { } format && ImageFormats.CompressTarget(format) is null;
+
+    /// <summary>Also true without a format, when each file keeps its own.</summary>
+    private static bool MayWriteWebp(IDictionary<string, JsonElement> config) =>
+        SettingValue.Of(config, "format") is not { } format || ImageFormats.CompressTarget(format) == ImageFormat.WebP;
+
+    /// <summary>True when a step turns pictures into JPG. A file that is a JPG already has no transparency to lose.</summary>
+    private static bool WritesJpeg(PipelineGraph graph) =>
+        graph.Nodes.Any(n => n.TypeKey is "ImageConvert" or "ImageCompress"
+            && SettingValue.Of(n.Config, "format") is { } format
+            && ImageFormats.ConvertTarget(format) == ImageFormat.Jpeg);
 
     private static bool HasNumber(IDictionary<string, JsonElement> config, string key) =>
         config.TryGetValue(key, out JsonElement element) && element.ValueKind == JsonValueKind.Number;

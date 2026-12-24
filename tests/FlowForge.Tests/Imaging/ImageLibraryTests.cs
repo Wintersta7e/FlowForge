@@ -1,4 +1,7 @@
+using FlowForge.Core.Execution;
 using FlowForge.Core.Imaging;
+using FlowForge.Core.Models;
+using FlowForge.Core.Nodes.Transforms;
 using FlowForge.Tests.Helpers;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
@@ -42,8 +45,7 @@ public class ImageLibraryTests
 
         saved.Dispose();
         read.Dispose();
-        _output.WriteLine($"[memory] {ImageEngine.LibraryMemory} bytes left");
-        ImageEngine.LibraryMemory.Should().Be(0);
+        NoMemoryShouldStayBehind();
     }
 
     // Without a handler the library writes its warnings to the error output of the process. Its errors are one list
@@ -68,7 +70,76 @@ public class ImageLibraryTests
             .And.NotContain(line => line.Contains("holiday", StringComparison.Ordinal));
     }
 
-    private sealed class LineLogger : ILogger
+    [Fact]
+    public async Task A_step_logs_a_damaged_picture_once_and_leaves_nothing_behind()
+    {
+        using var dir = new TempDirectory();
+        using RunContext context = TestRunContext.Live(dir.StagingRoot);
+        var logger = new LineLogger();
+        FileJob job = await DamagedJobAsync(dir);
+
+        await Convert(logger).TransformAsync(job, context);
+
+        job.Status.Should().Be(FileJobStatus.Failed);
+        job.ErrorMessage.Should().Be("ImageConvert: the picture is damaged or incomplete.");
+        job.ContentPath.Should().Be(job.OriginalPath);
+        logger.Lines.Where(line => !line.Contains(" Picture library: ", StringComparison.Ordinal) && !line.StartsWith("Debug", StringComparison.Ordinal))
+            .Should().Equal($"Warning ImageConvert refused {job.OriginalPath}: {job.ErrorMessage}");
+        logger.Lines.Should().NotContain(line => line.StartsWith("Warning Picture library", StringComparison.Ordinal), "the command shows warnings");
+        Directory.Exists(dir.StagingRoot).Should().BeFalse();
+        NoMemoryShouldStayBehind();
+    }
+
+    // The token is cancelled while the library reports the damage, so both ends meet in one save.
+    [Fact]
+    public async Task A_cancelled_step_does_not_call_the_picture_damaged()
+    {
+        using var dir = new TempDirectory();
+        using RunContext context = TestRunContext.Live(dir.StagingRoot);
+        using var cancel = new CancellationTokenSource();
+        var logger = new LineLogger(line =>
+        {
+            if (line.Contains(" Picture library: ", StringComparison.Ordinal))
+            {
+                cancel.Cancel();
+            }
+        });
+        FileJob job = await DamagedJobAsync(dir);
+
+        await FluentActions.Awaiting(() => Convert(logger).TransformAsync(job, context, cancel.Token)).Should().ThrowAsync<OperationCanceledException>();
+
+        job.Status.Should().NotBe(FileJobStatus.Failed);
+        job.ErrorMessage.Should().BeNull();
+        logger.Lines.Should().NotContain(line => line.StartsWith("Warning", StringComparison.Ordinal));
+        Directory.Exists(dir.StagingRoot).Should().BeFalse();
+        NoMemoryShouldStayBehind();
+    }
+
+    // A thread of the library gives its last buffer back when it ends, which on a busy machine is a few milliseconds
+    // after the call that was stopped has returned.
+    private void NoMemoryShouldStayBehind()
+    {
+        long atOnce = ImageEngine.LibraryMemory;
+        SpinWait.SpinUntil(() => ImageEngine.LibraryMemory == 0, TimeSpan.FromSeconds(5));
+        _output.WriteLine($"[memory] {atOnce} bytes left at once, {ImageEngine.LibraryMemory} in the end");
+        ImageEngine.LibraryMemory.Should().Be(0);
+    }
+
+    private static async Task<FileJob> DamagedJobAsync(TempDirectory dir)
+    {
+        string path = Path.Combine(dir.Path, "holiday.jpg");
+        await File.WriteAllBytesAsync(path, DamagedPictures.JpegCutAndClosed("photo-tagged.jpg", lostBytes: 500));
+        return new FileJob { OriginalPath = path, CurrentPath = path, ContentPath = path };
+    }
+
+    private static ImageConvertNode Convert(ILogger<ImageConvertNode> logger)
+    {
+        var node = new ImageConvertNode(logger);
+        node.Configure(PipelineBuilder.Node("ImageConvert", new { format = "png" }).Config);
+        return node;
+    }
+
+    private sealed class LineLogger(Action<string>? onLine = null) : ILogger<ImageConvertNode>
     {
         private readonly Lock _gate = new();
         private readonly List<string> _lines = [];
@@ -92,10 +163,13 @@ public class ImageLibraryTests
         // The library calls from threads of its own.
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
+            string line = $"{logLevel} {formatter(state, exception)}";
             lock (_gate)
             {
-                _lines.Add($"{logLevel} {formatter(state, exception)}");
+                _lines.Add(line);
             }
+
+            onLine?.Invoke(line);
         }
     }
 }

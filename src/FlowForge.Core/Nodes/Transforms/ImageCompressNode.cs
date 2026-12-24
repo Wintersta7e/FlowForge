@@ -4,27 +4,19 @@ using FlowForge.Core.Imaging;
 using FlowForge.Core.Models;
 using FlowForge.Core.Nodes.Base;
 using Microsoft.Extensions.Logging;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats;
-using SixLabors.ImageSharp.Formats.Jpeg;
-using SixLabors.ImageSharp.Formats.Png;
-using SixLabors.ImageSharp.Formats.Webp;
 
 namespace FlowForge.Core.Nodes.Transforms;
 
 public class ImageCompressNode : ITransformNode
 {
-    private static readonly DecoderOptions SafeDecoderOptions = new()
-    {
-        MaxFrames = 1
-    };
-
     private readonly ILogger<ImageCompressNode> _logger;
+    private readonly PictureStep _step;
 
     public ImageCompressNode(ILogger<ImageCompressNode> logger)
     {
         ArgumentNullException.ThrowIfNull(logger);
         _logger = logger;
+        _step = new PictureStep(TypeKey, logger);
     }
 
     public string TypeKey => "ImageCompress";
@@ -85,52 +77,15 @@ public class ImageCompressNode : ITransformNode
             return new[] { job };
         }
 
-        if (await BigTiffGuard.RejectIfBigTiffAsync(job, TypeKey, _logger, ct).ConfigureAwait(false)
-            || await TiledFaxGuard.RejectIfTiledFaxAsync(job, TypeKey, _logger, ct).ConfigureAwait(false))
-        {
-            return new[] { job };
-        }
-
         // Not null: an unresolved format failed the job above.
-        ImageFormat targetFormat = target!.Value;
-        IImageEncoder encoder = GetEncoder(targetFormat);
-        string staged = context.NewStagingPath(ImageFormats.ExtensionOf(targetFormat));
-        bool referenced = false;
-        try
+        var output = new ImageOutput(target!.Value) { Quality = _quality, PngLevel = QualityToPngLevel(_quality) };
+        if (await _step.RewriteAsync(job, context, output, ct).ConfigureAwait(false) is { } length)
         {
-            using Image image = await Image.LoadAsync(SafeDecoderOptions, job.ContentPath, ct).ConfigureAwait(false);
-            await image.SaveAsync(staged, encoder, ct).ConfigureAwait(false);
-
-            var stagedInfo = new FileInfo(staged);
-            if (!stagedInfo.Exists || stagedInfo.Length == 0)
-            {
-                _logger.LogWarning("ImageCompress: staged file {StagedPath} is missing or empty after save", staged);
-                job.Status = FileJobStatus.Failed;
-                job.ErrorMessage = "ImageCompress: compressed output is missing or empty. Original preserved.";
-                return new[] { job };
-            }
-
-            context.SetContent(job, staged);
-            referenced = true;
             NameByFormat(job);
+            job.NodeLog.Add($"ImageCompress: compressed to quality={_quality} ({length} bytes)");
+        }
 
-            job.NodeLog.Add($"ImageCompress: compressed to quality={_quality} ({stagedInfo.Length} bytes)");
-            return new[] { job };
-        }
-        finally
-        {
-            if (!referenced)
-            {
-                try
-                {
-                    File.Delete(staged);
-                }
-                catch (IOException ex)
-                {
-                    _logger.LogWarning(ex, "ImageCompress: failed to clean up staged file {StagedPath}", staged);
-                }
-            }
-        }
+        return new[] { job };
     }
 
     /// <summary>
@@ -147,27 +102,13 @@ public class ImageCompressNode : ITransformNode
         }
     }
 
-    private IImageEncoder GetEncoder(ImageFormat format)
+    // A high quality asks for speed: a PNG loses nothing at any level, it is only packed less hard.
+    private static int QualityToPngLevel(int quality) => quality switch
     {
-        return format switch
-        {
-            ImageFormat.Jpeg => new JpegEncoder { Quality = _quality },
-            ImageFormat.Png => new PngEncoder { CompressionLevel = QualityToPngCompression(_quality) },
-            ImageFormat.WebP => new WebpEncoder { Quality = _quality },
-            _ => throw new InvalidOperationException($"No encoder for format '{format}'")
-        };
-    }
-
-    private static PngCompressionLevel QualityToPngCompression(int quality)
-    {
-        // Map 1-100 quality to PNG compression levels (inverted: high quality = low compression)
-        return quality switch
-        {
-            >= 90 => PngCompressionLevel.Level1,
-            >= 70 => PngCompressionLevel.Level3,
-            >= 50 => PngCompressionLevel.Level5,
-            >= 30 => PngCompressionLevel.Level7,
-            _ => PngCompressionLevel.Level9
-        };
-    }
+        >= 90 => 1,
+        >= 70 => 3,
+        >= 50 => 5,
+        >= 30 => 7,
+        _ => 9,
+    };
 }

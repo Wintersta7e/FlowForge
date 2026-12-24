@@ -60,11 +60,12 @@ internal static class PreDecodeChecks
         return true;
     }
 
-    private static void Fail(FileJob job, string typeKey, string detail, ILogger logger)
+    /// <summary>Fails the job with what the user reads and one line in the log.</summary>
+    internal static void Fail(FileJob job, string typeKey, string detail, ILogger logger)
     {
         job.Status = FileJobStatus.Failed;
         job.ErrorMessage = $"{typeKey}: {detail}";
         job.NodeLog.Add(job.ErrorMessage);
-        logger.LogWarning("{NodeType} refused {File} before decoding: {Reason}", typeKey, job.OriginalPath, job.ErrorMessage);
+        logger.LogWarning("{NodeType} refused {File}: {Reason}", typeKey, job.OriginalPath, job.ErrorMessage);
     }
 }
