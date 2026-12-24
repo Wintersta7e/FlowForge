@@ -309,6 +309,9 @@ public partial class EditorViewModel : ViewModelBase
 
     private int LoadNodesAndConnections(PipelineGraph graph, NodeRegistry registry)
     {
+        // Made before anything is taken away: a step this version does not know throws, and the open pipeline stays.
+        var loaded = graph.Nodes.Select(nodeDef => new PipelineNodeViewModel(nodeDef, registry)).ToList();
+
         UnsubscribeAllNodes();
         Nodes.Clear();
         Connections.Clear();
@@ -318,12 +321,10 @@ public partial class EditorViewModel : ViewModelBase
 
         int droppedConnections = 0;
 
-        // Create node VMs
         Dictionary<Guid, PipelineNodeViewModel> nodeMap = new();
-        foreach (NodeDefinition nodeDef in graph.Nodes)
+        foreach (PipelineNodeViewModel nodeVm in loaded)
         {
-            PipelineNodeViewModel nodeVm = new(nodeDef, registry);
-            nodeMap[nodeDef.Id] = nodeVm;
+            nodeMap[nodeVm.Id] = nodeVm;
             Nodes.Add(nodeVm);
         }
 

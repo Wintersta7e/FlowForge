@@ -25,6 +25,15 @@
         <Style Selector="Border.startScreen">
             <Setter Property="Width" Value="240" />
         </Style>
+        <Style Selector="ScrollViewer.notices">
+            <Setter Property="MaxHeight" Value="160" />
+        </Style>
+        <!-- In a low window the page or the canvas below needs the height more. -->
+        <ContainerQuery Name="window" Query="max-height:700">
+            <Style Selector="ScrollViewer.notices">
+                <Setter Property="MaxHeight" Value="76" />
+            </Style>
+        </ContainerQuery>
     </Window.Styles>
 
     <Window.KeyBindings>
@@ -39,8 +48,10 @@
         <KeyBinding Gesture="Escape" Command="{Binding CancelCommand}" />
     </Window.KeyBindings>
 
-    <Grid>
+    <Grid Container.Name="window"
+          Container.Sizing="Height">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
@@ -51,8 +62,54 @@
         <views:ToolbarView Grid.Row="0"
                            DataContext="{Binding}" />
 
-        <!-- Main content area (row 1) -->
-        <DockPanel Grid.Row="1"
+        <!-- What changed since an older version saved the open file (row 1), above the canvas and the page alike -->
+        <Border Grid.Row="1"
+                AutomationProperties.AutomationId="LoadNotices"
+                IsVisible="{Binding IsNoticePanelOpen}"
+                Background="{DynamicResource MwPanel}"
+                BorderBrush="{DynamicResource MwIronDark}"
+                BorderThickness="0,0,0,1"
+                Padding="24,10">
+            <Grid ColumnDefinitions="*,Auto"
+                  ColumnSpacing="24"
+                  RowDefinitions="Auto,Auto"
+                  RowSpacing="6">
+                <TextBlock Text="This file was saved by an older FlowForge. These steps now work differently:"
+                           FontSize="14"
+                           FontWeight="SemiBold"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource MwBone}" />
+                <ScrollViewer Grid.Row="1"
+                              Classes="notices"
+                              HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding LoadNotices}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:LoadNoticeViewModel">
+                                <TextBlock FontSize="13"
+                                           LineHeight="18"
+                                           TextWrapping="Wrap"
+                                           Margin="0,0,16,4"
+                                           Foreground="{DynamicResource MwAsh}">
+                                    <Run Foreground="{DynamicResource MwBone}" Text="{Binding Steps, Mode=OneWay}" /><Run Text="{Binding Text, Mode=OneWay}" />
+                                </TextBlock>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+                <Button Grid.Column="1"
+                        Grid.RowSpan="2"
+                        Classes="ghost"
+                        AutomationProperties.AutomationId="DismissNotices"
+                        Command="{Binding DismissNoticesCommand}"
+                        Content="Got it"
+                        VerticalAlignment="Top"
+                        Padding="16,6" />
+            </Grid>
+        </Border>
+
+        <!-- Main content area (row 2) -->
+        <DockPanel Grid.Row="2"
                    IsVisible="{Binding !IsPageOpen}">
             <!-- Operations library (left) -->
             <views:NodeLibraryView DockPanel.Dock="Left"
@@ -87,19 +144,19 @@
         </DockPanel>
 
         <!-- The pipeline's page, in place of the library, the canvas and the inspector -->
-        <views:JobPageView Grid.Row="1"
+        <views:JobPageView Grid.Row="2"
                            IsVisible="{Binding IsPageOpen}"
                            DataContext="{Binding}" />
 
-        <!-- GridSplitter (row 2) -->
-        <GridSplitter Grid.Row="2"
+        <!-- GridSplitter (row 3) -->
+        <GridSplitter Grid.Row="3"
                       Height="6"
                       HorizontalAlignment="Stretch"
                       Background="{DynamicResource MwIronDark}"
                       ResizeDirection="Rows" />
 
-        <!-- Output panel (row 3) -->
-        <views:ExecutionLogView Grid.Row="3"
+        <!-- Output panel (row 4) -->
+        <views:ExecutionLogView Grid.Row="4"
                                 MinHeight="28"
                                 MaxHeight="400"
                                 DataContext="{Binding ExecutionLog}" />
