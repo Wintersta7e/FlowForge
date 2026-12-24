@@ -43,6 +43,9 @@ public class PipelineRunner
     /// <summary>Waits until the names in a folder are on disk. A test puts its own in place to see when that happens.</summary>
     internal Action<string> SyncFolder { get; init; } = FolderSync.ToDisk;
 
+    /// <summary>Tells what the disk calls a folder. A test puts its own in place.</summary>
+    internal Func<string, FolderIdentity?> IdentifyFolder { get; init; } = FolderIdentity.Of;
+
     /// <summary>The free bytes on the drive that holds a path, or null when nothing tells.</summary>
     internal Func<string, long?> FreeSpace { get; init; } = StagingSpace.Free;
 
@@ -65,7 +68,7 @@ public class PipelineRunner
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         var stopwatch = Stopwatch.StartNew();
         var result = new ExecutionResult { IsDryRun = dryRun };
-        using RunContext context = new(dryRun, _stagingRoot, OpenForComparing, _logger) { SyncFolder = SyncFolder };
+        using RunContext context = new(dryRun, _stagingRoot, OpenForComparing, _logger, new FolderMap(IdentifyFolder)) { SyncFolder = SyncFolder };
         bool succeeded = false;
 
         try
@@ -91,7 +94,7 @@ public class PipelineRunner
             }
 
             context.OriginalsMayGo = outputs.Values.Any(o => o.MovesOriginals);
-            context.Destinations.ReplacedFolders = [.. outputs.Values.Select(o => o.ReplacesFilesIn).OfType<string>().Select(PathGuard.TryResolvePath).OfType<string>()];
+            context.Destinations.ReplacedFolders = [.. outputs.Values.Select(o => o.ReplacesFilesIn).OfType<string>().Where(folder => context.Destinations.Folders.TryResolve(folder) is not null)];
             IReadOnlyList<Connection> connections = validation.Connections;
             var router = new JobRouter(connections, context);
 
@@ -106,7 +109,7 @@ public class PipelineRunner
                 connections,
                 transforms.Where(t => StagingSpace.IsImageStep(t.Node)).Select(t => t.Id).ToHashSet(),
                 outputs.Keys.ToHashSet());
-            result.TotalFiles = await DiscoverJobsAsync(sources, leadsToMove, router, context, space, progress, ct).ConfigureAwait(false);
+            result.TotalFiles = await DiscoverJobsAsync(sources, [.. outputs.Values.Select(o => o.SavesIn).OfType<string>()], leadsToMove, router, context, space, progress, ct).ConfigureAwait(false);
 
             progress?.Report(new PhaseChanged(ExecutionPhase.Processing));
             WarnWhenRoomIsShort(space, progress);
@@ -165,8 +168,9 @@ public class PipelineRunner
         return (sources, transforms, outputs);
     }
 
-    private static async Task<int> DiscoverJobsAsync(
+    private async Task<int> DiscoverJobsAsync(
         List<(Guid Id, ISourceNode Node)> sources,
+        IReadOnlyList<string> outputFolders,
         HashSet<Guid> leadsToMove,
         JobRouter router,
         RunContext context,
@@ -176,12 +180,20 @@ public class PipelineRunner
     {
         int discovered = 0;
         int lastReportedCount = 0;
+        int leftOut = 0;
 
         foreach ((Guid id, ISourceNode source) in sources)
         {
+            List<string> resultFolders = ResultFoldersBelow(source.ReadsTreeOf, outputFolders, context.Destinations.Folders);
             await foreach (FileJob job in source.ProduceAsync(ct).ConfigureAwait(false))
             {
                 ct.ThrowIfCancellationRequested();
+                if (resultFolders.Exists(folder => IsResult(job.OriginalPath, folder, context.Destinations.Folders)))
+                {
+                    leftOut++;
+                    continue;
+                }
+
                 job.OriginalNumber = discovered++;
                 job.ContentPath = job.OriginalPath;
                 long? size = context.Lineages.AddOriginal(job, moveAhead: leadsToMove.Contains(id));
@@ -201,8 +213,38 @@ public class PipelineRunner
             progress?.Report(new FilesDiscovered(discovered));
         }
 
+        if (leftOut > 0)
+        {
+            var note = new FilesLeftOut(leftOut);
+            progress?.Report(note);
+            _logger.LogInformation("{Message}", note.Message);
+        }
+
         return discovered;
     }
+
+    /// <summary>
+    /// The output folders that lie below a folder read with all its subfolders. What is in them came out of this pipeline
+    /// or was there for other reasons, and is no input either way.
+    /// </summary>
+    private static List<string> ResultFoldersBelow(string? readFolder, IReadOnlyList<string> outputFolders, FolderMap folders)
+    {
+        if (readFolder is null)
+        {
+            return [];
+        }
+
+        // A folder whose links cannot be followed refuses its deliveries itself, and no file is read through a link.
+        return [.. outputFolders.Where(folder => Directory.Exists(folder) && folders.TryResolve(folder) is not null
+            && folders.TryResolve(readFolder) is not null && FolderPatternCheck.IsBelow(folder, readFolder, folders))];
+    }
+
+    /// <summary>
+    /// Whether the file is in <paramref name="resultFolder"/>. The file itself must be there too, not only its folder: on a
+    /// drive that passes for another one it is an original, and leaving it out would go unnoticed.
+    /// </summary>
+    private static bool IsResult(string path, string resultFolder, FolderMap folders) =>
+        folders.PathWithin(path, resultFolder) is { } there && PathGuard.IsSameFile(path, there);
 
     /// <summary>
     /// Says so when the staging drive has less room than the files that may be staged take. It never refuses the run and

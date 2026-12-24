@@ -21,6 +21,15 @@ public interface IOutputNode
     /// </summary>
     string? ReplacesFilesIn { get; }
 
+    /// <summary>The folder this output, as configured, saves in or below, or null when it saves nowhere.</summary>
+    string? SavesIn => null;
+
+    /// <summary>
+    /// The folder a file directly in <paramref name="inputFolder"/> is saved in when no step gives it another name, or null
+    /// when this output saves nowhere.
+    /// </summary>
+    string? FolderFor(string inputFolder) => SavesIn;
+
     void Configure(IDictionary<string, JsonElement> config);
 
     /// <summary>

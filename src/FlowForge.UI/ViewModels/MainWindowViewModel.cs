@@ -781,6 +781,7 @@ public partial class MainWindowViewModel : ViewModelBase
     // the question it is about, or its station when the page is closed or asks for nothing of the kind.
     private bool RefuseUnreadySettings()
     {
+        Editor.CheckFolders();
         IReadOnlyList<GraphIssue> refusals = Editor.SettingRefusals();
         IReadOnlyList<string> unread = IsPageOpen ? JobPage.UnreadAnswers() : [];
         if (refusals.Count + unread.Count == 0)

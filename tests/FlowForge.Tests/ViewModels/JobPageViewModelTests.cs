@@ -4,6 +4,7 @@ using FlowForge.Core.Execution;
 using FlowForge.Core.Pipeline;
 using FlowForge.Tests.Helpers;
 using FlowForge.Tests.Visual;
+using FlowForge.UI.UndoRedo.Commands;
 using FlowForge.UI.ViewModels;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -261,6 +262,62 @@ public sealed class JobPageViewModelTests
         after.Should().HaveCount(3);
         after.Should().OnlyContain(issue => before.Any(old => ReferenceEquals(old, issue)), "a kept finding is the same object, a new check makes a new one");
         NodeConfigCheck.Check(editor.BuildGraph(), registry).Should().Equal(after);
+    }
+
+    /// <summary>
+    /// Reading a network folder that does not answer holds up the window, so page and canvas read folders only when a run
+    /// is started, and while the refusal that came of it is on show.
+    /// </summary>
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Edits_ask_the_disk_only_while_a_refusal_of_the_folders_is_on_show(bool onPage)
+    {
+        using MainWindowFixture fixture = await OpenAsync("photo-import-by-date");
+        MainWindowViewModel vm = fixture.ViewModel;
+        int asked = 0;
+        vm.Editor.FolderCheck = (graph, registry) =>
+        {
+            asked++;
+            return FolderPatternCheck.Check(graph, registry);
+        };
+        string folder = Directory.CreateDirectory(Path.Combine(fixture.Temp.Path, "in")).FullName;
+        PipelineNodeViewModel input = vm.Editor.Nodes.Single(n => n.TypeKey is "FolderInput");
+        PipelineNodeViewModel output = vm.Editor.Nodes.Single(n => n.TypeKey is "FolderOutput");
+        Set(input, "path", folder);
+        Set(input, "recursive", true);
+        Set(output, "path", folder);
+        Set(vm.Editor.Nodes.First(n => n.TypeKey is "RenamePattern"), "pattern", "new/{name}{ext}");
+        if (!onPage)
+        {
+            vm.EditStepsCommand.Execute(null);
+        }
+
+        vm.IsPageOpen.Should().Be(onPage);
+        asked.Should().Be(0, "no run was started");
+        output.ValidationMessage.Should().BeNull();
+
+        await vm.RunCommand.ExecuteAsync(null);
+        asked.Should().Be(1);
+        fixture.RunnersAskedFor.Should().Be(0);
+        output.ValidationMessage.Should().StartWith("The results go into the input folder");
+        (vm.JobPage.FirstProblem is not null).Should().Be(onPage);
+
+        Set(input, "filter", "*.txt");
+        asked.Should().Be(2, "the refusal is on show");
+        output.ValidationMessage.Should().NotBeNull();
+
+        Set(output, "path", Path.Combine(fixture.Temp.Path, "out"));
+        asked.Should().Be(3);
+        output.ValidationMessage.Should().BeNull();
+        vm.JobPage.FirstProblem.Should().BeNull();
+
+        Set(output, "path", folder);
+        asked.Should().Be(3, "the refusal had gone");
+
+        void Set(PipelineNodeViewModel node, string key, object value) =>
+            vm.Editor.UndoRedo.Execute(new ChangeConfigCommand(
+                node.Config, key, node.Config.TryGetValue(key, out JsonElement old) ? old : default, JsonSerializer.SerializeToElement(value), node.Config.ContainsKey(key), key));
     }
 
     private static async Task<MainWindowFixture> OpenAsync(string template)

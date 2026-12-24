@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using FlowForge.Core.Execution;
+using FlowForge.Core.Nodes.Base;
 
 namespace FlowForge.Core.Models;
 
@@ -14,6 +15,13 @@ public class FileJob
 
     /// <summary>Path that never changes — the original source file.</summary>
     public string OriginalPath { get; init; } = string.Empty;
+
+    /// <summary>
+    /// The input folder the file was found in or below, as a full path; empty when its source has none. An output that keeps
+    /// folders keeps those below it.
+    /// </summary>
+    [JsonIgnore]
+    public string SourceRoot { get; init; } = string.Empty;
 
     /// <summary>Current working path — mutated by transform nodes. Setting invalidates cached properties.</summary>
     public string CurrentPath
@@ -101,6 +109,12 @@ public class FileJob
     /// <summary>Cached — recomputed lazily when <see cref="CurrentPath"/> changes.</summary>
     public string DirectoryName => _cachedDirectoryName ??= Path.GetDirectoryName(_currentPath) ?? string.Empty;
 
+    /// <summary>
+    /// The folders the rename steps made: that of <see cref="CurrentPath"/> below that of <see cref="OriginalPath"/>. Empty
+    /// when they made none, null when the new path leads out of the original's folder.
+    /// </summary>
+    internal string? MadeFolders => Path.GetDirectoryName(OriginalPath) is { Length: > 0 } folder ? PathGuard.RelativeWithin(DirectoryName, folder) : string.Empty;
+
     /// <summary>Dry run only: the real run opens the file at this node, may refuse it, and rewrites its content.</summary>
     internal void MarkContentRewrittenAtRun()
     {
@@ -115,6 +129,7 @@ public class FileJob
     internal FileJob CloneForBranch() => new()
     {
         OriginalPath = OriginalPath,
+        SourceRoot = SourceRoot,
         ContentPath = ContentPath,
         CurrentPath = CurrentPath,
         Status = Status,

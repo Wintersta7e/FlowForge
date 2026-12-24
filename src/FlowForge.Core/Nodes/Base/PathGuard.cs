@@ -1,4 +1,5 @@
 using System.IO.Enumeration;
+using FlowForge.Core.Execution;
 
 namespace FlowForge.Core.Nodes.Base;
 
@@ -30,6 +31,21 @@ internal static class PathGuard
         string rootPrefix = NormalizedRootPrefix(resolvedRoot);
         return resolvedCandidate.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase)
             || resolvedCandidate.Equals(resolvedRoot, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// <paramref name="path"/> relative to <paramref name="root"/>: empty when they are one folder, null when the path is
+    /// outside. Compares the text of both, by the letter case rule of the system, and looks at no link.
+    /// </summary>
+    public static string? RelativeWithin(string path, string root)
+    {
+        string relative = Path.GetRelativePath(Path.GetFullPath(root), Path.GetFullPath(path));
+        return relative switch
+        {
+            "." => string.Empty,
+            ".." => null,
+            _ => Path.IsPathRooted(relative) || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? null : relative,
+        };
     }
 
     /// <summary>
@@ -82,7 +98,8 @@ internal static class PathGuard
     }
 
     /// <summary>
-    /// True when both paths name one file: equal once made absolute and resolved through links, or equal
+    /// True when both paths name one file: equal once made absolute and resolved through links, the same name in one
+    /// folder that two paths lead to (<see cref="FolderIdentity"/>), or equal
     /// but for letter case with no differing component present under both spellings. The case check
     /// exists because a case-insensitive folder resolves <c>photo.JPG</c> and <c>photo.jpg</c> to one
     /// file: converting it to <c>.jpg</c> replaces the file itself, and an exact-match delete check would
@@ -95,6 +112,15 @@ internal static class PathGuard
         if (string.Equals(current, candidate, StringComparison.Ordinal))
         {
             return true;
+        }
+
+        if (IsOneFolderTwice(current, candidate))
+        {
+            candidate = Path.Combine(Path.GetDirectoryName(current)!, Path.GetFileName(candidate));
+            if (string.Equals(current, candidate, StringComparison.Ordinal))
+            {
+                return true;
+            }
         }
 
         if (!string.Equals(current, candidate, StringComparison.OrdinalIgnoreCase)
@@ -121,6 +147,19 @@ internal static class PathGuard
 
         return true;
     }
+
+    /// <summary>
+    /// Whether two paths that may name one file reach it through one folder under two paths. The file must also look the
+    /// same from both sides: a disk may give two folders one identity by mistake.
+    /// </summary>
+    private static bool IsOneFolderTwice(string path, string other) =>
+        string.Equals(Path.GetFileName(path), Path.GetFileName(other), StringComparison.OrdinalIgnoreCase)
+        && !string.Equals(path, other, StringComparison.OrdinalIgnoreCase)
+        && Path.GetDirectoryName(path) is { } folder
+        && Path.GetDirectoryName(other) is { } otherFolder
+        && FolderIdentity.Of(folder) is { } identity
+        && identity == FolderIdentity.Of(otherFolder)
+        && (File.Exists(path), File.GetLastWriteTimeUtc(path)) == (File.Exists(other), File.GetLastWriteTimeUtc(other));
 
     /// <summary>
     /// <see cref="IsSameFile"/>, except that a path whose links cannot be resolved counts as the same file:

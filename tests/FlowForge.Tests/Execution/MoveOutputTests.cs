@@ -315,8 +315,11 @@ public class MoveOutputTests
         (await File.ReadAllTextAsync(Path.Combine(data, "002.txt.bak"))).Should().Be("TWO", listing);
     }
 
-    [Fact]
-    public async Task Second_run_into_a_subfolder_of_a_recursive_source_keeps_both()
+    /// <summary>What lies in the output folder is a result, not an original: only Overwrite Existing replaces it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Second_run_into_a_subfolder_of_a_recursive_source_reads_no_result_again(bool overwrite)
     {
         using var dir = new TempDirectory();
         string input = Path.Combine(dir.Path, "in");
@@ -326,18 +329,17 @@ public class MoveOutputTests
         await File.WriteAllTextAsync(Path.Combine(output, "a.txt"), "OLD");
         PipelineGraph graph = PipelineBuilder.New()
             .AddSource("FolderInput", new { path = input, recursive = true })
-            .AddOutput("FolderOutput", new { path = output, mode = "move", overwrite = true })
+            .AddOutput("FolderOutput", new { path = output, mode = "move", overwrite })
             .Build();
 
-        // One delivery at a time: the file already in the output is read only after the new one replaced it.
         ExecutionResult result = await CreateRunner(dir, maxConcurrency: 1).RunAsync(graph);
 
         string listing = await ContentsAsync(result, input, output);
         _output.WriteLine($"[recursive-move] {listing}");
-        result.Succeeded.Should().Be(2, listing);
-        File.Exists(Path.Combine(input, "a.txt")).Should().BeFalse(listing);
+        result.Should().BeEquivalentTo(new { TotalFiles = 1, Succeeded = overwrite ? 1 : 0, Failed = overwrite ? 0 : 1 }, listing);
+        File.Exists(Path.Combine(input, "a.txt")).Should().Be(!overwrite, listing);
         string[] delivered = await Task.WhenAll(Directory.GetFiles(output).Select(f => File.ReadAllTextAsync(f)));
-        delivered.Should().BeEquivalentTo(["NEW", "OLD"], listing);
+        delivered.Should().BeEquivalentTo([overwrite ? "NEW" : "OLD"], listing);
     }
 
     [Fact]

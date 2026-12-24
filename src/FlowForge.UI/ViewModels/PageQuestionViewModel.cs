@@ -108,6 +108,11 @@ public sealed partial class PageQuestionViewModel : ViewModelBase
             return null;
         }
 
+        if (refusal.Kind == GraphIssueKind.ResultsReadAgain)
+        {
+            return refusal.Message;
+        }
+
         PageTarget refused = _question.Targets.First(target => target.Node == refusal.NodeId);
         return PageRefusal.For(refusal.TypeKey ?? string.Empty, FieldOf(refused), ShownText(refused));
     }
@@ -119,6 +124,11 @@ public sealed partial class PageQuestionViewModel : ViewModelBase
         if (targets.Count == 0)
         {
             return false;
+        }
+
+        if (refusal.Kind == GraphIssueKind.ResultsReadAgain)
+        {
+            return targets.Exists(target => string.Equals(target.Key, "path", StringComparison.Ordinal));
         }
 
         // A node names the setting it refuses, or quotes the part of it that it could not read.

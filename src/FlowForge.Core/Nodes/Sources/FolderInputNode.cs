@@ -28,6 +28,8 @@ public class FolderInputNode : ISourceNode
 
     public string TypeKey => "FolderInput";
 
+    public string? ReadsTreeOf => _recursive ? _path : null;
+
     public static IReadOnlyList<ConfigField> ConfigSchema { get; } = new[]
     {
         new ConfigField("path", ConfigFieldType.FolderPath, Label: "Source Folder", Required: true, Description: "Root folder to scan for files"),
@@ -117,6 +119,7 @@ public class FolderInputNode : ISourceNode
             yield return new FileJob
             {
                 OriginalPath = filePath,
+                SourceRoot = resolvedRoot,
                 CurrentPath = filePath
             };
         }

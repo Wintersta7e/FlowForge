@@ -14,6 +14,10 @@ namespace FlowForge.Core.Nodes.Base;
 public interface ITransformNode
 {
     string TypeKey { get; }
+
+    /// <summary>True when the names this step, as configured, gives can put files into folders.</summary>
+    bool MakesFolders => false;
+
     void Configure(IDictionary<string, JsonElement> config);
     Task<IEnumerable<FileJob>> TransformAsync(FileJob job, RunContext context, CancellationToken ct = default);
 }

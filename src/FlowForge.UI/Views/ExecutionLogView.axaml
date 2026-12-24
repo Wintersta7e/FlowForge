@@ -408,7 +408,7 @@
             </Grid>
         </Border>
 
-        <!-- Said during and after a run whose working copies may not fit on their drive -->
+        <!-- Said during and after a run that left files out, or whose working copies may not fit on their drive -->
         <TextBlock DockPanel.Dock="Top"
                    Text="{Binding RoomWarning}"
                    AutomationProperties.AutomationId="RoomWarning"

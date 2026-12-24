@@ -243,17 +243,13 @@ public class RenameRegexNodeTests
     }
 
     [Fact]
-    public async Task Filename_scope_rejects_path_separator_in_replacement()
+    public void Filename_scope_rejects_path_separator_in_replacement()
     {
         var node = new RenameRegexNode(NullLogger<RenameRegexNode>.Instance);
-        node.Configure(MakeConfig(new { pattern = "file", replacement = "sub/file", scope = "filename" }));
 
-        FileJob job = MakeJob(Path.Combine(Path.GetTempPath(), "file.txt"));
-        IEnumerable<FileJob> result = await node.TransformAsync(job, TestRunContext.Dry());
+        Action act = () => node.Configure(MakeConfig(new { pattern = "file", replacement = "sub/file", scope = "filename" }));
 
-        result.Should().ContainSingle();
-        job.Status.Should().Be(FileJobStatus.Failed);
-        job.ErrorMessage.Should().Contain("path-like filename");
+        act.Should().Throw<NodeConfigurationException>().WithMessage("*Set Scope to fullpath to make folders.");
     }
 
     [Fact]

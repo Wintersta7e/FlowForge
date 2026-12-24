@@ -76,6 +76,14 @@ internal static class CompatTable
         + "written as text was ignored, and one above 65535 came out as a different number in JPG files. Write a number in that "
         + "range; 0 keeps what each picture has.";
 
+    private const string FoldersInNamesMessage = "\"/\" now makes folders. Older versions left the folders out.";
+
+    private const string KeptFoldersMessage =
+        "\"Preserve Folder Structure\" now works without a base folder, so files go into their folders.";
+
+    private const string ResultsLeftOutMessage =
+        "Files in an output folder that lies inside the input folder are no longer read as input. Older versions read their own results again.";
+
     private const string RoutingMessage =
         "Files now go only where a pipe leads. Before, every file went through every step and into every output. A step that is not on "
         + "a way from an input to an output, or a pipe between steps that do not fit, now stops the pipeline before it runs.";
@@ -123,6 +131,10 @@ internal static class CompatTable
         new("compress-format-invalid", "1.0", "ImageCompress", null, IsCompressFormatThatFailed, CompressFormatMessage),
         new("convert-format-unsupported", "1.0", "ImageConvert", null, config => HasValue(config, "format", "bmp"), ConvertBmpMessage),
         new("filter-reads-sizes-and-dates", "1.0", "Filter", null, FilterNode.ReadsDifferentlyThanText, FilterReadsMessage),
+        new("pattern-makes-folders", "1.0", "RenamePattern", null, config => SettingValue.Of(config, "pattern") is { } pattern && RenamePatternNode.HasFolders(pattern), FoldersInNamesMessage),
+        new("pattern-makes-folders", "1.0", "RenameRegex", null, RenameRegexNode.HasTypedFolders, FoldersInNamesMessage),
+        new("structure-kept-without-base", "1.0", "FolderOutput", null, KeepsFoldersWithoutBase, KeptFoldersMessage),
+        new("results-left-out", "1.0", null, ReadsAnOutputFolder, null, ResultsLeftOutMessage),
         new("graph-runs-along-connections", "1.0", null, RunsDifferentlyAlongConnections, null, RoutingMessage),
     ];
 
@@ -265,6 +277,23 @@ internal static class CompatTable
             _ => false,
         });
     }
+
+    private static bool KeepsFoldersWithoutBase(IDictionary<string, JsonElement> config) =>
+        config.TryGetValue("preserveStructure", out JsonElement keeps) && keeps.ValueKind == JsonValueKind.True && !HasText(config, "sourceBasePath");
+
+    /// <summary>Goes by the text of the paths: opening a file asks no disk, which may be one that is not connected.</summary>
+    private static bool ReadsAnOutputFolder(PipelineGraph graph)
+    {
+        string[] outputs = [.. FoldersOf(graph, "FolderOutput", _ => true)];
+        return FoldersOf(graph, "FolderInput", config => config.TryGetValue("recursive", out JsonElement recursive) && recursive.ValueKind == JsonValueKind.True)
+            .Any(input => Array.Exists(outputs, output => PathGuard.RelativeWithin(output, input) is { Length: > 0 }));
+    }
+
+    private static IEnumerable<string> FoldersOf(PipelineGraph graph, string typeKey, Func<IDictionary<string, JsonElement>, bool> counts) => graph.Nodes
+        .Where(n => string.Equals(n.TypeKey, typeKey, StringComparison.Ordinal) && counts(n.Config))
+        .Select(n => SettingValue.Of(n.Config, "path"))
+        .OfType<string>()
+        .Where(path => !string.IsNullOrWhiteSpace(path) && !path.Contains('\0', StringComparison.Ordinal));
 
     private static bool HasNumber(IDictionary<string, JsonElement> config, string key) =>
         config.TryGetValue(key, out JsonElement element) && element.ValueKind == JsonValueKind.Number;

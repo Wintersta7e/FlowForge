@@ -181,7 +181,7 @@ internal sealed class InputReplacements
         _replaced.Remove(delivery.Job);
         _deliveries[_place[delivery.Job]] = delivery with { Claim = claim };
         delivery.Job.PreviewClaim = claim.Kind;
-        if (delivery.Job.KeepsOriginal == KeepReason.None)
+        if (delivery.Job.KeepsOriginal is KeepReason.None or KeepReason.Claimed)
         {
             delivery.Job.KeepsOriginal = KeepReason.NotReplaced;
         }

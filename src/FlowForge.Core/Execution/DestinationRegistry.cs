@@ -17,18 +17,22 @@ public sealed class DestinationRegistry
     private readonly HashSet<string> _claimed = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Every path a claim returned, resolved through links once, keyed ignoring case, so two outputs that reach one
+    /// Every path a claim returned, in its one form (<see cref="Folders"/>), keyed ignoring case, so two outputs that reach one
     /// folder by different paths see each other's claims. Each key keeps every spelling claimed, since on a
     /// case-sensitive disk two spellings are two files. A moved original found here is never deleted; every claim is
     /// made before the first delivery, so the set is complete before any original can be.
     /// </summary>
     private readonly Dictionary<string, List<(string Target, ClaimKind Kind)>> _claimedTargets = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Resolved: the folders below an output folder that the claimed files go to. No file may take their names.</summary>
+    /// <summary>Resolved: the folders the claimed files go to, but for output folders that are there. No file may take their names.</summary>
     private readonly HashSet<string> _claimedFolders = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Dry run only: folders where a job with an unresolved preview claims a destination.</summary>
+    /// <summary>
+    /// Dry run only: folders where a job with an unresolved preview claims a destination. With one whose folder is part of
+    /// its new name, <see cref="_unresolvedTrees"/> has the output folder: the real run may take it anywhere below.
+    /// </summary>
     private readonly HashSet<string> _unresolvedFolders = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _unresolvedTrees = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Dry run only, resolved: names the real run may or may not claim, depending on what a comparison finds there or on
@@ -62,6 +66,9 @@ public sealed class DestinationRegistry
         _open = openForComparing ?? FileComparison.OpenForReading;
     }
 
+    /// <summary>The one form of every path the run compares with another.</summary>
+    internal FolderMap Folders { get; init; } = new();
+
     /// <summary>What is known of a file that exists where a job would go.</summary>
     private enum Existing
     {
@@ -87,7 +94,7 @@ public sealed class DestinationRegistry
         Undecided,
     }
 
-    /// <summary>Dry run only, resolved: the folders whose existing files the run's outputs may replace.</summary>
+    /// <summary>Dry run only: the folders whose existing files the run's outputs may replace.</summary>
     internal IReadOnlyList<string> ReplacedFolders { get; set; } = [];
 
     /// <summary>
@@ -113,14 +120,14 @@ public sealed class DestinationRegistry
         ArgumentNullException.ThrowIfNull(destinationPath);
 
         // A job the real run may refuse before it gets here leaves the name to others.
-        bool mayNotArrive = _dryRun && MarkUnresolvedFolder(job, destinationPath);
+        bool mayNotArrive = _dryRun && MarkUnresolvedFolder(job, outputRoot, destinationPath);
         while (true)
         {
             ct.ThrowIfCancellationRequested();
 
             // Checked before anything is created: a folder created under a linked folder lands outside the output.
             RefuseUnusableFolders(outputRoot, destinationPath);
-            string[] folders = FoldersBelow(outputRoot, destinationPath);
+            string[] folders = FoldersFor(outputRoot, destinationPath);
             NameState folderState = StateOfFolders(folders);
 
             Decision decision = await DecideAsync(job, destinationPath, overwrite, backupSuffix, ct).ConfigureAwait(false);
@@ -147,7 +154,7 @@ public sealed class DestinationRegistry
     /// </summary>
     internal KeepReason WhyKept(string original, string? resolvedAtDiscovery)
     {
-        string? resolved = PathGuard.TryResolvePath(original);
+        string? resolved = Folders.TryResolve(original);
         if (resolved is null || !string.Equals(resolved, resolvedAtDiscovery, StringComparison.Ordinal))
         {
             return KeepReason.LeadsElsewhere;
@@ -177,7 +184,7 @@ public sealed class DestinationRegistry
         }
 
         // A job whose name is unknown, or that this dry run lost on the way, may take any name in those folders.
-        return (MayMissJobs || MayBeClaimedAtRun(resolved)) && ReplacedFolders.Any(folder => PathGuard.IsWithinResolvedDirectory(resolved, folder))
+        return (MayMissJobs || MayBeClaimedAtRun(resolved)) && ReplacedFolders.Any(folder => Folders.IsWithin(resolved, folder))
             ? Replacement.Possible
             : Replacement.None;
     }
@@ -190,8 +197,27 @@ public sealed class DestinationRegistry
     {
         lock (_gate)
         {
-            return _undecided.Contains(resolved) || _unresolvedFolders.Contains(Path.GetDirectoryName(resolved) ?? string.Empty);
+            return _undecided.Contains(resolved) || IsUnresolved(Path.GetDirectoryName(resolved) ?? string.Empty);
         }
+    }
+
+    /// <summary>Dry run only: whether a job of unknown name may take one in <paramref name="folder"/>.</summary>
+    private bool IsUnresolved(string folder)
+    {
+        if (_unresolvedFolders.Contains(folder))
+        {
+            return true;
+        }
+
+        for (string? current = folder; _unresolvedTrees.Count > 0 && !string.IsNullOrEmpty(current); current = Path.GetDirectoryName(current))
+        {
+            if (_unresolvedTrees.Contains(current))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>A dangling link counts as present.</summary>
@@ -240,19 +266,27 @@ public sealed class DestinationRegistry
         }
     }
 
-    /// <summary>The folders between the output folder and the destination, resolved.</summary>
-    private static string[] FoldersBelow(string outputRoot, string destinationPath)
+    /// <summary>
+    /// The folders the destination needs, resolved: those between the output folder and it, and of the output folder and
+    /// the folders above it the ones this run has to make.
+    /// </summary>
+    private string[] FoldersFor(string outputRoot, string destinationPath)
     {
         string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(outputRoot));
-        string folders = Path.GetRelativePath(root, Path.GetDirectoryName(Path.GetFullPath(destinationPath)) ?? root);
-        if (string.Equals(folders, ".", StringComparison.Ordinal))
+        var folders = new List<string>();
+        for (string? missing = root; missing is not null && IsAbsent(missing); missing = Path.GetDirectoryName(missing))
         {
-            return [];
+            folders.Add(Folders.Resolve(missing));
         }
 
-        // Nothing below the output folder is a link by now, so only the output folder needs resolving.
-        string current = PathGuard.ResolvePath(root);
-        return [.. folders.Split(Path.DirectorySeparatorChar).Select(component => current = Path.Combine(current, component))];
+        string below = Path.GetRelativePath(root, Path.GetDirectoryName(Path.GetFullPath(destinationPath)) ?? root);
+        if (!string.Equals(below, ".", StringComparison.Ordinal))
+        {
+            string current = root;
+            folders.AddRange(below.Split(Path.DirectorySeparatorChar).Select(component => Folders.Resolve(current = Path.Combine(current, component))));
+        }
+
+        return [.. folders];
     }
 
     /// <summary>
@@ -299,12 +333,8 @@ public sealed class DestinationRegistry
     /// <summary>Where the job's file goes and how, with nothing recorded yet.</summary>
     private async Task<Decision> DecideAsync(FileJob job, string destinationPath, bool overwrite, string? backupSuffix, CancellationToken ct)
     {
-        if (Directory.Exists(destinationPath))
-        {
-            throw new IOException($"'{destinationPath}' is a folder, so no file can be saved under that name.");
-        }
-
-        NameState state = StateOf(destinationPath);
+        // A folder there is one this run makes, or that an earlier one made: the file gets the same number both times.
+        NameState state = Directory.Exists(destinationPath) ? NameState.Claimed : StateOf(destinationPath);
         if (state == NameState.Claimed && IsFound(destinationPath)
             && await CompareAsync(job, destinationPath, ct).ConfigureAwait(false) == Existing.SameBytes)
         {
@@ -314,7 +344,7 @@ public sealed class DestinationRegistry
         if (state != NameState.Free)
         {
             Decision beside = await FindNameBesideAsync(job, destinationPath, ct).ConfigureAwait(false)
-                ?? throw new IOException($"'{destinationPath}' is already delivered in this run, and no free name was found after 10,000 tries.");
+                ?? throw new IOException($"'{destinationPath}' is already taken, and no free name was found after 10,000 tries.");
             if (state == NameState.Claimed)
             {
                 return beside;
@@ -563,7 +593,9 @@ public sealed class DestinationRegistry
         {
             if (!job.ContentRewrittenAtRun)
             {
-                if (string.Equals(PathGuard.ResolvePath(path), PathGuard.ResolvePath(job.ContentPath), StringComparison.Ordinal))
+                // One folder by two paths is no proof on its own: a copied drive may pass for the first one.
+                if (string.Equals(Folders.Resolve(path), Folders.Resolve(job.ContentPath), StringComparison.Ordinal)
+                    && PathGuard.IsSameFile(path, job.ContentPath))
                 {
                     return Existing.SameBytes;
                 }
@@ -604,9 +636,9 @@ public sealed class DestinationRegistry
         string[] paths = claim.BackupPath is null ? [claim.Path] : [claim.Path, claim.BackupPath];
 
         // Resolved before anything is recorded, so a path that cannot be resolved refuses the whole claim.
-        string[] targets = [.. paths.Select(PathGuard.ResolvePath)];
+        string[] targets = [.. paths.Select(Folders.Resolve)];
         bool open = mayNotArrive || decision.DependsOnOthers;
-        string[] undecided = [.. decision.Undecided.Select(PathGuard.ResolvePath), .. open ? targets : []];
+        string[] undecided = [.. decision.Undecided.Select(Folders.Resolve), .. open ? targets : []];
         lock (_gate)
         {
             if (paths.Any(IsClaimed) || targets.Any(t => _claimedTargets.ContainsKey(t) || _claimedFolders.Contains(t))
@@ -641,13 +673,14 @@ public sealed class DestinationRegistry
     /// unresolved too, since what that job takes is unknown. Returns whether the real run may see this job end before
     /// its claim, or claim another name.
     /// </summary>
-    private bool MarkUnresolvedFolder(FileJob job, string destinationPath)
+    private bool MarkUnresolvedFolder(FileJob job, string outputRoot, string destinationPath)
     {
         // A folder that cannot be resolved refuses the claim itself.
-        string? folder = PathGuard.TryResolvePath(Path.GetDirectoryName(Path.GetFullPath(destinationPath)) ?? string.Empty);
+        string? folder = Folders.TryResolve(Path.GetDirectoryName(Path.GetFullPath(destinationPath)) ?? string.Empty);
+        string? tree = job.MadeFolders is { Length: 0 } ? null : Folders.TryResolve(outputRoot);
         lock (_gate)
         {
-            if (MayMissJobs || (folder is not null && _unresolvedFolders.Contains(folder)))
+            if (MayMissJobs || (folder is not null && IsUnresolved(folder)))
             {
                 job.PreviewMarker = PreviewMarker.Unresolved;
             }
@@ -655,6 +688,10 @@ public sealed class DestinationRegistry
             if (job.PreviewMarker == PreviewMarker.Unresolved && folder is not null)
             {
                 _unresolvedFolders.Add(folder);
+                if (tree is not null)
+                {
+                    _unresolvedTrees.Add(tree);
+                }
             }
         }
 
@@ -678,8 +715,10 @@ public sealed class DestinationRegistry
         }
 
         job.PreviewClaim = decision.ReplacesIfFree ?? decision.Claim.Kind;
-        job.KeepsOriginal = PathGuard.MayBeSameFile(job.OriginalPath, decision.Claim.Path) ? KeepReason.Claimed
-            : decision.NeverReplaces ? KeepReason.NotReplaced
+
+        // A job that found its bytes there says so itself, also where it found them in its own original.
+        job.KeepsOriginal = decision.NeverReplaces ? KeepReason.NotReplaced
+            : decision.Claim.Kind != ClaimKind.AlreadyThere && PathGuard.MayBeSameFile(job.OriginalPath, decision.Claim.Path) ? KeepReason.Claimed
             : KeepReason.None;
     }
 
@@ -719,7 +758,7 @@ public sealed class DestinationRegistry
             }
         }
 
-        string target = PathGuard.ResolvePath(path);
+        string target = Folders.Resolve(path);
         lock (_gate)
         {
             return _found.Contains(target);
@@ -738,7 +777,7 @@ public sealed class DestinationRegistry
             }
         }
 
-        string target = PathGuard.ResolvePath(path);
+        string target = Folders.Resolve(path);
         lock (_gate)
         {
             if (_claimedTargets.ContainsKey(target) || _claimedFolders.Contains(target))

@@ -283,6 +283,66 @@ public class PipelineCompatTests
         }
         """;
 
+    private const string PatternWithFolderVersion1 = $$"""
+        {
+          "name": "Pattern with a folder",
+          "version": "1.0",
+          "nodes": [
+            { "id": "{{InputId}}", "typeKey": "FolderInput", "config": { "path": "in" } },
+            { "id": "{{RenameId}}", "typeKey": "RenamePattern", "config": { "pattern": "new/{name}{ext}" } },
+            { "id": "{{OutputId}}", "typeKey": "FolderOutput", "config": { "path": "out" } }
+          ],
+          "connections": [
+            { "fromNode": "{{InputId}}", "toNode": "{{RenameId}}" },
+            { "fromNode": "{{RenameId}}", "toNode": "{{OutputId}}" }
+          ]
+        }
+        """;
+
+    private const string RegexWithFolderVersion1 = $$"""
+        {
+          "name": "Replacement with a folder",
+          "version": "1.0",
+          "nodes": [
+            { "id": "{{InputId}}", "typeKey": "FolderInput", "config": { "path": "in" } },
+            { "id": "{{RenameId}}", "typeKey": "RenameRegex", "config": { "pattern": "x$", "replacement": "new/x", "scope": "fullpath" } },
+            { "id": "{{OutputId}}", "typeKey": "FolderOutput", "config": { "path": "out" } }
+          ],
+          "connections": [
+            { "fromNode": "{{InputId}}", "toNode": "{{RenameId}}" },
+            { "fromNode": "{{RenameId}}", "toNode": "{{OutputId}}" }
+          ]
+        }
+        """;
+
+    private const string StructureWithoutBaseVersion1 = $$"""
+        {
+          "name": "Folders kept without a base folder",
+          "version": "1.0",
+          "nodes": [
+            { "id": "{{InputId}}", "typeKey": "FolderInput", "config": { "path": "in" } },
+            { "id": "{{OutputId}}", "typeKey": "FolderOutput", "config": { "path": "out", "preserveStructure": true } }
+          ],
+          "connections": [
+            { "fromNode": "{{InputId}}", "toNode": "{{OutputId}}" }
+          ]
+        }
+        """;
+
+    private const string OutputBelowInputVersion1 = $$"""
+        {
+          "name": "Output below the input",
+          "version": "1.0",
+          "nodes": [
+            { "id": "{{InputId}}", "typeKey": "FolderInput", "config": { "path": "in", "recursive": true } },
+            { "id": "{{OutputId}}", "typeKey": "FolderOutput", "config": { "path": "in/out" } }
+          ],
+          "connections": [
+            { "fromNode": "{{InputId}}", "toNode": "{{OutputId}}" }
+          ]
+        }
+        """;
+
     private readonly ITestOutputHelper _output;
 
     public PipelineCompatTests(ITestOutputHelper output) => _output = output;
@@ -309,6 +369,10 @@ public class PipelineCompatTests
         ["compress-format-invalid|ImageCompress"] = CompressToTiffVersion1,
         ["convert-format-unsupported|ImageConvert"] = ConvertToBmpVersion1,
         ["filter-reads-sizes-and-dates|Filter"] = FilterBySizeWithUnitVersion1,
+        ["pattern-makes-folders|RenamePattern"] = PatternWithFolderVersion1,
+        ["pattern-makes-folders|RenameRegex"] = RegexWithFolderVersion1,
+        ["structure-kept-without-base|FolderOutput"] = StructureWithoutBaseVersion1,
+        ["results-left-out|graph"] = OutputBelowInputVersion1,
         ["graph-runs-along-connections|graph"] = UnconnectedRenameVersion1,
     };
 
@@ -521,6 +585,37 @@ public class PipelineCompatTests
             .Replace("""{ "width": 640 }""", config, StringComparison.Ordinal);
 
         (await LoadAsync(dir, json)).LoadNotices.Count(n => string.Equals(n.Code, "image-unchanged-kept", StringComparison.Ordinal)).Should().Be(expected ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData("RenamePattern", "{ \"pattern\": \"{date:yyyy/MM}{ext}\" }", true)]
+    [InlineData("RenamePattern", "{ \"pattern\": \"{name}{meta:a/b}{ext}\" }", false)]
+    [InlineData("RenameRegex", "{ \"pattern\": \"x\", \"replacement\": \"a\\\\b\", \"scope\": \"fullpath\" }", true)]
+    [InlineData("RenameRegex", "{ \"pattern\": \"x\", \"replacement\": \"a/b\" }", false)]
+    [InlineData("RenameRegex", "{ \"pattern\": \"x\", \"replacement\": \"$1$1\", \"scope\": \"fullpath\" }", false)]
+    public async Task Version_1_0_rename_yields_the_folder_notice_only_for_a_typed_separator(string typeKey, string config, bool expected)
+    {
+        using var dir = new TempDirectory();
+        string json = RenameVersion1.Replace("RenameAddAffix", typeKey, StringComparison.Ordinal).Replace("{ \"prefix\": \"new_\" }", config, StringComparison.Ordinal);
+
+        PipelineGraph graph = await LoadAsync(dir, json);
+
+        graph.LoadNotices.Any(n => string.Equals(n.Code, "pattern-makes-folders", StringComparison.Ordinal)).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("\"recursive\": true", "in/out", true)]
+    [InlineData("\"recursive\": false", "in/out", false)]
+    [InlineData("\"recursive\": true", "in", false)]
+    [InlineData("\"recursive\": true", "in2/out", false)]
+    public async Task Version_1_0_file_hears_of_results_left_out_only_when_it_read_them(string recursive, string output, bool expected)
+    {
+        using var dir = new TempDirectory();
+        string json = OutputBelowInputVersion1.Replace("\"recursive\": true", recursive, StringComparison.Ordinal).Replace("in/out", output, StringComparison.Ordinal);
+
+        PipelineGraph graph = await LoadAsync(dir, json);
+
+        graph.LoadNotices.Any(n => string.Equals(n.Code, "results-left-out", StringComparison.Ordinal)).Should().Be(expected);
     }
 
     [Fact]

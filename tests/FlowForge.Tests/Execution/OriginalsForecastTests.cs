@@ -499,6 +499,23 @@ public class OriginalsForecastTests
         forecast.Dry.Jobs.OrderBy(j => j.OriginalNumber).ThenBy(j => j.OutputNumber).Last().PreviewClaim.Should().Be(said);
     }
 
+    /// <summary>Same folder, nothing replaced: a picture that needs no change is kept, and nothing is saved under its name.</summary>
+    [Theory]
+    [InlineData(false, "a file with the name of one of its results is already there and is not replaced")]
+    [InlineData(true, "one of its results is already there")]
+    public async Task Kept_original_is_never_said_to_be_saved_over_when_nothing_is_saved(bool plain, string reason)
+    {
+        using var dir = new TempDirectory();
+        NodeDefinition source = await SourceAsync(dir, "in");
+        TestFileFactory.CreateTestPng(Path.Combine(dir.Path, "in", "a.png"));
+        NodeDefinition step = plain ? PipelineBuilder.Node("Sort", new { field = "filename" }) : PipelineBuilder.Node("ImageConvert", new { format = "png" });
+
+        OriginalsForecast forecast = await SayAsync(dir, Chain(source, step, Output(dir, "in", "move")), ("a.png", Keep));
+
+        forecast.Dry.Jobs.Should().ContainSingle().Which.NodeLog.Should().Contain(l => l.StartsWith("Move: ", StringComparison.Ordinal) && l.Contains(reason, StringComparison.Ordinal));
+        forecast.Live.AlreadyThere.Should().Be(1);
+    }
+
     /// <summary>
     /// Pipelines nobody would draw: up to three sources, one of them a link, filters, sorts, renames and pictures that
     /// may not open, merged and split at random into outputs that share folders with each other and with the input.

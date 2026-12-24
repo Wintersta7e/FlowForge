@@ -32,6 +32,9 @@ public partial class EditorViewModel : ViewModelBase
     // What each station's node said about its settings, and the settings it was asked about.
     private Dictionary<PipelineNodeViewModel, (string Settings, GraphIssue? Refusal)> _settingsChecked = new();
 
+    // What the folder check said when a run was last tried, until its reason has gone.
+    private IReadOnlyList<GraphIssue> _folderRefusals = [];
+
     // The page as opened: a deleted station's targets come back from here with the station.
     private PipelinePage? _openedPage;
 
@@ -92,9 +95,13 @@ public partial class EditorViewModel : ViewModelBase
         ShowValidity();
     }
 
+    /// <summary>The check that reads folders. A test puts its own in place to count how often it is asked.</summary>
+    internal Func<PipelineGraph, NodeRegistry, IReadOnlyList<GraphIssue>> FolderCheck { get; set; } = FolderPatternCheck.Check;
+
     /// <summary>
     /// The stations whose node refuses its settings, in the order of the pipeline and in the node's own words. Only a
-    /// station whose settings changed since the last call is asked again.
+    /// station whose settings changed since the last call is asked again. No folder is read: what
+    /// <see cref="FolderPatternCheck"/> says is added only while a refused run left it on show.
     /// </summary>
     public IReadOnlyList<GraphIssue> SettingRefusals()
     {
@@ -108,7 +115,18 @@ public partial class EditorViewModel : ViewModelBase
         }
 
         _settingsChecked = current;
-        return Nodes.Select(node => current[node].Refusal).OfType<GraphIssue>().ToList();
+        return [.. Nodes.Select(node => current[node].Refusal).OfType<GraphIssue>(), .. _folderRefusals];
+    }
+
+    /// <summary>
+    /// Asks the disk whether the folders and the new names go together, for a run about to start, and marks the stations.
+    /// Never asked for a mere edit: a network folder that does not answer would hold up the window at every change.
+    /// </summary>
+    public IReadOnlyList<GraphIssue> CheckFolders()
+    {
+        _folderRefusals = FolderCheck(BuildGraph(), _registry);
+        MarkIssues();
+        return _folderRefusals;
     }
 
     private static List<TemplateCardViewModel> BuildTemplateCards() => PipelineTemplateLibrary.Templates
@@ -186,6 +204,17 @@ public partial class EditorViewModel : ViewModelBase
             return;
         }
 
+        // Asked again only while a refusal is on show, so that it goes once its reason has gone.
+        if (_folderRefusals.Count > 0)
+        {
+            _folderRefusals = FolderCheck(BuildGraph(), _registry);
+        }
+
+        MarkIssues();
+    }
+
+    private void MarkIssues()
+    {
         List<GraphIssue> issues = [.. PipelineGraphValidator.Validate(BuildGraph(), _registry).Issues, .. SettingRefusals()];
         foreach (PipelineNodeViewModel node in Nodes)
         {
@@ -277,6 +306,7 @@ public partial class EditorViewModel : ViewModelBase
             SelectedNode = null;
             _graphName = "Untitled Pipeline";
             _openedPage = null;
+            _folderRefusals = [];
             UndoRedo.Clear();
         }
         finally
@@ -318,6 +348,7 @@ public partial class EditorViewModel : ViewModelBase
 
         _graphName = graph.Name;
         _openedPage = graph.Page;
+        _folderRefusals = [];
 
         int droppedConnections = 0;
 

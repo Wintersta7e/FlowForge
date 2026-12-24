@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FlowForge.Core.Execution;
 using FlowForge.Core.Pipeline;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -62,12 +63,12 @@ internal static class RandomMovePipeline
 
         NodeDefinition[] outputs = [.. Enumerable.Range(0, 1 + random.Next(3)).Select(index => Add(graph, "FolderOutput", new
         {
-            path = random.Next(4) == 0 ? folders[0] : folders[2 + random.Next(2)],
+            path = random.Next(4) switch { 0 => folders[0], 1 => Path.Combine(folders[0], "sub"), _ => folders[2 + random.Next(2)] },
             mode = index == 0 || random.Next(2) == 0 ? "move" : "copy",
             overwrite = random.Next(2) == 0,
             enableBackup = random.Next(3) == 0,
             preserveStructure = random.Next(2) == 0,
-            sourceBasePath = folders[0],
+            sourceBasePath = random.Next(2) == 0 ? folders[0] : string.Empty,
         }))];
         foreach (NodeDefinition output in outputs)
         {
@@ -77,6 +78,14 @@ internal static class RandomMovePipeline
         foreach (NodeDefinition feed in feeds.Where(feed => graph.Connections.All(c => c.FromNode != feed.Id)))
         {
             Wire(graph, [feed], outputs[random.Next(outputs.Length)], 1, random);
+        }
+
+        // A run that would read its own results again is refused; its outputs get a folder of their own below the input.
+        string results = Path.Combine(folders[0], "results");
+        foreach (GraphIssue issue in FolderPatternCheck.Check(graph, NodeRegistry.CreateDefault(NullLoggerFactory.Instance)))
+        {
+            Directory.CreateDirectory(results);
+            graph.Nodes.Single(node => node.Id == issue.NodeId).Config["path"] = JsonSerializer.SerializeToElement(results);
         }
 
         if (random.Next(3) == 0)
@@ -189,7 +198,7 @@ internal static class RandomMovePipeline
         }
     }
 
-    private static (string TypeKey, object Config) RandomTransform(Random random) => random.Next(11) switch
+    private static (string TypeKey, object Config) RandomTransform(Random random) => random.Next(14) switch
     {
         0 => ("RenamePattern", new { pattern = "x{ext}" }),
         1 => ("RenamePattern", new { pattern = "{counter}{ext}" }),
@@ -201,6 +210,9 @@ internal static class RandomMovePipeline
         7 => ("Sort", new { field = "filename", direction = "desc" }),
         8 => ("Sort", new { field = "size", direction = "asc" }),
         9 => ("ImageResize", new { width = 8 }),
+        10 => ("RenamePattern", new { pattern = "{date:yyyy/MM}/{name}{ext}" }),
+        11 => ("RenamePattern", new { pattern = "{meta:File:SizeBytes}/x{ext}" }),
+        12 => ("RenameRegex", new { pattern = "([^/\\\\]*)$", replacement = "sub/$1", scope = "fullpath" }),
         _ => ("MetadataExtract", new { keys = new[] { "EXIF:DateTaken", "File:SizeBytes" } }),
     };
 

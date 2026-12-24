@@ -4,14 +4,15 @@ using FlowForge.Core.Pipeline;
 namespace FlowForge.Core.Execution;
 
 /// <summary>
-/// Asks every step of a pipeline whether it can run with the settings it has. Kept apart from
-/// <see cref="PipelineGraphValidator"/>, which looks at the pipeline's shape and never at settings.
+/// Asks every step of a pipeline whether it can run with the settings it has, and whether they go together. Kept apart
+/// from <see cref="PipelineGraphValidator"/>, which looks at the pipeline's shape and never at settings.
 /// </summary>
 public static class NodeConfigCheck
 {
     /// <summary>
     /// One refusal for each node whose own <c>Configure</c> refuses its settings, in the order of the graph and in the
-    /// node's own words. A node of an unknown type is left to <see cref="PipelineGraphValidator"/>.
+    /// node's own words, then those of <see cref="FolderPatternCheck"/>. A node of an unknown type is left to
+    /// <see cref="PipelineGraphValidator"/>.
     /// </summary>
     public static IReadOnlyList<GraphIssue> Check(PipelineGraph graph, NodeRegistry registry)
     {
@@ -27,6 +28,7 @@ public static class NodeConfigCheck
             }
         }
 
+        issues.AddRange(FolderPatternCheck.Check(graph, registry));
         return issues;
     }
 
