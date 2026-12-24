@@ -171,6 +171,70 @@ public class PipelineCompatTests
         }
         """;
 
+    private const string ResizeToExactVersion1 = $$"""
+        {
+          "name": "Resize to an exact size",
+          "version": "1.0",
+          "nodes": [
+            { "id": "{{InputId}}", "typeKey": "FolderInput", "config": { "path": "in" } },
+            { "id": "{{ResizeId}}", "typeKey": "ImageResize", "config": { "width": 640, "height": 480, "mode": "exact" } },
+            { "id": "{{OutputId}}", "typeKey": "FolderOutput", "config": { "path": "out" } }
+          ],
+          "connections": [
+            { "fromNode": "{{InputId}}", "toNode": "{{ResizeId}}" },
+            { "fromNode": "{{ResizeId}}", "toNode": "{{OutputId}}" }
+          ]
+        }
+        """;
+
+    private const string ResizeWithHugeDpiVersion1 = $$"""
+        {
+          "name": "Resize for a poster",
+          "version": "1.0",
+          "nodes": [
+            { "id": "{{InputId}}", "typeKey": "FolderInput", "config": { "path": "in" } },
+            { "id": "{{ResizeId}}", "typeKey": "ImageResize", "config": { "width": 640, "dpi": 70000 } },
+            { "id": "{{OutputId}}", "typeKey": "FolderOutput", "config": { "path": "out" } }
+          ],
+          "connections": [
+            { "fromNode": "{{InputId}}", "toNode": "{{ResizeId}}" },
+            { "fromNode": "{{ResizeId}}", "toNode": "{{OutputId}}" }
+          ]
+        }
+        """;
+
+    private const string CompressToTiffVersion1 = $$"""
+        {
+          "name": "Compress to TIFF",
+          "version": "1.0",
+          "nodes": [
+            { "id": "{{InputId}}", "typeKey": "FolderInput", "config": { "path": "in" } },
+            { "id": "{{CompressId}}", "typeKey": "ImageCompress", "config": { "quality": 80, "format": "tiff" } },
+            { "id": "{{OutputId}}", "typeKey": "FolderOutput", "config": { "path": "out" } }
+          ],
+          "connections": [
+            { "fromNode": "{{InputId}}", "toNode": "{{CompressId}}" },
+            { "fromNode": "{{CompressId}}", "toNode": "{{OutputId}}" }
+          ]
+        }
+        """;
+
+    private const string ConvertToBmpVersion1 = $$"""
+        {
+          "name": "Convert to BMP",
+          "version": "1.0",
+          "nodes": [
+            { "id": "{{InputId}}", "typeKey": "FolderInput", "config": { "path": "in" } },
+            { "id": "{{ConvertId}}", "typeKey": "ImageConvert", "config": { "format": "bmp" } },
+            { "id": "{{OutputId}}", "typeKey": "FolderOutput", "config": { "path": "out" } }
+          ],
+          "connections": [
+            { "fromNode": "{{InputId}}", "toNode": "{{ConvertId}}" },
+            { "fromNode": "{{ConvertId}}", "toNode": "{{OutputId}}" }
+          ]
+        }
+        """;
+
     private const string FilterBySizeWithUnitVersion1 = $$"""
         {
           "name": "Large files",
@@ -203,6 +267,10 @@ public class PipelineCompatTests
         ["compress-override-renames|ImageCompress"] = CompressToWebpVersion1,
         ["resize-max-never-enlarges|ImageResize"] = ResizeVersion1,
         ["resize-dpi-per-inch|ImageResize"] = ResizeWithDpiVersion1,
+        ["resize-mode-unknown|ImageResize"] = ResizeToExactVersion1,
+        ["resize-dpi-out-of-range|ImageResize"] = ResizeWithHugeDpiVersion1,
+        ["compress-format-invalid|ImageCompress"] = CompressToTiffVersion1,
+        ["convert-format-unsupported|ImageConvert"] = ConvertToBmpVersion1,
         ["filter-reads-sizes-and-dates|Filter"] = FilterBySizeWithUnitVersion1,
         ["graph-runs-along-connections|graph"] = UnconnectedRenameVersion1,
     };
@@ -301,6 +369,43 @@ public class PipelineCompatTests
 
         graph.LoadNotices.Any(n => string.Equals(n.Code, "resize-max-never-enlarges", StringComparison.Ordinal))
             .Should().Be(expected, "the config is {0}", config);
+    }
+
+    // Every refusal that stops a file which ran before, and nothing for a file that runs as it did.
+    [Theory]
+    [InlineData("ImageResize", """{ "width": 640, "mode": "exact" }""", "resize-mode-unknown")]
+    [InlineData("ImageResize", """{ "width": 640, "mode": "exact", "maintainAspect": false }""", "resize-mode-unknown")]
+    [InlineData("ImageResize", """{ "width": 640, "mode": 5 }""", "resize-mode-unknown")]
+    [InlineData("ImageResize", """{ "width": 640, "mode": "Stretch", "dpi": 300 }""", null)]
+    [InlineData("ImageResize", """{ "width": 640, "mode": "" }""", null)]
+    [InlineData("ImageResize", """{ "width": 640, "dpi": -1 }""", "resize-dpi-out-of-range")]
+    [InlineData("ImageResize", """{ "width": 640, "dpi": 65536 }""", "resize-dpi-out-of-range")]
+    [InlineData("ImageResize", """{ "width": 640, "dpi": "300" }""", "resize-dpi-out-of-range")]
+    [InlineData("ImageResize", """{ "width": 640, "dpi": 72.5 }""", null)]
+    [InlineData("ImageResize", """{ "width": 640, "dpi": 0 }""", null)]
+    [InlineData("ImageResize", """{ "width": 640, "dpi": 65535 }""", null)]
+    [InlineData("ImageCompress", """{ "quality": 80, "format": "bmp" }""", "compress-format-invalid")]
+    [InlineData("ImageCompress", """{ "quality": 80, "format": "JPEG" }""", null)]
+    [InlineData("ImageCompress", """{ "quality": 80 }""", null)]
+    [InlineData("ImageConvert", """{ "format": "BMP" }""", "convert-format-unsupported")]
+    [InlineData("ImageConvert", """{ "format": "gif" }""", null)]
+    [InlineData("ImageConvert", """{ "format": "Tiff" }""", null)]
+    public async Task Version_1_0_image_step_is_told_of_a_refusal_only_when_it_ran_before(string typeKey, string config, string? expected)
+    {
+        string[] codes = ["resize-mode-unknown", "resize-dpi-out-of-range", "compress-format-invalid", "convert-format-unsupported"];
+        using var dir = new TempDirectory();
+        string json = ResizeVersion1
+            .Replace("\"ImageResize\"", $"\"{typeKey}\"", StringComparison.Ordinal)
+            .Replace("""{ "width": 640 }""", config, StringComparison.Ordinal);
+
+        PipelineGraph graph = await LoadAsync(dir, json);
+
+        graph.LoadNotices.Where(n => codes.Contains(n.Code, StringComparer.Ordinal)).Select(n => n.Code)
+            .Should().Equal(expected is null ? [] : [expected]);
+        graph.LoadNotices.Where(n => n.Code is "resize-dpi-per-inch" or "compress-override-renames")
+            .Should().NotContain(_ => expected != null, "what a refused value would do is beside the point");
+        JsonElement.DeepEquals(JsonSerializer.SerializeToElement(graph.Nodes[1].Config), JsonSerializer.Deserialize<JsonElement>(config))
+            .Should().BeTrue("loading changes no setting");
     }
 
     [Fact]

@@ -14,8 +14,6 @@ namespace FlowForge.Core.Nodes.Transforms;
 
 public class ImageCompressNode : ITransformNode
 {
-    private static readonly HashSet<string> SupportedFormats = new(StringComparer.OrdinalIgnoreCase) { "jpg", "jpeg", "png", "webp" };
-
     private static readonly DecoderOptions SafeDecoderOptions = new()
     {
         MaxFrames = 1
@@ -35,11 +33,11 @@ public class ImageCompressNode : ITransformNode
     {
         new ConfigField("quality", ConfigFieldType.Int, Label: "Quality (1-100)", Required: true, Placeholder: "1-100", Description: "JPEG/WebP quality level (1 = smallest file, 100 = best quality)"),
         new ConfigField("format", ConfigFieldType.Select, Label: "Output Format",
-            Options: new[] { "jpg", "jpeg", "png", "webp" }, Description: "Override output format (leave blank to keep original format)"),
+            Options: ImageFormats.CompressTargets, Description: "Format to save as; the file is renamed to match (leave blank to keep each file's own format)"),
     };
 
     private int _quality = 80;
-    private string? _format;
+    private ImageFormat? _format;
 
     public void Configure(IDictionary<string, JsonElement> config)
     {
@@ -55,27 +53,25 @@ public class ImageCompressNode : ITransformNode
             throw new NodeConfigurationException("Image Compress: 'quality' must be between 1 and 100.");
         }
 
-        if (config.TryGetValue("format", out JsonElement formatEl) &&
-            formatEl.ValueKind == JsonValueKind.String)
+        string? format = SettingValue.Of(config, "format");
+        if (format is not null)
         {
-            _format = formatEl.GetString()?.ToLowerInvariant();
+            _format = ImageFormats.CompressTarget(format)
+                ?? throw new NodeConfigurationException(
+                    $"Image Compress: '{format}' is not a format it can write. Pick {ImageFormats.OneOf(ImageFormats.CompressTargets)} under Output Format ('format' in the pipeline file); without one, each file keeps its format.");
         }
 
-        _logger.LogDebug("ImageCompress: configured with Quality={Quality}, Format={Format}", _quality, _format ?? "original");
+        _logger.LogDebug("ImageCompress: configured with Quality={Quality}, Format={Format}", _quality, format ?? "original");
     }
 
     public async Task<IEnumerable<FileJob>> TransformAsync(FileJob job, RunContext context, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
 
-        string targetFormat = _format ?? job.Extension.TrimStart('.').ToLowerInvariant();
-        if (PreDecodeChecks.FailIfHeic(job, TypeKey, _logger)
+        ImageFormat? target = _format ?? ImageFormats.CompressTargetOf(job.Extension);
+        if (PreDecodeChecks.FailIfUnreadableByName(job, TypeKey, _logger)
             || PreDecodeChecks.FailIfTargetUnresolved(
-                job,
-                TypeKey,
-                SupportedFormats.Contains(targetFormat) ? targetFormat : null,
-                $"unsupported format '{targetFormat}'. Supported: jpg, jpeg, png, webp.",
-                _logger)
+                job, TypeKey, target, ImageFormats.CompressExtensions, "; for others, pick an Output Format", _logger)
             || PreDecodeChecks.FailIfTooLarge(job, TypeKey, _logger))
         {
             return new[] { job };
@@ -95,8 +91,10 @@ public class ImageCompressNode : ITransformNode
             return new[] { job };
         }
 
+        // Not null: an unresolved format failed the job above.
+        ImageFormat targetFormat = target!.Value;
         IImageEncoder encoder = GetEncoder(targetFormat);
-        string staged = context.NewStagingPath(ImageFormatNames.CanonicalExtension(targetFormat));
+        string staged = context.NewStagingPath(ImageFormats.ExtensionOf(targetFormat));
         bool referenced = false;
         try
         {
@@ -141,23 +139,22 @@ public class ImageCompressNode : ITransformNode
     /// </summary>
     private void NameByFormat(FileJob job)
     {
-        if (!string.IsNullOrEmpty(_format))
+        if (_format is { } format)
         {
             job.CurrentPath = Path.Combine(
                 job.DirectoryName,
-                Path.GetFileNameWithoutExtension(job.CurrentPath) + ImageFormatNames.CanonicalExtension(_format));
+                Path.GetFileNameWithoutExtension(job.CurrentPath) + ImageFormats.ExtensionOf(format));
         }
     }
 
-    private IImageEncoder GetEncoder(string format)
+    private IImageEncoder GetEncoder(ImageFormat format)
     {
         return format switch
         {
-            "jpg" or "jpeg" => new JpegEncoder { Quality = _quality },
-            "png" => new PngEncoder { CompressionLevel = QualityToPngCompression(_quality) },
-            "webp" => new WebpEncoder { Quality = _quality },
-            _ => throw new InvalidOperationException(
-                $"ImageCompress does not support format '{format}'. Supported: jpg, jpeg, png, webp.")
+            ImageFormat.Jpeg => new JpegEncoder { Quality = _quality },
+            ImageFormat.Png => new PngEncoder { CompressionLevel = QualityToPngCompression(_quality) },
+            ImageFormat.WebP => new WebpEncoder { Quality = _quality },
+            _ => throw new InvalidOperationException($"No encoder for format '{format}'")
         };
     }
 

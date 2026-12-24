@@ -12,17 +12,20 @@ internal static class PreDecodeChecks
 {
     internal const long MaxFileSizeBytes = 500L * 1024 * 1024;
 
-    private static readonly string[] HeicExtensions = [".heic", ".heif"];
-
-    /// <summary>Fails the job when <paramref name="targetFormat"/>, the format the node would write, is null.</summary>
-    internal static bool FailIfTargetUnresolved(FileJob job, string typeKey, string? targetFormat, string detail, ILogger logger)
+    /// <summary>
+    /// Fails the job when <paramref name="target"/>, the format the node would write for the file's name, is null.
+    /// <paramref name="writable"/> are the file name endings it can write; <paramref name="advice"/> follows them.
+    /// </summary>
+    internal static bool FailIfTargetUnresolved(
+        FileJob job, string typeKey, ImageFormat? target, IReadOnlyList<string> writable, string advice, ILogger logger)
     {
-        if (targetFormat is not null)
+        if (target is not null)
         {
             return false;
         }
 
-        Fail(job, typeKey, detail, logger);
+        string files = job.Extension.Length == 0 ? "files without an extension" : $"{job.Extension} files";
+        Fail(job, typeKey, $"{files} cannot be written. Files named {ImageFormats.OneOf(writable)} can{advice}.", logger);
         return true;
     }
 
@@ -39,16 +42,15 @@ internal static class PreDecodeChecks
         return true;
     }
 
-    /// <summary>Fails the job when the file it reads is a HEIC photo by its name; no node here can decode one.</summary>
-    internal static bool FailIfHeic(FileJob job, string typeKey, ILogger logger)
+    /// <summary>Fails the job when the file it reads is, by its name, a picture no node here can open.</summary>
+    internal static bool FailIfUnreadableByName(FileJob job, string typeKey, ILogger logger)
     {
-        string extension = Path.GetExtension(job.ContentPath);
-        if (!HeicExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
+        if (ImageFormats.WhyUnreadable(job.ContentPath) is not { } reason)
         {
             return false;
         }
 
-        Fail(job, typeKey, "HEIC photos cannot be opened; export them as JPEG first.", logger);
+        Fail(job, typeKey, reason, logger);
         return true;
     }
 

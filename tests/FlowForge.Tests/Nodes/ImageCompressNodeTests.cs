@@ -257,27 +257,13 @@ public class ImageCompressNodeTests
     private static string Magic(byte[] content) => BitConverter.ToString(content, 0, Math.Min(4, content.Length)).Replace('-', ' ');
 
     [Fact]
-    public async Task Unsupported_format_sets_failed_status()
+    public void Unsupported_format_is_refused_before_any_file_is_read()
     {
-        using var dir = new TempDirectory();
-        using RunContext ctx = TestRunContext.Live(dir.StagingRoot);
-        string filePath = Path.Combine(dir.Path, "unsupported.bmp");
-        TestFileFactory.CreateTestBmp(filePath, width: 100, height: 100);
-
         var node = new ImageCompressNode(NullLogger<ImageCompressNode>.Instance);
-        node.Configure(MakeConfig(new { quality = 50, format = "bmp" }));
 
-        var job = new FileJob
-        {
-            OriginalPath = filePath,
-            CurrentPath = filePath,
-            ContentPath = filePath
-        };
+        Action act = () => node.Configure(MakeConfig(new { quality = 50, format = "bmp" }));
 
-        IEnumerable<FileJob> result = await node.TransformAsync(job, ctx);
-        result.Should().ContainSingle();
-        job.Status.Should().Be(FileJobStatus.Failed);
-        job.ErrorMessage.Should().Contain("unsupported format").And.Contain("bmp");
+        act.Should().Throw<NodeConfigurationException>().WithMessage("*'bmp'*");
     }
 
     [Fact]
@@ -285,12 +271,12 @@ public class ImageCompressNodeTests
     {
         using var dir = new TempDirectory();
         using RunContext ctx = TestRunContext.Live(dir.StagingRoot);
-        // Create a .bmp file (valid image but unsupported format for compression)
-        string filePath = Path.Combine(dir.Path, "image.bmp");
-        TestFileFactory.CreateTestBmp(filePath, width: 100, height: 100);
+        // A valid picture in a format Compress reads but does not write
+        string filePath = Path.Combine(dir.Path, "image.gif");
+        File.Copy(TestFileFactory.ImageFixturePath("photo.gif"), filePath);
 
         var node = new ImageCompressNode(NullLogger<ImageCompressNode>.Instance);
-        // No format override — relies on file extension, which is .bmp (unsupported)
+        // No format override — relies on file extension, which is .gif (unsupported)
         node.Configure(MakeConfig(new { quality = 50 }));
 
         var job = new FileJob
@@ -303,7 +289,7 @@ public class ImageCompressNodeTests
         IEnumerable<FileJob> result = await node.TransformAsync(job, ctx);
         result.Should().ContainSingle();
         job.Status.Should().Be(FileJobStatus.Failed);
-        job.ErrorMessage.Should().Contain("unsupported format").And.Contain("bmp");
+        job.ErrorMessage.Should().Be("ImageCompress: .gif files cannot be written. Files named jpg, jpeg, jfif, png or webp can; for others, pick an Output Format.");
     }
 
     [Fact]

@@ -11,9 +11,16 @@ public class RunSummaryTests
     [Fact]
     public void Dry_run_counts_photos_and_the_files_written()
     {
-        ExecutionResult result = Result(files: 3, succeeded: 9, names: ["a.jpg", "B.JPG", "c.png"]);
+        ExecutionResult result = Result(files: 3, succeeded: 9, names: ["a.jpg", "B.JPG", "c.jfif"]);
 
         RunSummary.OfDryRun(result).Should().Be("Dry run: 3 photos, 9 files would be written");
+    }
+
+    [Fact]
+    public void Pictures_no_step_can_open_are_photos_too()
+    {
+        RunSummary.OfDryRun(Result(files: 3, succeeded: 3, names: ["a.heic", "b.BMP", "c.gif"]))
+            .Should().Be("Dry run: 3 photos, 3 files would be written");
     }
 
     [Fact]

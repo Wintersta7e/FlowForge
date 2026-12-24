@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using FlowForge.Core.Execution;
+using FlowForge.Core.Imaging;
 using FlowForge.Core.Models;
 
 namespace FlowForge.UI.ViewModels;
@@ -10,11 +10,6 @@ namespace FlowForge.UI.ViewModels;
 /// <summary>The line above the results that says how a finished run or dry run went.</summary>
 internal static class RunSummary
 {
-    private static readonly HashSet<string> PictureExtensions = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".heic", ".heif",
-    };
-
     public static string OfDryRun(ExecutionResult result)
     {
         if (result.TotalFiles == 0)
@@ -22,7 +17,7 @@ internal static class RunSummary
             return "Dry run: no files found";
         }
 
-        bool pictures = result.Jobs.All(job => PictureExtensions.Contains(Path.GetExtension(job.OriginalPath)));
+        bool pictures = result.Jobs.All(job => ImageFormats.IsPictureName(job.OriginalPath));
 
         // A file that is compared first may turn out to be there already, or not to be replaced.
         string atMost = result.Jobs.Any(job => job.PreviewClaim is { } claim && claim.IsComparedAtRun()) ? "up to " : string.Empty;

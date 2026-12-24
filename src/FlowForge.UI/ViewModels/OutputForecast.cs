@@ -167,13 +167,13 @@ internal static class OutputForecast
         }
     }
 
-    // As Image Resize reads its settings: a missing or unknown mode is "max", and keeping the shape is on unless turned off.
+    // As Image Resize reads its settings: a missing mode is "max" (an unknown one stops the run), a DPI of 0 is none, and keeping the shape is on unless turned off.
     private static IEnumerable<string> Resized(NodeDefinition step)
     {
         int? width = Number(step, "width");
         int? height = Number(step, "height");
         bool distorts = step.Config.TryGetValue("maintainAspect", out JsonElement keeps) && keeps.ValueKind == JsonValueKind.False;
-        string mode = distorts ? "stretch" : Text(step, "mode")?.ToLowerInvariant() ?? "max";
+        string mode = distorts ? "stretch" : Text(step, "mode") is { Length: > 0 } set ? set.ToLowerInvariant() : "max";
         string size = (width, height) switch
         {
             (null, null) => "size not set",
@@ -190,9 +190,11 @@ internal static class OutputForecast
             "stretch" when box => $"stretched to {size}",
             "min" when box => $"shrunk to cover {size}",
             "crop" or "pad" or "stretch" => $"resized to {size}",
-            _ => width == height ? $"at most {width} px" : $"at most {size}",
+            "max" => width == height ? $"at most {width} px" : $"at most {size}",
+            "min" => $"at most {size}",
+            _ => "resize mode not on the list",
         };
-        if (Number(step, "dpi") is { } dpi)
+        if (Number(step, "dpi") is { } dpi and not 0)
         {
             yield return $"{dpi} dpi";
         }

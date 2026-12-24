@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using FlowForge.Core.Imaging;
 
 namespace FlowForge.UI.ViewModels;
 
@@ -28,7 +29,7 @@ internal static class MwOpsMap
         ["Filter"] = new("FLT.01", "keep · drop", "flt", "Sieve"),
         ["Sort"] = new("FLT.02", "order · group", "flt", "Rack"),
         ["ImageResize"] = new("HEA.01", "width · height", "hea", "Mill"),
-        ["ImageConvert"] = new("HEA.02", "jpg · png · webp", "hea", "Crucible"),
+        ["ImageConvert"] = new("HEA.02", string.Join(" · ", ImageFormats.ConvertFormats), "hea", "Crucible"),
         ["ImageCompress"] = new("HEA.03", "quality · size", "hea", "Press"),
         ["MetadataExtract"] = new("MET.01", "exif · iptc", "met", "Loupe"),
     };

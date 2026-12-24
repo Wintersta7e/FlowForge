@@ -218,9 +218,9 @@ Resizes image files. With `max`, the default mode, a picture that already fits t
 |---|---|---|---|---|---|---|
 | `width` | Width (px) | no | — | — | — | Target width in pixels (leave blank to auto-calculate from height) |
 | `height` | Height (px) | no | — | — | — | Target height in pixels (leave blank to auto-calculate from width) |
-| `mode` | Resize Mode | no | `max` | `max`, `min`, `crop`, `pad`, `stretch` | — | max: shrink to fit within bounds and never enlarge, crop: fill and trim, pad: fit with margins, stretch: distort to exact size |
+| `mode` | Resize Mode | no | `max` | `max`, `min`, `crop`, `pad`, `stretch` | — | max: shrink to fit within bounds and never enlarge, min: shrink but still cover the bounds and never enlarge, crop: fill and trim, pad: fit with margins, stretch: distort to exact size |
 | `maintainAspect` | Maintain Aspect Ratio | no | `true` | — | — | Preserve original width-to-height ratio |
-| `dpi` | DPI | no | — | — | — | Output resolution in dots per inch (leave blank to keep original) |
+| `dpi` | DPI | no | — | — | — | Output resolution in dots per inch, up to 65535 (0 or blank keeps the original) |
 <!-- /node-fields -->
 
 ### Image Convert (Process)
@@ -232,7 +232,7 @@ Converting to JPG, PNG or WebP keeps the photo's metadata. Two formats lose some
 <!-- node-fields:ImageConvert -->
 | Field | Label | Required | Default | Options | Example | Description |
 |---|---|---|---|---|---|---|
-| `format` | Target Format | yes | — | `jpg`, `jpeg`, `png`, `webp`, `bmp`, `tiff` | — | Output image format |
+| `format` | Target Format | yes | — | `jpg`, `jpeg`, `png`, `webp`, `tiff` | — | Output image format |
 <!-- /node-fields -->
 
 ### Image Compress (Process)
@@ -243,7 +243,7 @@ Compresses images with quality control.
 | Field | Label | Required | Default | Options | Example | Description |
 |---|---|---|---|---|---|---|
 | `quality` | Quality (1-100) | yes | — | — | `1-100` | JPEG/WebP quality level (1 = smallest file, 100 = best quality) |
-| `format` | Output Format | no | — | `jpg`, `jpeg`, `png`, `webp` | — | Override output format (leave blank to keep original format) |
+| `format` | Output Format | no | — | `jpg`, `jpeg`, `png`, `webp` | — | Format to save as; the file is renamed to match (leave blank to keep each file's own format) |
 <!-- /node-fields -->
 
 ### Metadata Extract (Process)

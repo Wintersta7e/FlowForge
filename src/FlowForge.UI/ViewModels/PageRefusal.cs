@@ -12,14 +12,19 @@ internal static class PageRefusal
 
     /// <summary>
     /// The sentence for one setting. A setting without words of its own gets a plain general sentence, so a page may
-    /// ask for anything. <paramref name="field"/> is null for a setting its station does not know.
+    /// ask for anything. <paramref name="field"/> is null for a setting its station does not know, and
+    /// <paramref name="answer"/> is what the setting holds, as text.
     /// </summary>
-    public static string For(string typeKey, ConfigField? field, bool isEmpty) => (typeKey, field?.Key) switch
+    public static string For(string typeKey, ConfigField? field, string? answer) =>
+        ForSetting(typeKey, field, answer, string.IsNullOrWhiteSpace(answer));
+
+    private static string ForSetting(string typeKey, ConfigField? field, string? answer, bool isEmpty) => (typeKey, field?.Key) switch
     {
         ("FolderInput", "path") => "Choose the folder to read from.",
         ("FolderOutput", "path") => "Choose the folder to save to.",
         ("FolderOutput", "backupSuffix") => "Write a dot and a short ending, such as .bak.",
         ("ImageResize", "width" or "height") => Size,
+        ("ImageResize", "dpi") => "Write a whole number from 0 to 65535. With 0, each picture keeps its own.",
         ("ImageCompress", "quality") => "Write a number from 1 to 100.",
         ("RenamePattern", "pattern") => isEmpty
             ? $"Write the new name, for example {field!.Placeholder}."
@@ -31,12 +36,14 @@ internal static class PageRefusal
         ("RenameAddAffix", "prefix" or "suffix") => isEmpty
             ? "Write the text to add to each name."
             : "Leave out slashes and double dots.",
-        _ => InGeneral(field, isEmpty),
+        _ => InGeneral(field, answer, isEmpty),
     };
 
-    private static string InGeneral(ConfigField? field, bool isEmpty) => field?.Type switch
+    private static string InGeneral(ConfigField? field, string? answer, bool isEmpty) => field?.Type switch
     {
-        ConfigFieldType.Select when field.Options is { Count: > 0 } options => $"Choose one of these: {string.Join(", ", options)}.",
+        // A list box shows nothing for a value that is not on its list, so the sentence says which one it is.
+        ConfigFieldType.Select when field.Options is { Count: > 0 } options =>
+            $"{(isEmpty ? "Choose" : $"\"{answer}\" is not available. Choose")} one of these: {string.Join(", ", options)}.",
         ConfigFieldType.Int => "Write a whole number.",
         ConfigFieldType.Bool => "Switch this on or off.",
         ConfigFieldType.FolderPath => "Choose a folder.",

@@ -89,7 +89,11 @@ public sealed class PageRefusalTests
     // A page made by hand can ask for any setting of any station.
     [AvaloniaTheory]
     [InlineData("ImageCompress", "quality", "500", "Write a number from 1 to 100.")]
-    [InlineData("ImageConvert", "format", "\"gif\"", "Choose one of these: jpg, jpeg, png, webp, bmp, tiff.")]
+    [InlineData("ImageConvert", "format", "\"bmp\"", "\"bmp\" is not available. Choose one of these: jpg, jpeg, png, webp, tiff.")]
+    [InlineData("ImageConvert", "format", "\"\"", "Choose one of these: jpg, jpeg, png, webp, tiff.")]
+    [InlineData("ImageCompress", "format", "\"tiff\"", "\"tiff\" is not available. Choose one of these: jpg, jpeg, png, webp.")]
+    [InlineData("ImageResize", "mode", "\"exact\"", "\"exact\" is not available. Choose one of these: max, min, crop, pad, stretch.")]
+    [InlineData("ImageResize", "dpi", "70000", "Write a whole number from 0 to 65535. With 0, each picture keeps its own.")]
     [InlineData("RenameAddAffix", "prefix", "\"\"", "Write the text to add to each name.")]
     [InlineData("RenameAddAffix", "suffix", "\"a/b\"", "Leave out slashes and double dots.")]
     [InlineData("RenameRegex", "pattern", "\"(\"", "This text to look for cannot be read. Letters and digits always work; put \\ before any other sign.")]
@@ -100,7 +104,7 @@ public sealed class PageRefusalTests
         using MainWindowFixture fixture = await MainWindowFixture.CreateAsync();
         PipelineGraph graph = PipelineBuilder.New()
             .AddSource("FolderInput", new { path = fixture.Temp.Path })
-            .AddTransform(typeKey, new Dictionary<string, JsonElement>(StringComparer.Ordinal) { [key] = JsonSerializer.Deserialize<JsonElement>(setting) })
+            .AddTransform(typeKey, With(typeKey, key, JsonSerializer.Deserialize<JsonElement>(setting)))
             .AddOutput("FolderOutput", new { path = fixture.Temp.OutputPath })
             .Build();
         graph.Page = new PipelinePage("Mine", "Does things.", [new PageQuestion("Answer", null, [new PageTarget(graph.Nodes[1].Id, key)])]);
@@ -111,6 +115,10 @@ public sealed class PageRefusalTests
         await fixture.ViewModel.DryRunCommand.ExecuteAsync(null);
 
         Question(fixture.ViewModel, "Answer").Problem.Should().Be(expected);
+        fixture.ViewModel.ExecutionLog.ErrorEntries.Should().Contain(entry => entry.Reason == $"Answer: {expected}");
+        JsonElement asWritten = JsonSerializer.Deserialize<JsonElement>(setting);
+        JsonElement.DeepEquals(fixture.ViewModel.Editor.Nodes[1].Config[key], asWritten).Should().BeTrue("a refused value is shown, never replaced");
+        JsonElement.DeepEquals((await PipelineSerializer.LoadAsync(file)).Nodes[1].Config[key], asWritten).Should().BeTrue("the file is not touched");
     }
 
     [Fact]
@@ -121,10 +129,10 @@ public sealed class PageRefusalTests
             IReadOnlyList<ConfigField> fields = Registry.GetConfigSchema(typeKey);
             foreach (ConfigField field in fields)
             {
-                foreach (bool isEmpty in new[] { true, false })
+                foreach (string answer in new[] { string.Empty, "something" })
                 {
-                    string sentence = PageRefusal.For(typeKey, field, isEmpty);
-                    _output.WriteLine($"[page] {typeKey}.{field.Key} empty={isEmpty}: {sentence}");
+                    string sentence = PageRefusal.For(typeKey, field, answer);
+                    _output.WriteLine($"[page] {typeKey}.{field.Key} answer=\"{answer}\": {sentence}");
 
                     sentence.Should().EndWith(".").And.NotContainAny("pipeline", "station", "node", "'", typeKey, Registry.GetDisplayName(typeKey));
                     string words = field.Placeholder is { } example ? sentence.Replace(example, string.Empty, StringComparison.Ordinal) : sentence;
@@ -134,7 +142,7 @@ public sealed class PageRefusalTests
             }
         }
 
-        PageRefusal.For("Unknown", field: null, isEmpty: true).Should().Be("Write an answer here.");
+        PageRefusal.For("Unknown", field: null, answer: null).Should().Be("Write an answer here.");
     }
 
     [AvaloniaFact]
@@ -150,6 +158,24 @@ public sealed class PageRefusalTests
         vm.ExecutionLog.ErrorCount.Should().Be(1, "three outputs wait for one answer");
         vm.ExecutionLog.ErrorEntries.Should().ContainSingle();
         vm.ExecutionLog.Summary.Should().Be($"Execution failed: To: {SaveTo}");
+    }
+
+    // The settings the station refuses first are set, so that only the asked one is left to refuse.
+    private static Dictionary<string, JsonElement> With(string typeKey, string key, JsonElement setting)
+    {
+        var config = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        if (typeKey is "ImageResize")
+        {
+            config["width"] = JsonSerializer.SerializeToElement(50);
+        }
+
+        if (typeKey is "ImageCompress")
+        {
+            config["quality"] = JsonSerializer.SerializeToElement(80);
+        }
+
+        config[key] = setting;
+        return config;
     }
 
     private static PageQuestionViewModel Question(MainWindowViewModel vm, string label) =>
