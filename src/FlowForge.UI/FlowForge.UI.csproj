@@ -33,7 +33,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <AvaloniaResource Include="Assets\icon.png" />
+    <!-- icon.ico and icon.png (1024 px) are rendered from the drawings beside them: icon.svg for 128 px and up,
+         icon-32.svg for 64, 48 and 32, icon-16.svg for 24 and 16. After a change, render each size with
+         "rsvg-convert -w <px> -h <px>" and pack the .ico with ImageMagick's "convert"; the toolbar's mark in
+         Views/ToolbarView.axaml repeats icon-32.svg. The window takes the .ico, so Windows finds its small sizes. -->
+    <AvaloniaResource Include="Assets\icon.ico" />
     <AvaloniaResource Include="Assets\Fonts\*.ttf" />
     <!-- SIL OFL 1.1 §4 — the licence text must travel with the redistributed
          font binaries. Copied next to the executable on publish so the

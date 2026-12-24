@@ -4,6 +4,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.VisualTree;
 using FlowForge.Core.Settings;
 using FlowForge.Tests.Helpers;
@@ -57,6 +58,18 @@ public sealed class LaunchTests
         callSites.ForEach(_output.WriteLine);
         _output.WriteLine($"configure-services-call-sites={callSites.Count}");
         callSites.Should().ContainSingle().Which.Should().StartWith("App.axaml.cs:");
+    }
+
+    // Windows takes the small sizes out of the .ico itself; on Linux the window opens it as a picture and must get the
+    // largest one. Headless windows do neither, so a file the renderer cannot open would first fail at a user's start.
+    [AvaloniaFact]
+    public void Window_icon_opens_as_its_largest_picture()
+    {
+        using Stream file = AssetLoader.Open(new Uri("avares://FlowForge.UI/Assets/icon.ico"));
+        using var icon = new Bitmap(file);
+        _output.WriteLine($"icon={icon.PixelSize}");
+
+        icon.PixelSize.Should().Be(new PixelSize(256, 256));
     }
 
     [AvaloniaFact]

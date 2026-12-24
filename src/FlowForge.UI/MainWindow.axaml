@@ -11,7 +11,7 @@
         Title="{Binding Title}"
         Width="1400" Height="820"
         MinWidth="900" MinHeight="560"
-        Icon="avares://FlowForge.UI/Assets/icon.png"
+        Icon="avares://FlowForge.UI/Assets/icon.ico"
         FontFamily="{DynamicResource MwBody}"
         FontSize="13"
         Background="{DynamicResource MwInk}"
