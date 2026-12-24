@@ -35,10 +35,10 @@ There are 12 kinds of step. The editor lists them on the left. A step in a pipel
 | Step | What it does |
 | --- | --- |
 | Folder Input | Finds the files in a folder, all of them or only names such as `*.jpg;*.png`. |
-| Rename (Pattern) | Builds a new name from a pattern. `{name}_{counter:000}{ext}` turns `lake.jpg` into `lake_001.jpg`. |
+| Rename (Pattern) | Builds a new name from a pattern. `{name}_{counter:000}{ext}` turns `lake.jpg` into `lake_001.jpg`. The name can hold the date a photo was taken, and a `/` makes folders. |
 | Rename (Regex) | Finds and replaces text in the name with a regular expression. |
 | Rename (Add Affix) | Adds text before or after the name. |
-| Filter | Passes on only the files that match conditions on name, extension, size or date, written as JSON. |
+| Filter | Passes on only the files that match conditions on name, extension, size or date. You choose them in a form. |
 | Sort | Puts the files in order, for example before they are numbered. |
 | Image Resize | Changes the width and height of an image. |
 | Image Convert | Saves an image as JPG, PNG, WebP or TIFF. |
@@ -69,7 +69,7 @@ The first start takes longer because the app is built first.
 4. Click **IGNITE** to run the job.
 5. Look in the folder you chose for the results. It now holds the folders `full`, `web` and `thumbs`.
 
-The start screen has three more jobs. **Web Export** makes photos smaller and saves them as WebP, **Photo Import** puts the date a photo was taken in front of its name, and **Batch Rename** numbers files.
+The start screen has three more jobs. **Web Export** makes photos smaller and saves them as WebP; its step Remove Metadata takes out the location and camera data stored in them. **Photo Import** copies photos into a folder for each month and puts the date they were taken in front of their names. **Batch Rename** numbers files.
 
 Click **Edit the steps** to see the pipeline behind a job and to change it. This is the editor after a run over four photos:
 
@@ -116,15 +116,15 @@ Rename and image steps never change the files in your input folder. Only Folder 
 | Overwrite Existing (off by default) | Off: a different file with the same name in the output folder is kept, and the new file is reported as failed. On: the file is replaced. |
 | Backup Before Overwrite (off by default) | On: a file that is replaced is kept, with `.bak` added to its name. |
 
-`copy` can still change an original in one case: if the output folder is the input folder or inside it, and Overwrite Existing is on, a result can replace an input file.
+`copy` can still change an original in one case: if the output folder is the input folder or inside it, and Overwrite Existing is on, a result can replace an input file. A run does not read files from an output folder that lies inside the input folder.
 
 You can run a pipeline again. Files already there with the same content are left alone, and `move` then keeps their originals.
 
-A dry run writes, moves and deletes nothing. With `move` it says which originals a real run will delete, which it will keep, and which it cannot tell yet. A real run cannot be undone, and stopping one does not remove the files it has already saved.
+A dry run writes, moves and deletes nothing. It opens photos only when you ask it to read the dates they were taken. With `move` it says which originals a real run will delete, which it will keep, and which it cannot tell yet. A real run cannot be undone, and stopping one does not remove the files it has already saved.
 
 Limits:
 
-- Copies keep the photo's metadata, including where it was taken. FlowForge has no step to remove it. A TIFF copy loses some of it, but that is no safe way to hide a place.
+- Copies keep the photo's metadata, including where it was taken, unless they pass through the step Remove Metadata. That step cleans JPEG, PNG and WebP files and refuses all others. The [user guide](docs/USER_GUIDE.md#remove-metadata-process) says what can still name a place after Remove Metadata. A TIFF copy loses some of the metadata too, but that is no safe way to hide a place.
 - A pipeline that numbers files cannot add to an earlier run: a new file changes the numbers of the files after it.
 - The image steps open JPG, PNG, WebP, TIFF and GIF files. They cannot open HEIC photos or BMP pictures, but you can still copy and rename those. Several versions copies HEIC photos to `full` and reports the two smaller versions as failed.
 - The image steps refuse a picture that is damaged, animated or has several pages. It is reported as failed, and its original stays.

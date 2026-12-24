@@ -41,6 +41,8 @@ Compresses JPEG images to 80% quality.
 dotnet run --project src/FlowForge.CLI -- run samples/photo-import-by-date.ffpipe --input ./my-photos --output ./sorted --dry-run
 ```
 
+Add `--read-dates` to see the names a real run gives. Without it, the dry run opens no photo and uses the date each file was last changed.
+
 ### UI
 1. Open FlowForge
 2. Click Open in the toolbar and select a `.ffpipe` file from this directory
