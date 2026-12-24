@@ -44,6 +44,9 @@ public partial class ConfigFieldViewModel : ViewModelBase
     public string? DefaultValue { get; }
     public string? Tooltip { get; }
 
+    /// <summary>The setting as rows to fill in; null when it is not a list of conditions, and then <see cref="Value"/> is what the box holds.</summary>
+    public FilterFormViewModel? Form { get; }
+
     /// <summary>The option a list box shows as chosen; null when the value is not on the list.</summary>
     public string? Choice
     {
@@ -83,6 +86,7 @@ public partial class ConfigFieldViewModel : ViewModelBase
         Tooltip = field.Description;
 
         _value = HeldText();
+        Form = field.Type == ConfigFieldType.Conditions ? FilterFormViewModel.For(field, configDictionary, onConfigChanged) : null;
     }
 
     /// <summary>Puts text the pipeline never took back to what the pipeline holds. The box stays, and so does its focus.</summary>
@@ -136,7 +140,7 @@ public partial class ConfigFieldViewModel : ViewModelBase
 
         if (!SettingText.TryRead(FieldType, value, out JsonElement? setting))
         {
-            if (FieldType is ConfigFieldType.Int or ConfigFieldType.JsonArray)
+            if (FieldType is ConfigFieldType.Int or ConfigFieldType.Conditions)
             {
                 ErrorText = SettingText.Refused(FieldType, _configDictionary, Key);
             }

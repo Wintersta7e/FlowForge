@@ -57,6 +57,7 @@ public sealed class OptionCaseTests
     // What the step needs before it looks at its list setting.
     private static Dictionary<string, JsonElement> OtherSettings(string typeKey) => JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(typeKey switch
     {
+        "Filter" => """{ "conditions": [{ "field": "extension", "operator": "equals", "value": ".jpg" }] }""",
         "FolderOutput" => """{ "path": "out" }""",
         "ImageCompress" => """{ "quality": 80 }""",
         "ImageResize" => """{ "width": 40 }""",

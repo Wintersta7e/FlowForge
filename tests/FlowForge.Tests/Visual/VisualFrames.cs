@@ -127,6 +127,12 @@ internal static class VisualFrames
 
     public const string MinJobPageSteps = "w-min-job-page-steps";
 
+    public const string FilterEmpty = "filter-empty";
+
+    public const string FilterFilled = "filter-filled";
+
+    public const string FilterWrongValues = "filter-wrong-values";
+
     public const string FilterRefused = "filter-refused";
 
     public const string OffListSelect = "off-list-select";

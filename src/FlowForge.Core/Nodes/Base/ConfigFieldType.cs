@@ -13,6 +13,6 @@ public enum ConfigFieldType
     Select,
     MultiLine,
 
-    /// <summary>A list written as JSON; the node reads the list itself, not text.</summary>
-    JsonArray
+    /// <summary>The Filter's list of conditions: a form, or JSON text where the form has no rows for it. The node reads the list itself, not text.</summary>
+    Conditions
 }
