@@ -178,6 +178,84 @@ public class StagingDirectoryTests
         }
     }
 
+    /// <summary>
+    /// The delete stops halfway: on Windows a program holds a staged file open, elsewhere a folder in it is read-only.
+    /// What it deleted before that includes the lock file, without which no later run would touch the folder.
+    /// </summary>
+    [Fact]
+    public async Task Folder_that_cannot_be_deleted_is_named_and_removed_by_the_next_run()
+    {
+        if (!OperatingSystem.IsWindows() && Environment.IsPrivilegedProcess)
+        {
+            _output.WriteLine("[staging] skipped: nothing is read-only for this user");
+            return;
+        }
+
+        using var dir = new TempDirectory();
+        dir.CreateFiles("a.txt");
+        var log = new LogLines<PipelineRunner>();
+        var context = new RunContext(dryRun: false, dir.StagingRoot, FileComparison.OpenForReading, log);
+        string staged = context.NewStagingPath(".bin");
+        await File.WriteAllBytesAsync(staged, new byte[16]);
+        string runDirectory = Path.GetDirectoryName(staged)!;
+        string stuck = Path.Combine(runDirectory, "stuck");
+        FileStream? held = null;
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                held = new FileStream(staged, FileMode.Open, FileAccess.Read, FileShare.Read);
+            }
+            else
+            {
+                Directory.CreateDirectory(stuck);
+                await File.WriteAllTextAsync(Path.Combine(stuck, "file"), "x");
+                File.SetUnixFileMode(stuck, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            }
+
+            context.Dispose();
+        }
+        finally
+        {
+            if (held is not null)
+            {
+                await held.DisposeAsync();
+            }
+
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(stuck, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+
+        log.Warnings.Should().Equal($"Could not delete the staging folder '{runDirectory}'. The next run removes it.");
+        Directory.Exists(runDirectory).Should().BeTrue();
+
+        await CreateRunner(dir.StagingRoot, new StagingProbeNode()).RunAsync(ProbeGraph(dir));
+
+        Directory.Exists(runDirectory).Should().BeFalse("the warning promises it");
+    }
+
+    [Fact]
+    public void Folder_that_cannot_be_locked_does_not_stay_behind()
+    {
+        using var dir = new TempDirectory();
+        using var context = new RunContext(dryRun: false, dir.StagingRoot);
+        string runDirectory = Path.Combine(dir.StagingRoot, context.RunId);
+
+        // Made before the run needs it, so that the lock file cannot be created.
+        Directory.CreateDirectory(Path.Combine(runDirectory, ".lock"));
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(dir.StagingRoot, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        Action stage = () => context.NewStagingPath(".bin");
+
+        stage.Should().Throw<Exception>().Where(e => e is IOException || e is UnauthorizedAccessException);
+        Directory.Exists(runDirectory).Should().BeFalse("no later run would remove a folder without a lock file");
+    }
+
     private static PipelineGraph ProbeGraph(TempDirectory dir) =>
         PipelineBuilder.New()
             .AddSource("FolderInput", new { path = dir.Path, recursive = false })

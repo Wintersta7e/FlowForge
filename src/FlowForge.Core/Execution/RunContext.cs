@@ -1,6 +1,7 @@
 using FlowForge.Core.Models;
 using FlowForge.Core.Nodes.Base;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FlowForge.Core.Execution;
 
@@ -12,6 +13,7 @@ public sealed class RunContext : IDisposable
     private const UnixFileMode PrivateFolderMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 
     private readonly Lock _gate = new();
+    private readonly ILogger _logger;
 
     /// <summary>Live jobs whose content is each staged file; only paths this run handed out are tracked.</summary>
     private readonly Dictionary<string, int> _references = new(StringComparer.Ordinal);
@@ -27,14 +29,18 @@ public sealed class RunContext : IDisposable
     {
     }
 
-    /// <summary>A context whose claims open the two files they compare with <paramref name="openForComparing"/>.</summary>
-    internal RunContext(bool dryRun, string? stagingRoot, Func<string, Stream> openForComparing)
+    /// <summary>
+    /// A context whose claims open the two files they compare with <paramref name="openForComparing"/>, and which tells
+    /// <paramref name="logger"/> about its staging folder.
+    /// </summary>
+    internal RunContext(bool dryRun, string? stagingRoot, Func<string, Stream> openForComparing, ILogger? logger = null)
     {
         if (stagingRoot is not null && !Path.IsPathFullyQualified(stagingRoot))
         {
             throw new ArgumentException($"The staging root must be a fully qualified path: '{stagingRoot}'.", nameof(stagingRoot));
         }
 
+        _logger = logger ?? NullLogger.Instance;
         DryRun = dryRun;
         StagingRoot = stagingRoot;
         RunId = Guid.NewGuid().ToString("N");
@@ -82,13 +88,22 @@ public sealed class RunContext : IDisposable
             throw new InvalidOperationException("A dry run writes no staged files.");
         }
 
+        string path;
+        bool created;
         lock (_gate)
         {
+            created = _runDirectory is null;
             _runDirectory ??= CreateRunDirectory();
-            string path = Path.Combine(_runDirectory, Guid.NewGuid().ToString("N") + extension);
+            path = Path.Combine(_runDirectory, Guid.NewGuid().ToString("N") + extension);
             _references[path] = 0;
-            return path;
         }
+
+        if (created)
+        {
+            _logger.LogInformation("This run keeps working copies in the staging folder '{Folder}' and deletes the folder when it ends.", Path.GetDirectoryName(path));
+        }
+
+        return path;
     }
 
     /// <summary>Releases the lock and deletes this run's staging folder.</summary>
@@ -105,11 +120,11 @@ public sealed class RunContext : IDisposable
 
             try
             {
-                Directory.Delete(_runDirectory, recursive: true);
+                DeleteRunDirectory(_runDirectory);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // The next live run's sweep removes it.
+                _logger.LogWarning(ex, "Could not delete the staging folder '{Folder}'. The next run removes it.", _runDirectory);
             }
 
             _runDirectory = null;
@@ -145,7 +160,7 @@ public sealed class RunContext : IDisposable
                     {
                     }
 
-                    Directory.Delete(child, recursive: true);
+                    DeleteRunDirectory(child);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
@@ -242,6 +257,15 @@ public sealed class RunContext : IDisposable
         }
     }
 
+    /// <summary>Deletes a staged file that no job was given, so half a copy takes no room from the files after it.</summary>
+    internal void DiscardStaged(string stagedPath)
+    {
+        lock (_gate)
+        {
+            Release(stagedPath);
+        }
+    }
+
     /// <summary>Counts one fewer live job reading the job's content; a staged file nobody reads is deleted.</summary>
     internal void ReleaseContent(FileJob job)
     {
@@ -315,8 +339,40 @@ public sealed class RunContext : IDisposable
             Directory.CreateDirectory(runDirectory, PrivateFolderMode);
         }
 
-        _lock = new FileStream(Path.Combine(runDirectory, LockFileName), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        try
+        {
+            _lock = new FileStream(Path.Combine(runDirectory, LockFileName), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        }
+        catch
+        {
+            // No sweep would remove a folder without a lock file.
+            Directory.Delete(runDirectory, recursive: true);
+            throw;
+        }
+
         return runDirectory;
+    }
+
+    /// <summary>
+    /// Deletes a run's folder. When that fails the lock file may be gone already, and the sweep passes over a folder
+    /// without one, so it is put back before the error goes on.
+    /// </summary>
+    private static void DeleteRunDirectory(string runDirectory)
+    {
+        try
+        {
+            Directory.Delete(runDirectory, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            string lockFile = Path.Combine(runDirectory, LockFileName);
+            if (Directory.Exists(runDirectory) && !File.Exists(lockFile))
+            {
+                File.Create(lockFile).Dispose();
+            }
+
+            throw;
+        }
     }
 
     private void Release(string path)

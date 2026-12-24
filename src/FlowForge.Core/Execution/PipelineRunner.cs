@@ -33,6 +33,13 @@ public class PipelineRunner
     /// <summary>Opens each of the two files a claim compares.</summary>
     internal Func<string, Stream> OpenForComparing { get; init; } = FileComparison.OpenForReading;
 
+    /// <summary>Creates the copy of an input that another delivery overwrites.</summary>
+    internal Func<string, Stream> CreateStagedCopy { get; init; } = static path =>
+        new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+
+    /// <summary>The free bytes on the drive that holds a path, or null when nothing tells.</summary>
+    internal Func<string, long?> FreeSpace { get; init; } = StagingSpace.Free;
+
     public PipelineRunner(NodeRegistry registry, ILogger<PipelineRunner> logger, int maxConcurrency = 0, string? stagingRoot = null)
     {
         ArgumentNullException.ThrowIfNull(registry);
@@ -52,7 +59,7 @@ public class PipelineRunner
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         var stopwatch = Stopwatch.StartNew();
         var result = new ExecutionResult { IsDryRun = dryRun };
-        using RunContext context = new(dryRun, _stagingRoot, OpenForComparing);
+        using RunContext context = new(dryRun, _stagingRoot, OpenForComparing, _logger);
         bool succeeded = false;
 
         try
@@ -88,9 +95,16 @@ public class PipelineRunner
 
             // Reported only once the pipeline is accepted, so a refused one never shows a scan.
             progress?.Report(new PhaseChanged(ExecutionPhase.Enumerating));
-            result.TotalFiles = await DiscoverJobsAsync(sources, leadsToMove, router, context, progress, ct).ConfigureAwait(false);
+            StagingSpace? space = dryRun ? null : new StagingSpace(
+                validation.Order,
+                connections,
+                transforms.Where(t => StagingSpace.IsImageStep(t.Node)).Select(t => t.Id).ToHashSet(),
+                outputs.Keys.ToHashSet(),
+                context.Destinations.ReplacedFolders);
+            result.TotalFiles = await DiscoverJobsAsync(sources, leadsToMove, router, context, space, progress, ct).ConfigureAwait(false);
 
             progress?.Report(new PhaseChanged(ExecutionPhase.Processing));
+            WarnWhenRoomIsShort(space);
 
             int stage = 0;
             foreach ((Guid id, ITransformNode transform) in transforms)
@@ -151,6 +165,7 @@ public class PipelineRunner
         HashSet<Guid> leadsToMove,
         JobRouter router,
         RunContext context,
+        StagingSpace? space,
         IProgress<PipelineProgressEvent>? progress,
         CancellationToken ct)
     {
@@ -164,7 +179,8 @@ public class PipelineRunner
                 ct.ThrowIfCancellationRequested();
                 job.OriginalNumber = discovered++;
                 job.ContentPath = job.OriginalPath;
-                context.Lineages.AddOriginal(job, moveAhead: leadsToMove.Contains(id));
+                (string? resolved, long? size) = context.Lineages.AddOriginal(job, moveAhead: leadsToMove.Contains(id));
+                space?.Add(id, resolved, size);
                 router.Emit(job, id);
 
                 if (discovered == 1 || discovered - lastReportedCount >= 100)
@@ -181,6 +197,33 @@ public class PipelineRunner
         }
 
         return discovered;
+    }
+
+    /// <summary>
+    /// Says so when the staging drive has less room than the files that may be staged take. It never refuses the run and
+    /// never ends it: nothing is known for certain, and a drive that does not tell its free space is passed over.
+    /// </summary>
+    private void WarnWhenRoomIsShort(StagingSpace? space)
+    {
+        if (space is not { Needed: > 0 } || _stagingRoot is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (FreeSpace(_stagingRoot) is { } free && free < space.Needed)
+            {
+                (string neededText, string freeText) = StagingSpace.Describe(space.Needed, free);
+                _logger.LogWarning(
+                    "This run may need up to {Needed} for working copies in the staging folder '{Folder}', and its drive has {Free} free. The run goes on; a file that finds no room there fails and is not saved.",
+                    neededText, _stagingRoot, freeText);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Free space for {Folder} is not known", _stagingRoot);
+        }
     }
 
     /// <summary>
@@ -303,7 +346,9 @@ public class PipelineRunner
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     FailOutput(delivery.Job, delivery.Output, new IOException(
-                        $"'{target}' is an input this run still reads, and it could not be copied aside before '{delivery.Job.OriginalPath}' overwrites it: {ex.Message}",
+                        StagingSpace.IsFull(ex)
+                            ? $"{StagingSpace.FullMessage(_stagingRoot)} The folder was to keep a copy of '{target}', which this run still reads and '{delivery.Job.OriginalPath}' would overwrite."
+                            : $"'{target}' is an input this run still reads, and it could not be copied aside before '{delivery.Job.OriginalPath}' overwrites it: {ex.Message}",
                         ex));
                     RecordTerminal(delivery.Job, context, result, progress);
                     refused.Add(delivery.Job);
@@ -362,7 +407,7 @@ public class PipelineRunner
     }
 
     /// <summary>Points each reader at a staged copy of the file it reads, one copy per file; a dry run only logs it.</summary>
-    private static async Task CopyAsideAsync(List<FileJob> affected, HashSet<FileJob> handled, RunContext context, CancellationToken ct)
+    private async Task CopyAsideAsync(List<FileJob> affected, HashSet<FileJob> handled, RunContext context, CancellationToken ct)
     {
         foreach (IGrouping<string, FileJob> file in affected.GroupBy(reader => reader.ContentPath, StringComparer.Ordinal))
         {
@@ -387,23 +432,31 @@ public class PipelineRunner
     }
 
     /// <summary>Copies a file into the run's staging folder, keeping its creation and last-write times.</summary>
-    private static async Task<string> CopyToStagingAsync(string path, RunContext context, CancellationToken ct)
+    private async Task<string> CopyToStagingAsync(string path, RunContext context, CancellationToken ct)
     {
         string staged = context.NewStagingPath(Path.GetExtension(path));
-        FileStream source = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
-        await using (source.ConfigureAwait(false))
+        try
         {
-            FileStream copy = new(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
-            await using (copy.ConfigureAwait(false))
+            FileStream source = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
+            await using (source.ConfigureAwait(false))
             {
-                await source.CopyToAsync(copy, ct).ConfigureAwait(false);
+                Stream copy = CreateStagedCopy(staged);
+                await using (copy.ConfigureAwait(false))
+                {
+                    await source.CopyToAsync(copy, ct).ConfigureAwait(false);
+                }
             }
-        }
 
-        var info = new FileInfo(path);
-        File.SetCreationTimeUtc(staged, info.CreationTimeUtc);
-        File.SetLastWriteTimeUtc(staged, info.LastWriteTimeUtc);
-        return staged;
+            var info = new FileInfo(path);
+            File.SetCreationTimeUtc(staged, info.CreationTimeUtc);
+            File.SetLastWriteTimeUtc(staged, info.LastWriteTimeUtc);
+            return staged;
+        }
+        catch
+        {
+            context.DiscardStaged(staged);
+            throw;
+        }
     }
 
     private async Task ApplyTransformAsync(
@@ -441,7 +494,9 @@ public class PipelineRunner
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 job.Status = FileJobStatus.Failed;
-                job.ErrorMessage = ex.Message;
+
+                // Steps write nowhere but into the staging folder.
+                job.ErrorMessage = StagingSpace.IsFull(ex) ? StagingSpace.FullMessage(_stagingRoot) : ex.Message;
                 _logger.LogError(ex, "Transform {NodeType} failed for {File}", transform.TypeKey, job.OriginalPath);
                 context.LeaveOutUntakenBranches();
                 EndBeforeOutput(job, context, result, progress);
