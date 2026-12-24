@@ -133,6 +133,10 @@ internal static class VisualFrames
 
     public const string OffListSelectPage = "off-list-select-page";
 
+    public const string ToolbarLongPath = "toolbar-long-path";
+
+    public const string MinToolbarLongPath = "w-min-toolbar-long-path";
+
     public const string LibraryGroupOpen = "library-group-open";
 
     public const string ReadmePage = "readme-page";

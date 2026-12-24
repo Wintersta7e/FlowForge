@@ -117,13 +117,11 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>The window title, marked while there are unsaved changes.</summary>
     public string Title => IsDirty ? _baseTitle + DirtyMarker : _baseTitle;
 
-    /// <summary>The open file's name, or the one Save would propose for a pipeline never saved; marked while there are unsaved changes.</summary>
-    public string DocumentName => IsDirty ? PipelineName + DirtyMarker : PipelineName;
-
-    private string PipelineName => CurrentFilePath is { } path ? Path.GetFileName(path) : UnsavedFileName;
+    /// <summary>The open file's name, or the one Save would propose for a pipeline never saved.</summary>
+    public string DocumentName => CurrentFilePath is { } path ? Path.GetFileName(path) : UnsavedFileName;
 
     /// <summary>What the toolbar may have to trim: the open file's full path, or the whole name of a pipeline never saved.</summary>
-    public string DocumentToolTip => CurrentFilePath ?? PipelineName;
+    public string DocumentToolTip => CurrentFilePath ?? DocumentName;
 
     /// <summary>The name of the folder holding the open file; empty for a pipeline never saved.</summary>
     public string DocumentFolder => Path.GetFileName(Path.GetDirectoryName(CurrentFilePath)) ?? string.Empty;
@@ -363,7 +361,6 @@ public partial class MainWindowViewModel : ViewModelBase
         OnPropertyChanged(nameof(RedoToolTip));
         OnPropertyChanged(nameof(IsDirty));
         OnPropertyChanged(nameof(Title));
-        OnPropertyChanged(nameof(DocumentName));
         ShowWhetherPreviewIsCurrent();
 
         // Undo and redo change values the inspector shows, so it is rebuilt; its own edits and a
@@ -644,7 +641,7 @@ public partial class MainWindowViewModel : ViewModelBase
             return true;
         }
 
-        UnsavedChangesChoice choice = await _dialogService.ConfirmUnsavedChangesAsync(PipelineName);
+        UnsavedChangesChoice choice = await _dialogService.ConfirmUnsavedChangesAsync(DocumentName);
         return choice switch
         {
             UnsavedChangesChoice.Discard => true,
@@ -661,7 +658,7 @@ public partial class MainWindowViewModel : ViewModelBase
         path ??= await _dialogService.SaveFileAsync(
             "Save Pipeline",
             "Pipeline Files|*.ffpipe",
-            PipelineName);
+            DocumentName);
 
         if (path is null)
         {
