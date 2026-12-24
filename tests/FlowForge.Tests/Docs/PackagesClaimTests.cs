@@ -8,7 +8,6 @@ namespace FlowForge.Tests.Docs;
 public partial class PackagesClaimTests
 {
     private const string ReadmePath = "README.md";
-    private const string NoticesPath = "THIRD-PARTY-NOTICES.md";
     private const string TestsProjectPath = "tests/FlowForge.Tests/FlowForge.Tests.csproj";
     private const string TestsFolder = "tests/FlowForge.Tests";
 
@@ -30,7 +29,6 @@ public partial class PackagesClaimTests
 
         string[] readme = File.ReadAllLines(RepoRoot.Combine(ReadmePath));
         List<(int Line, string Folder, List<(int Line, string Name)> Names)> rows = ProjectRows(readme);
-        CompareList(NoticesPath, NoticesList(File.ReadAllLines(RepoRoot.Combine(NoticesPath)), mismatches), references, mismatches);
         CompareProjectRows(rows, references, mismatches);
         CompareTestRow(rows, mismatches);
 
@@ -66,33 +64,6 @@ public partial class PackagesClaimTests
         name.EndsWith(".*", StringComparison.Ordinal)
             ? package.StartsWith(name[..^1], StringComparison.Ordinal)
             : string.Equals(package, name, StringComparison.Ordinal) || package.StartsWith(name + ".", StringComparison.Ordinal);
-
-    // The notices' "- Name (licence)" lines after "Notable runtime dependencies:".
-    private static (int AnchorLine, List<(int Line, string Name)> Names) NoticesList(string[] lines, List<string> mismatches)
-    {
-        var names = new List<(int Line, string Name)>();
-        int anchor = Array.FindIndex(lines, l => l.Contains("Notable runtime dependencies:", StringComparison.Ordinal));
-        if (anchor < 0)
-        {
-            mismatches.Add($"{NoticesPath}:1: no line contains 'Notable runtime dependencies:'");
-            return (1, names);
-        }
-
-        int i = anchor + 1;
-        while (i < lines.Length && string.IsNullOrWhiteSpace(lines[i]))
-        {
-            i++;
-        }
-
-        for (; i < lines.Length && lines[i].StartsWith("- ", StringComparison.Ordinal); i++)
-        {
-            string entry = lines[i][2..];
-            int licence = entry.IndexOf(" (", StringComparison.Ordinal);
-            names.Add((i + 1, (licence < 0 ? entry : entry[..licence]).Trim()));
-        }
-
-        return (anchor + 1, names);
-    }
 
     // Every src/ project has a README row, and each row lists its own project's packages, no more and no fewer.
     private static void CompareProjectRows(

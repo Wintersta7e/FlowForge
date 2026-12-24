@@ -19,6 +19,10 @@ public partial class PackageLicenceTests
     // The starter comes with the SDK. A restore does not list it, and an installed SDK holds it without its texts.
     private const string ProgramStarter = "Microsoft.NETCore.App.Host";
 
+    // A program that brings .NET along holds this package. A restore without a platform does not list it either.
+    private const string Runtime = "Microsoft.NETCore.App.Runtime";
+    private const string NoticesPath = "THIRD-PARTY-NOTICES.md";
+
     private static readonly string[] Programs = ["FlowForge.UI", "FlowForge.CLI"];
     private static readonly string[] ShippedGroups = ["runtime", "native", "resource", "runtimeTargets"];
 
@@ -44,7 +48,7 @@ public partial class PackageLicenceTests
     {
         IReadOnlyDictionary<string, bool> shipped = ShippedPackages();
 
-        ListedTexts().SelectMany(text => text.Packages).Distinct(StringComparer.Ordinal)
+        ListedTexts().Where(text => !text.IsTerms).SelectMany(text => text.Packages).Distinct(StringComparer.Ordinal)
             .Where(package => !string.Equals(package, ProgramStarter, StringComparison.Ordinal))
             .Where(package => !shipped.TryGetValue(package, out bool bringsLicence) || bringsLicence)
             .Should().BeEmpty("{0} is only for packages that need it", ListPath);
@@ -77,6 +81,48 @@ public partial class PackageLicenceTests
         files.Except(ListedTexts().Select(text => text.File), StringComparer.Ordinal).Should().BeEmpty("nobody would publish them");
     }
 
+    // Its own licence file says MIT for all of it. Microsoft's page about .NET on Windows says otherwise for two files.
+    [Fact]
+    public async Task Microsofts_terms_go_with_its_two_Windows_files()
+    {
+        ListedText terms = ListedTexts().Should().ContainSingle(text => text.IsTerms).Subject;
+        terms.Packages.Should().Contain(Runtime + ".win-x64");
+        (await File.ReadAllTextAsync(RepoRoot.Combine(["licenses", .. terms.File.Split('/')]))).Should().Contain(".NET Library License Terms");
+
+        (await File.ReadAllTextAsync(RepoRoot.Combine(NoticesPath))).Should()
+            .ContainAll("`coreclr.dll`", "`Microsoft.DiaSymReader.Native.amd64.dll`", $"`licenses/packages/{Runtime}.win-x64/{Path.GetFileName(terms.File)}`");
+    }
+
+    [Fact]
+    public async Task Notices_name_every_shipped_package_and_no_other()
+    {
+        string[] shipped = [.. ShippedPackages().Keys, ProgramStarter, Runtime + ".win-x64", Runtime + ".linux-x64"];
+        var rows = (await File.ReadAllLinesAsync(RepoRoot.Combine(NoticesPath)))
+            .Select(line => line.Split('|', StringSplitOptions.TrimEntries))
+            .Where(cells => cells.Length == 5 && cells[1].StartsWith('`'))
+            .SelectMany(cells => BacktickedName().Matches(cells[1]).Select(name => (Name: name.Groups["name"].Value, Licence: cells[2], Holder: cells[3])))
+            .ToList();
+
+        _output.WriteLine($"[notices] shipped={shipped.Length} named={rows.Count}");
+        shipped.Where(package => rows.Count(row => Names(row.Name, package)) != 1).Should().BeEmpty("{0} names each package once", NoticesPath);
+        rows.Where(row => !Array.Exists(shipped, package => Names(row.Name, package))).Select(row => row.Name).Should().BeEmpty("these are not shipped");
+        rows.Should().OnlyContain(row => row.Licence.Length > 0 && row.Holder.Length > 0);
+
+        // "Name.*" stands for the packages of all platforms.
+        static bool Names(string name, string package) => name.EndsWith(".*", StringComparison.Ordinal)
+            ? package.StartsWith(name[..^1], StringComparison.Ordinal)
+            : string.Equals(name, package, StringComparison.Ordinal);
+    }
+
+    // The file travels inside the downloads, where the folders of the repository are not. scripts/release.sh checks that
+    // the files it names are there.
+    [Fact]
+    public async Task Notices_link_to_nothing_that_stays_behind()
+    {
+        string notices = await File.ReadAllTextAsync(RepoRoot.Combine(NoticesPath));
+        LocalLink().Matches(notices).Select(match => match.Value).Should().BeEmpty();
+    }
+
     [Fact]
     public void Both_programs_collect_the_texts()
     {
@@ -90,10 +136,11 @@ public partial class PackageLicenceTests
 
     private static IReadOnlyList<ListedText> ListedTexts() =>
         XDocument.Load(RepoRoot.Combine(ListPath.Split('/'))).Descendants()
-            .Where(element => element.Name.LocalName is "PackageLicence" or "PackageNotice")
+            .Where(element => element.Name.LocalName is "PackageLicence" or "PackageNotice" or "PackageTerms")
             .Select(element => new ListedText(
                 (string)element.Attribute("Include")!,
                 element.Name.LocalName is "PackageLicence",
+                element.Name.LocalName is "PackageTerms",
                 ((string)element.Attribute("Packages")!).Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries),
                 (string)element.Attribute("Source")!,
                 (string)element.Attribute("Sha256")!))
@@ -124,9 +171,15 @@ public partial class PackageLicenceTests
         ShippedGroups.Any(group => package.TryGetProperty(group, out JsonElement files)
             && files.EnumerateObject().Any(file => !file.Name.EndsWith("_._", StringComparison.Ordinal)));
 
+    [GeneratedRegex(@"\]\((?!https://|#)[^)]*\)", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex LocalLink();
+
+    [GeneratedRegex("`(?<name>[^`]+)`", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex BacktickedName();
+
     // The same names build/Licences.targets looks for, in the package's top folder.
     [GeneratedRegex("^(LICEN|COPYING)[^/]*$", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex LicenceFile();
 
-    private sealed record ListedText(string File, bool IsLicence, IReadOnlyList<string> Packages, string Source, string Sha256);
+    private sealed record ListedText(string File, bool IsLicence, bool IsTerms, IReadOnlyList<string> Packages, string Source, string Sha256);
 }

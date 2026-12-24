@@ -1,8 +1,8 @@
 <Project>
 
   <!-- Whoever gets the published folder gets the licence of every package in it. Each package's texts go to
-       licenses/packages/<package>/: its own, or those licenses/packages.props lists when it brings no licence.
-       Third-party notices are copied too, but they are no licence. Runs at publish only. -->
+       licenses/packages/<package>/: its own, or those licenses/packages.props lists when it brings no licence, and in
+       any case the terms listed there. Third-party notices are copied too, but they are no licence. Runs at publish only. -->
   <Import Project="$(MSBuildThisFileDirectory)../licenses/packages.props" />
 
   <PropertyGroup>
@@ -46,15 +46,18 @@
       <!-- Text is the full path, made here: inside a transform a quote mark in a folder's name would end the expression. -->
       <_ListedLicence Include="%(PackageLicence.Packages)" File="%(PackageLicence.Identity)" Text="$(LicenceTextFolder)%(PackageLicence.Identity)" />
       <_ListedNotice Include="%(PackageNotice.Packages)" File="%(PackageNotice.Identity)" Text="$(LicenceTextFolder)%(PackageNotice.Identity)" />
+      <_ListedTerms Include="%(PackageTerms.Packages)" File="%(PackageTerms.Identity)" Text="$(LicenceTextFolder)%(PackageTerms.Identity)" />
       <_ListedLicence Package="%(Identity)" />
       <_ListedNotice Package="%(Identity)" />
+      <_ListedTerms Package="%(Identity)" />
       <!-- Batched by package name, which keeps the texts of those packages only. -->
       <_NeededLicence Include="@(_ListedLicence)" Condition="'%(Identity)' != '' and '@(_PackageWithoutLicence)' != ''" />
       <_NeededNotice Include="@(_ListedNotice)" Condition="'%(Identity)' != '' and '@(_PackageWithoutLicence)' != ''" />
+      <_NeededTerms Include="@(_ListedTerms)" Condition="'%(Identity)' != '' and '@(_LicencePackage)' != ''" />
       <_LicenceMissing Include="@(_PackageWithoutLicence)" Exclude="@(_NeededLicence)" />
 
       <_LicenceText Include="@(_OwnLicence);@(_OwnNotice)" />
-      <_LicenceText Include="@(_NeededLicence->'%(Text)');@(_NeededNotice->'%(Text)')" />
+      <_LicenceText Include="@(_NeededLicence->'%(Text)');@(_NeededNotice->'%(Text)');@(_NeededTerms->'%(Text)')" />
       <_LicenceGone Include="@(_LicenceText)" Condition="!Exists('%(FullPath)')" />
     </ItemGroup>
 
