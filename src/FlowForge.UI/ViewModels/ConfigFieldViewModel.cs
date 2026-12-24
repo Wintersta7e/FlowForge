@@ -16,11 +16,15 @@ public partial class ConfigFieldViewModel : ViewModelBase
     private readonly IDictionary<string, JsonElement> _configDictionary;
     private readonly IDialogService _dialogService;
     private readonly Action<IUndoableCommand>? _onConfigChanged;
+    private readonly ConfigField _field;
 
     // Set while the box is put back to what the pipeline holds, which is not an edit.
     private bool _showing;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Choice))]
+    [NotifyPropertyChangedFor(nameof(OffListNote))]
+    [NotifyPropertyChangedFor(nameof(IsOffList))]
     private string? _value;
 
     // Set while the box holds text the config refused; the editor shows it in the error style.
@@ -40,6 +44,25 @@ public partial class ConfigFieldViewModel : ViewModelBase
     public string? DefaultValue { get; }
     public string? Tooltip { get; }
 
+    /// <summary>The option a list box shows as chosen; null when the value is not on the list.</summary>
+    public string? Choice
+    {
+        get => SelectText.OptionFor(_field, Value);
+        set
+        {
+            // The box also reports what it was just shown, and "nothing" for a value it does not list. Neither is an edit.
+            if (value is not null && !string.Equals(value, Choice, StringComparison.Ordinal))
+            {
+                Value = value;
+            }
+        }
+    }
+
+    /// <summary>What a list box shows for a value that is not on its list; null when there is no such value.</summary>
+    public string? OffListNote => SelectText.OffListNote(_field, Value);
+
+    public bool IsOffList => OffListNote is not null;
+
     public ConfigFieldViewModel(
         ConfigField field,
         IDictionary<string, JsonElement> configDictionary,
@@ -49,6 +72,7 @@ public partial class ConfigFieldViewModel : ViewModelBase
         _configDictionary = configDictionary;
         _dialogService = dialogService;
         _onConfigChanged = onConfigChanged;
+        _field = field;
         Key = field.Key;
         Label = field.Label;
         FieldType = field.Type;
@@ -78,7 +102,8 @@ public partial class ConfigFieldViewModel : ViewModelBase
 
     private string? HeldText()
     {
-        if (_configDictionary.TryGetValue(Key, out JsonElement element))
+        // A null in the file means "not set", to the steps as well.
+        if (_configDictionary.TryGetValue(Key, out JsonElement element) && element.ValueKind != JsonValueKind.Null)
         {
             return SettingText.Show(FieldType, element);
         }

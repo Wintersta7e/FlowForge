@@ -387,6 +387,14 @@
         <Setter Property="FontFamily" Value="{DynamicResource MwMono}" />
     </Style>
 
+    <!-- A value that is not on the list stands in the box as a note. Trimmed in the middle, so its end stays readable. -->
+    <Style Selector="ComboBox.offList">
+        <Setter Property="PlaceholderForeground" Value="{DynamicResource ForgeWarning}" />
+    </Style>
+    <Style Selector="ComboBox.offList /template/ TextBlock#PlaceholderTextBlock">
+        <Setter Property="TextTrimming" Value="PrefixCharacterEllipsis" />
+    </Style>
+
     <Style Selector="ToggleSwitch">
         <Setter Property="Foreground" Value="{DynamicResource MwBone}" />
     </Style>

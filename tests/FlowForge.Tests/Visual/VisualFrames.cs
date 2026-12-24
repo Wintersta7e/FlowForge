@@ -129,6 +129,10 @@ internal static class VisualFrames
 
     public const string FilterRefused = "filter-refused";
 
+    public const string OffListSelect = "off-list-select";
+
+    public const string OffListSelectPage = "off-list-select-page";
+
     public const string LibraryGroupOpen = "library-group-open";
 
     public const string ReadmePage = "readme-page";
