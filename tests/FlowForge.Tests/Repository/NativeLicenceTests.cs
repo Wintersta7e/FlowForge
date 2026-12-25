@@ -50,6 +50,14 @@ public partial class NativeLicenceTests
             .Which.Should().Be("query '(.parts + .buildFiles)[] | select(.file) | .file' >\"$work/sources\"");
 
     // Needs the tools a release is built with, and only Linux builds one.
+    // A server that is busy may ask for a pause of any length, and curl obeys without a word. A release build has hung in a download for half an hour.
+    [Fact]
+    public async Task A_download_waits_a_limited_time_and_names_the_address_that_failed()
+    {
+        string script = await File.ReadAllTextAsync(RepoRoot.Combine("scripts", "collect-native-licences.sh"));
+        script.Should().Contain("--retry-max-time 300").And.Contain("--max-time 600").And.Contain("%{onerror}%{stderr}").And.Contain("%{url}");
+    }
+
     [Fact]
     public async Task Release_check_asks_for_the_archive_of_every_part_and_for_nothing_else()
     {
