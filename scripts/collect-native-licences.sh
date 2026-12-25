@@ -49,11 +49,14 @@ query() {
 }
 
 # download <list of "sha256 file address"> <folder>: fetches 30 files a call, since Windows limits a command's length.
+# A server may ask for a pause of any length before the next try, or send a file drop by drop: no try starts after
+# five minutes, and none lasts longer than ten.
 download() {
     awk -v dir="$2" '{ print "--output"; print dir "/" $2; print $3 }' "$1" |
         xargs -d '\n' -n 90 curl --fail --location --silent --show-error \
             --proto '=https' --proto-redir '=https' --parallel --parallel-max 8 \
-            --retry 5 --retry-all-errors --connect-timeout 30 --speed-limit 1024 --speed-time 60 ||
+            --retry 5 --retry-all-errors --retry-max-time 300 --max-time 600 --connect-timeout 30 --speed-limit 1024 --speed-time 60 \
+            --write-out '%{onerror}%{stderr}not fetched: %{url}\n' ||
         fail "a download failed"
     awk '{ print $1 " *" $2 }' "$1" >"$1.sha256"
     (cd "$2" && sha256sum --check --quiet --strict "$1.sha256") || fail "a file is not the one its SHA-256 names"
